@@ -27,13 +27,10 @@ public struct HorizonOverlay: View {
     public var body: some View {
         Canvas { ctx, size in
             let k = intrinsics
-            let sx = size.width / Double(k.width), sy = size.height / Double(k.height)
-            let scale = fill ? max(sx, sy) : min(sx, sy)
-            let ox = (size.width - Double(k.width) * scale) / 2
-            let oy = (size.height - Double(k.height) * scale) / 2
-            func toView(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: ox + x * scale, y: oy + y * scale) }
+            let fit = ImageFit(imageWidth: k.width, imageHeight: k.height, in: size, fill: fill)
+            func toView(_ x: Double, _ y: Double) -> CGPoint { fit.point(x, y) }
             // Draw only over the image itself, never on letterbox bars.
-            ctx.clip(to: Path(CGRect(x: ox, y: oy, width: Double(k.width) * scale, height: Double(k.height) * scale)))
+            ctx.clip(to: Path(fit.imageRect))
 
             // Horizon line, rotated by roll around the point where it crosses the centre column.
             let hy = Geometry.horizonRow(pitch: pitch, intrinsics: k)

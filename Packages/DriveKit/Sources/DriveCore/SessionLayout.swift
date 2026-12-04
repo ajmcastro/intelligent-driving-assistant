@@ -10,9 +10,13 @@ public enum SessionLayout {
     public static let heading = "heading.jsonl"
     public static let device = "device.jsonl"
     public static let obd = "obd.jsonl"
+    /// Live detections (M1): what the phone saw while recording.
+    public static let detections = "detections.jsonl"
+    /// Perception performance, 1 Hz (M1).
+    public static let perf = "perf.jsonl"
 
     /// Sensor log files (everything except meta and video).
-    public static let logs = [frames, location, motion, heading, device, obd]
+    public static let logs = [frames, location, motion, heading, device, obd, detections, perf]
 
     /// Folder name for a new session, e.g. `2026-12-04T17-42-10_cx5`.
     public static func folderName(start: Date, carId: String?, timeZone: TimeZone = .current) -> String {

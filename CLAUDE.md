@@ -25,6 +25,7 @@ swift run ida-replay demo --out ../../data/sessions   # synthetic 20 s drive, no
 swift run ida-replay check <session>         # stream rates, gaps, sync report
 swift run ida-replay events <session> --from 12 --seconds 2 --kinds motion,location
 swift run ida-replay brakes <session>
+swift run ida-replay detect <session>        # detector on every frame → data/detections/<name> (jsonl + annotated.mov), vs live
 swift run -c release ida-anonymize <session> --out ../../data/anonymized   # needs the plate model, or --no-plates
 ```
 
@@ -43,6 +44,8 @@ uv sync                     # base deps; add --extra video (PyAV) or --extra exp
 uv run pytest -q            # one test: uv run pytest tests/test_session.py::test_name
 uv run ruff check . && uv run ruff format --check .
 uv run ida-session <session-or-folder>
+uv run --extra export ida-export-detector   # YOLO11s COCO → models/detector + App/IDA/Models/IDAObjectDetector.mlpackage (AGPL weights; ask first)
+uv run --extra notebook jupyter lab notebooks/review_detections.ipynb   # live vs replay detections
 uv run --extra export ida-export-plates --size s   # downloads AGPL weights from Hugging Face; ask the user first
 ```
 
@@ -51,10 +54,14 @@ uv run --extra export ida-export-plates --size s   # downloads AGPL weights from
 - `Packages/DriveKit` holds everything testable. Modules: `DriveCore` (types, clock, geometry, session
   format, car profiles), `Capture` (camera/location/motion/heading/device sources, iOS only where
   needed), `Recording` (HEVC writer + JSONL logs), `Replay` (session reader, `DemoSessionBuilder`,
-  checks), `Anonymizer` (Vision faces + optional Core ML plate model), `DriveUI` (design system,
-  HUD components), `Scene3D` (RealityKit car/phone scene; `CarModel` loads a bought car model
+  checks), `Perception` (M1: `Detector` = Core ML via Vision, `PerceptionEngine` = latest-frame-only
+  pipeline shared by live and replay, `PerfMeter`, `DetectionComparison`), `Anonymizer` (Vision faces +
+  optional Core ML plate model), `DriveUI` (design system, HUD components, `DetectionOverlay` AR view), `Scene3D` (RealityKit car/phone scene; `CarModel` loads a bought car model
   from `App/IDA/CarModels/car-<id>.usdz` when present, made by `tools/blender/export_car.py`, see
   `models/README.md`; otherwise `StylisedCar` builds one). CLIs `ida-replay`, `ida-anonymize` are macOS.
+- The app's `PerceptionModel` (`App/IDA/Perception/`) wraps the engine for SwiftUI; the camera queue
+  feeds it through the lock-protected `PerceptionInlet`. The detector is bundled from the git-ignored
+  `App/IDA/Models/IDAObjectDetector.mlpackage` (Xcode compiles it); without it the app shows "No detector".
 - `App/IDA.xcodeproj` is a hand-written project (no XcodeGen) whose `IDA/` folder is a synchronised
   group: new Swift files there are picked up automatically. Package targets must be added to the
   pbxproj by hand. Info.plist keys are `INFOPLIST_KEY_*` build settings.
@@ -69,7 +76,8 @@ uv run --extra export ida-export-plates --size s   # downloads AGPL weights from
   PTS is converted to host time with `CMSyncConvertTime`. `meta.json`'s `clock.wall_minus_host` maps to
   wall time. Never mix in `Date()` for sync.
 - **Session format**: folder `YYYY-MM-DDTHH-MM-SS_<car>` with `meta.json`, `video.mov` (HEVC), and
-  `frames/location/motion/heading/device(/obd).jsonl`. snake_case keys, ISO-8601 dates. Change it in
+  `frames/location/motion/heading/device/detections/perf(/obd).jsonl`. Detections are normalised boxes,
+  top-left origin, class key `c`. snake_case keys, ISO-8601 dates. Change it in
   Swift (`SessionMeta`, `Samples`) and Python together; `test_session.py` reads a Swift-written session.
 - **Mount**: landscape, phone top edge to the LEFT (USB-C right), interface `landscapeRight`, sensor
   buffers unrotated. Camera axes from device axes: x = −y_dev, y = −x_dev, z = −z_dev. Pitch/roll and
@@ -82,5 +90,7 @@ uv run --extra export ida-export-plates --size s   # downloads AGPL weights from
 - `data/` and `models/` contents are git-ignored (except `models/README.md`).
 - UI: dark "night" theme, Liquid Glass panels via `.drivePanel()`, severity colours from `DriveTheme`;
   see `docs/09-ui-ux.md`.
-- iOS 27 SDK deprecates the classic `AVAssetWriter`/`AVAssetReader` calls and
-  `CLLocationManager.headingOrientation`; they are still used on purpose (migration is pending).
+- iOS 27 SDK deprecates the classic `AVAssetWriter`/`AVAssetReader` calls,
+  `AVPlayerItemVideoOutput.copyPixelBuffer` (its replacement returns `CVReadOnlyPixelBuffer`, which
+  the detector doesn't take yet) and `CLLocationManager.headingOrientation`; they are still used on
+  purpose (migration is pending).

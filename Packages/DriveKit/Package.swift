@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "Recording", targets: ["Recording"]),
         .library(name: "Replay", targets: ["Replay"]),
         .library(name: "Anonymizer", targets: ["Anonymizer"]),
+        .library(name: "Perception", targets: ["Perception"]),
         .library(name: "DriveUI", targets: ["DriveUI"]),
         .library(name: "Scene3D", targets: ["Scene3D"]),
         .executable(name: "ida-replay", targets: ["ida-replay"]),
@@ -32,17 +33,20 @@ let package = Package(
         .target(name: "Replay", dependencies: ["DriveCore", "Recording"]),
         // Face and number-plate blurring.
         .target(name: "Anonymizer", dependencies: ["DriveCore", "Replay"]),
+        // Object detection (Core ML via Vision), latest-frame-only pipeline, performance figures.
+        .target(name: "Perception", dependencies: ["DriveCore"]),
         // Design system and reusable SwiftUI views.
         .target(name: "DriveUI", dependencies: ["DriveCore"]),
         // RealityKit 3D content.
         .target(name: "Scene3D", dependencies: ["DriveCore", "DriveUI"]),
 
-        .executableTarget(name: "ida-replay", dependencies: ["DriveCore", "Replay"]),
+        .executableTarget(name: "ida-replay", dependencies: ["DriveCore", "Replay", "Recording", "Perception"]),
         .executableTarget(name: "ida-anonymize", dependencies: ["DriveCore", "Replay", "Anonymizer"]),
 
         .testTarget(name: "DriveCoreTests", dependencies: ["DriveCore"]),
         .testTarget(name: "ReplayTests", dependencies: ["DriveCore", "Recording", "Replay"]),
         .testTarget(name: "AnonymizerTests", dependencies: ["DriveCore", "Anonymizer"]),
+        .testTarget(name: "PerceptionTests", dependencies: ["DriveCore", "Perception"]),
     ],
     swiftLanguageModes: [.v6]
 )

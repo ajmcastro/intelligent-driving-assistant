@@ -10,6 +10,8 @@ public struct RecordedSession: Sendable {
     public let motions: [MotionSample]
     public let headings: [HeadingSample]
     public let devices: [DeviceSample]
+    /// Detections made live while recording (M1+); empty for older sessions.
+    public let detections: [DetectionFrame]
 
     public init(folder: URL) throws {
         self.folder = folder
@@ -21,6 +23,8 @@ public struct RecordedSession: Sendable {
         motions = try JSONLines.readIfPresent(MotionSample.self, from: url(SessionLayout.motion))
         headings = try JSONLines.readIfPresent(HeadingSample.self, from: url(SessionLayout.heading))
         devices = try JSONLines.readIfPresent(DeviceSample.self, from: url(SessionLayout.device))
+        detections = try JSONLines.readIfPresent(DetectionFrame.self, from: url(SessionLayout.detections))
+            .sorted { $0.t < $1.t }
     }
 
     public var videoURL: URL { folder.appending(path: SessionLayout.video) }
@@ -49,6 +53,7 @@ public struct RecordedSession: Sendable {
     public func motion(at t: Double) -> MotionSample? { Self.latest(motions, at: t, time: \.t) }
     public func heading(at t: Double) -> HeadingSample? { Self.latest(headings, at: t, time: \.t) }
     public func device(at t: Double) -> DeviceSample? { Self.latest(devices, at: t, time: \.t) }
+    public func detections(at t: Double) -> DetectionFrame? { Self.latest(detections, at: t, time: \.t) }
 
     /// Latest element with time ≤ t (binary search; `items` must be sorted by time).
     static func latest<T>(_ items: [T], at t: Double, time: KeyPath<T, Double>) -> T? {

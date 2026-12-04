@@ -25,3 +25,4 @@ models/*
 
 # Licensed car models (built by tools/blender/export_car.py, see models/README.md)
 App/IDA/CarModels/*.usdz
+App/IDA/Models/*.mlpackage

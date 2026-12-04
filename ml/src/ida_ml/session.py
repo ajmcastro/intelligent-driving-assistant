@@ -20,7 +20,9 @@ import pandas as pd
 
 META = "meta.json"
 VIDEO = "video.mov"
-STREAMS = ("frames", "location", "motion", "heading", "device", "obd")
+STREAMS = ("frames", "location", "motion", "heading", "device", "obd", "detections", "perf")
+# Columns of the one-row-per-object detections table.
+DETECTION_COLUMNS = ["t", "i", "ms", "c", "p", "x", "y", "w", "h"]
 
 # Anonymization statuses that are safe to use for datasets.
 DATASET_SAFE = {"anonymized", "not_applicable"}
@@ -59,21 +61,11 @@ class Session:
         """Load one JSON Lines stream (empty DataFrame if the file is missing)."""
         if name not in STREAMS:
             raise ValueError(f"unknown stream {name!r}; expected one of {STREAMS}")
-        file = self.path / f"{name}.jsonl"
-        if not file.exists() or file.stat().st_size == 0:
+        rows = read_jsonl(self.path / f"{name}.jsonl")
+        if not rows:
             return pd.DataFrame()
-        rows = []
-        with file.open() as fh:
-            lines = fh.read().splitlines()
-        for i, line in enumerate(lines):
-            if not line.strip():
-                continue
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                if i == len(lines) - 1:  # partial last line after a crash
-                    break
-                raise
+        if name == "detections":
+            return detections_table(rows)
         df = pd.json_normalize(rows) if name == "frames" else pd.DataFrame(rows)
         if "t" not in df:
             return df
@@ -99,6 +91,16 @@ class Session:
     @cached_property
     def device(self) -> pd.DataFrame:
         return self.stream("device")
+
+    @cached_property
+    def detections(self) -> pd.DataFrame:
+        """Live detections saved while recording: one row per object (see :func:`detections_table`)."""
+        return self.stream("detections")
+
+    @cached_property
+    def perf(self) -> pd.DataFrame:
+        """Perception performance, 1 Hz: fps, model time and latency percentiles, thermal state."""
+        return self.stream("perf")
 
     @property
     def start_time(self) -> float | None:
@@ -146,6 +148,56 @@ class Session:
                     continue
                 host = float(times[index]) if index < len(times) else float("nan")
                 yield index, host, frame.to_ndarray(format="rgb24")
+
+
+def read_jsonl(file: Path) -> list[dict]:
+    """Rows of a JSON Lines file; a truncated last line (crash mid-write) is ignored."""
+    if not file.exists() or file.stat().st_size == 0:
+        return []
+    rows = []
+    lines = file.read_text().splitlines()
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            if i == len(lines) - 1:
+                break
+            raise
+    return rows
+
+
+def detections_table(rows: list[dict]) -> pd.DataFrame:
+    """One row per detected object from ``detections.jsonl`` rows.
+
+    Columns: ``t`` (frame host time), ``i`` (frame index, NaN for live runs), ``ms`` (model time),
+    ``c`` (class), ``p`` (confidence), ``x, y, w, h`` (box normalised to the image, top-left origin).
+    Frames with no objects are kept as one row with ``c`` missing (NaN), so per-frame rates stay right.
+    """
+    out = []
+    for r in rows:
+        base = {"t": float(r["t"]), "i": r.get("i"), "ms": r.get("ms")}
+        dets = r.get("det") or []
+        if not dets:
+            out.append({**base, "c": None})
+        out.extend({**base, **d} for d in dets)
+    df = pd.DataFrame(out, columns=DETECTION_COLUMNS)
+    return df.sort_values("t", kind="stable").reset_index(drop=True)
+
+
+def load_detections(path: str | Path) -> pd.DataFrame:
+    """Detections from a ``detections.jsonl`` file or a folder containing one.
+
+    Works for live runs (inside a session) and for ``ida-replay detect`` output
+    (``data/detections/<session>/``).
+    """
+    p = Path(path)
+    if p.is_dir():
+        p = p / "detections.jsonl"
+    if not p.exists():
+        raise FileNotFoundError(p)
+    return detections_table(read_jsonl(p))
 
 
 def load_session(path: str | Path) -> Session:

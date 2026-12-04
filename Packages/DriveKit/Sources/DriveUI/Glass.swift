@@ -9,15 +9,17 @@ extension View {
 }
 
 struct DrivePanelModifier: ViewModifier {
+    @Environment(\.driveTheme) private var theme
     var cornerRadius: CGFloat
     var tint: Color?
     var interactive: Bool
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        // A light dark scrim keeps secondary text readable over bright video (sky, sunlit road).
+        // A light scrim keeps text readable over video: dark at night (light text), light by day
+        // (dark text over a sunlit road).
         content
-            .background(shape.fill(.black.opacity(0.28)))
+            .background(shape.fill(theme.name == "day" ? Color.white.opacity(0.45) : Color.black.opacity(0.28)))
             .glassEffect(glass, in: shape)
     }
 

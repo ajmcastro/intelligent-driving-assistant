@@ -2,6 +2,7 @@ import AVFoundation
 import DriveCore
 import DriveUI
 import MapKit
+import Perception
 import Replay
 import SwiftUI
 
@@ -9,6 +10,15 @@ import SwiftUI
 @Observable
 @MainActor
 final class ReplayModel {
+    /// Where the replay's detections come from.
+    enum DetectionSource: String, CaseIterable {
+        /// Run the detector again on the video frames as they play (the same pipeline as live).
+        case rerun = "Run detector"
+        /// Show the detections saved while recording.
+        case recorded = "Recorded"
+        case off = "Off"
+    }
+
     private(set) var session: RecordedSession?
     private(set) var brakeMarks: [Double] = []
     private(set) var route: [CLLocationCoordinate2D] = []
@@ -16,8 +26,16 @@ final class ReplayModel {
     private(set) var videoTime: Double = 0
     private(set) var duration: Double = 0
     private(set) var isPlaying = false
+    var detectionSource: DetectionSource = .rerun {
+        didSet { perception.reset() }
+    }
     let player = AVPlayer()
+    let perception = PerceptionModel()
     private var observer: Any?
+    /// Hands decoded video frames (BGRA, as from the camera) to perception while playing.
+    private var videoOutput: AVPlayerItemVideoOutput?
+    private var frameTimer: Timer?
+    private var ticks = 0
 
     func load(_ url: URL) async {
         do {
@@ -26,12 +44,21 @@ final class ReplayModel {
             route = s.locations.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
             brakeMarks = BrakeEventFinder.find(in: s).compactMap(\.videoTime)
             duration = s.meta.duration ?? 0
-            player.replaceCurrentItem(with: AVPlayerItem(url: s.videoURL))
+            let item = AVPlayerItem(url: s.videoURL)
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            ])
+            item.add(output)
+            videoOutput = output
+            player.replaceCurrentItem(with: item)
             observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 15), queue: .main) {
                 [weak self] time in
                 MainActor.assumeIsolated { self?.videoTime = time.seconds }
             }
             play()
+            await perception.start()
+            if !perception.isReady, !s.detections.isEmpty { detectionSource = .recorded }
+            startFrameTimer()
         } catch {
             loadError = error.localizedDescription
         }
@@ -43,14 +70,55 @@ final class ReplayModel {
 
     func seek(to t: Double) {
         videoTime = t
+        perception.reset()
         player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func stop() {
+        frameTimer?.invalidate()
+        frameTimer = nil
+        perception.stop()
         player.pause()
         if let observer { player.removeTimeObserver(observer) }
         observer = nil
     }
+
+    /// Polls the video output 30 times a second and submits each new frame. The perception engine
+    /// keeps only the latest, so a slow detector skips frames rather than falling behind.
+    private func startFrameTimer() {
+        frameTimer?.invalidate()
+        frameTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pullFrame() }
+        }
+    }
+
+    private func pullFrame() {
+        ticks += 1
+        if ticks % 30 == 0 { perception.refreshPerf() }
+        guard detectionSource == .rerun, perception.isReady, let output = videoOutput, let session else { return }
+        let itemTime = output.itemTime(forHostTime: CACurrentMediaTime())
+        guard output.hasNewPixelBuffer(forItemTime: itemTime),
+              let buffer = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil),
+              let t = session.hostTime(videoTime: itemTime.seconds) else { return }
+        // Latency in replay is measured from hand-in, not from the (long past) recording time.
+        perception.inlet.submit(FrameInput(pixelBuffer: buffer, t: t, arrival: HostClock.now()))
+    }
+
+    /// Detections to draw now, and whether they are too far from the shown frame (dimmed).
+    var shownDetections: (frame: DetectionFrame, stale: Bool)? {
+        guard let t = hostTime else { return nil }
+        let frame: DetectionFrame? = switch detectionSource {
+        case .rerun: perception.latest
+        case .recorded: session?.detections(at: t)
+        case .off: nil
+        }
+        guard let frame else { return nil }
+        let gap = abs(frame.t - t)
+        if gap > 1.5 { return nil }
+        return (frame, gap > 0.3)
+    }
+
+    var hasRecordedDetections: Bool { !(session?.detections.isEmpty ?? true) }
 
     // Values at the current video time.
     private var hostTime: Double? { session?.hostTime(videoTime: videoTime) }
@@ -79,6 +147,12 @@ struct SessionReplayView: View {
                                showDistanceMarks: true, cameraHeight: summary.meta.car?.cameraHeight ?? 1.3)
                     .ignoresSafeArea()
             }
+            if let k = summary.meta.camera?.intrinsics, let shown = model.shownDetections {
+                DetectionOverlay(frame: shown.frame, intrinsics: k, cameraHeight: summary.meta.car?.cameraHeight ?? 1.3,
+                                 pitch: model.motion.map { Geometry.pitch(deviceGravity: $0.gravity) } ?? 0,
+                                 fill: false, dimmed: shown.stale)
+                    .ignoresSafeArea()
+            }
             VStack {
                 HStack(alignment: .top) {
                     hud
@@ -97,6 +171,18 @@ struct SessionReplayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Picker("Detections", selection: $model.detectionSource) {
+                        ForEach(ReplayModel.DetectionSource.allCases, id: \.self) { source in
+                            Text(source.rawValue).tag(source)
+                        }
+                    }
+                } label: {
+                    Image(systemName: model.detectionSource == .off ? "eye.slash" : "viewfinder")
+                }
+                .accessibilityLabel("Detections")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button { showGuides.toggle() } label: {
                     Image(systemName: showGuides ? "ruler.fill" : "ruler")
                 }
@@ -111,6 +197,13 @@ struct SessionReplayView: View {
             SpeedReadout(metersPerSecond: model.location?.speed, size: 38)
             Divider().frame(height: 32).overlay(theme.hairline)
             HeadingReadout(degrees: model.heading)
+            if model.detectionSource != .off {
+                Divider().frame(height: 32).overlay(theme.hairline)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Detections").font(DriveFont.label(11)).foregroundStyle(theme.textSecondary)
+                    Text(detectionSummary).font(DriveFont.value(16)).monospacedDigit().foregroundStyle(theme.textPrimary)
+                }
+            }
             if let m = model.motion {
                 Divider().frame(height: 32).overlay(theme.hairline)
                 VStack(alignment: .leading, spacing: 1) {
@@ -123,6 +216,24 @@ struct SessionReplayView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .drivePanel(cornerRadius: 24)
+    }
+
+    private var detectionSummary: String {
+        switch model.detectionSource {
+        case .off: return ""
+        case .recorded:
+            return model.hasRecordedDetections ? "\(model.shownDetections?.frame.det.count ?? 0) · rec" : "none saved"
+        case .rerun:
+            switch model.perception.status {
+            case .loading: return "loading"
+            case .noModel: return "no model"
+            case .failed: return "failed"
+            case .ready:
+                let n = model.shownDetections?.frame.det.count ?? 0
+                let p = model.perception.perf
+                return p.detectFps > 0 ? String(format: "%d · %.0f ms", n, p.inferMsP50) : "\(n)"
+            }
+        }
     }
 
     /// Avoids showing "-0.00".

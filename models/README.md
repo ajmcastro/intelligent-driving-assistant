@@ -4,6 +4,7 @@ Exported Core ML models. The contents are git-ignored; each model is rebuilt by 
 
 | Path | Made by | Source and licence |
 |---|---|---|
+| `detector/yolo11s-coco.mlpackage` | `cd ml && uv run --extra export ida-export-detector` | Ultralytics YOLO11s (COCO), **AGPL-3.0**; exported with NMS, 640×384, fp16. Also copied to `App/IDA/Models/IDAObjectDetector.mlpackage` (git-ignored), which the app bundles; rebuild the app after exporting |
 | `plates/plate-detector-s.mlpackage` | `cd ml && uv run --extra export ida-export-plates --size s` | YOLOv11 plate detector from Hugging Face `morsetechlab/yolov11-license-plate-detection`, **AGPL-3.0** (fine for personal use; check before any distribution) |
 
 `ida-anonymize` looks for `plates/plate-detector-s.mlpackage` by default (`--plates <path>` to change,

@@ -39,7 +39,7 @@ public final class SessionRecorder: @unchecked Sendable {
         self.meta.sessionId = folder.lastPathComponent
         video = try VideoFileWriter(url: folder.appending(path: SessionLayout.video), settings: videoSettings)
         for name in [SessionLayout.frames, SessionLayout.location, SessionLayout.motion,
-                     SessionLayout.heading, SessionLayout.device] {
+                     SessionLayout.heading, SessionLayout.device, SessionLayout.detections, SessionLayout.perf] {
             writers[name] = try JSONLinesWriter(url: folder.appending(path: name))
         }
         try self.meta.write(to: folder)  // early write so a crashed session is still readable
@@ -72,6 +72,8 @@ public final class SessionRecorder: @unchecked Sendable {
     public func log(_ sample: MotionSample) { log(sample, to: SessionLayout.motion) }
     public func log(_ sample: HeadingSample) { log(sample, to: SessionLayout.heading) }
     public func log(_ sample: DeviceSample) { log(sample, to: SessionLayout.device) }
+    public func log(_ frame: DetectionFrame) { log(frame, to: SessionLayout.detections) }
+    public func log(_ sample: PerfSample) { log(sample, to: SessionLayout.perf) }
 
     private func log<T: Encodable & Sendable>(_ value: T, to stream: String) {
         logQueue.async {

@@ -18,6 +18,13 @@ let usage = """
       ida-replay brakes <session> [--threshold g]    Strong braking moments, to check video/sensor sync
       ida-replay demo   [--out <folder>] [--duration s] [--car cx5|cx60|mx5]
                                                      Generate a synthetic demo session
+      ida-replay detect <session> [options]          Run the object detector on every frame
+          --model <path>    Core ML detector (default models/detector/yolo11s-coco.mlpackage)
+          --out <folder>    output (default data/detections/<session name>)
+          --confidence <p>  lowest confidence kept (default 0.35)
+          --no-video        skip the annotated video
+                                                     Writes detections.jsonl and annotated.mov, and
+                                                     compares with the live detections if present
     """
 
 struct CLIError: Error, CustomStringConvertible {
@@ -122,6 +129,9 @@ func run(_ args: [String]) async throws {
         }
         let folder = try await builder.build(in: out)
         print("Demo session written to \(folder.path)")
+
+    case "detect":
+        try await runDetect(args)
 
     case "help", "-h", "--help":
         print(usage)

@@ -1,14 +1,17 @@
 import DriveCore
 import DriveUI
+import Perception
 import SwiftUI
 
 /// Full-screen recorder for the windshield mount.
 struct RecorderView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.driveTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var model = RecorderModel()
     @State private var showGuides = true
+
+    /// Day or night, from the camera's exposure; passed down so every HUD component follows it.
+    private var theme: DriveTheme { model.isDay ? .day : .night }
 
     var body: some View {
         ZStack {
@@ -21,6 +24,8 @@ struct RecorderView: View {
             }
             .padding(DriveMetrics.gutter)
         }
+        .environment(\.driveTheme, theme)
+        .animation(.easeInOut(duration: 0.8), value: model.isDay)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task { await model.prepare() }
@@ -41,8 +46,25 @@ struct RecorderView: View {
                                showDistanceMarks: true, cameraHeight: app.selectedCar.cameraHeight)
                     .ignoresSafeArea()
             }
+            if let k = model.intrinsics ?? model.camera.cameraInfo.map(Self.fallbackIntrinsics) {
+                detectionLayer(k)
+            }
         } else {
             unavailableView
+        }
+    }
+
+    /// AR overlay of the latest detections. Results older than 0.5 s are drawn faintly and after
+    /// 1.5 s hidden, so nothing stale is shown as if it were current.
+    private func detectionLayer(_ k: CameraIntrinsics) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let perception = model.perception
+            let age = HostClock.now() - perception.latestArrival
+            if perception.enabled, age < 1.5 {
+                DetectionOverlay(frame: perception.latest, intrinsics: k, cameraHeight: app.selectedCar.cameraHeight,
+                                 pitch: model.pitch, fill: true, dimmed: age > 0.5)
+                    .ignoresSafeArea()
+            }
         }
     }
 
@@ -94,7 +116,14 @@ struct RecorderView: View {
                 HeadingReadout(degrees: model.headingDegrees ?? model.location.flatMap { $0.course >= 0 ? $0.course : nil })
                 Divider().frame(height: 34).overlay(theme.hairline)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(app.selectedCar.name).font(DriveFont.label(12)).foregroundStyle(theme.textPrimary)
+                    HStack(spacing: 6) {
+                        Text(app.selectedCar.name)
+                        TimelineView(.everyMinute) { ctx in
+                            Text(ctx.date, format: .dateTime.hour().minute())
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                    }
+                    .font(DriveFont.label(12)).monospacedDigit().foregroundStyle(theme.textPrimary)
                     Text(model.hasMotion
                          ? "Pitch \(DriveFormat.degrees(model.pitch)) · Roll \(DriveFormat.degrees(model.roll))"
                          : "No motion data")
@@ -128,6 +157,7 @@ struct RecorderView: View {
                                severity: model.freeBytes >= 0 && model.freeBytes < 5_000_000_000 ? .warning : .neutral)
                     StatusChip(String(format: "%.0f fps", model.fps), systemImage: "camera.aperture",
                                severity: model.cameraAvailable && model.fps < 25 ? .caution : .neutral)
+                    StatusChip(detectText, systemImage: "viewfinder", severity: detectSeverity)
                     if model.framesDropped > 0 {
                         StatusChip("\(model.framesDropped) dropped", systemImage: "exclamationmark.triangle",
                                    severity: .caution)
@@ -149,6 +179,17 @@ struct RecorderView: View {
                     }
                     .buttonStyle(.glass)
                     .accessibilityLabel(showGuides ? "Hide guides" : "Show guides")
+
+                    if model.perception.isReady {
+                        Button {
+                            withAnimation(.snappy) { model.perception.enabled.toggle() }
+                        } label: {
+                            Image(systemName: model.perception.enabled ? "eye.fill" : "eye.slash")
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.glass)
+                        .accessibilityLabel(model.perception.enabled ? "Turn detection off" : "Turn detection on")
+                    }
                 }
                 RecordButton(isRecording: model.isRecording) {
                     Task { await model.toggleRecording(root: app.sessionsRoot, car: app.selectedCar) }
@@ -169,6 +210,34 @@ struct RecorderView: View {
     private var gpsSeverity: Severity {
         guard let loc = model.location, loc.hAcc >= 0 else { return .caution }
         return loc.hAcc <= 10 ? .ok : .caution
+    }
+
+    private var detectText: String {
+        let p = model.perception
+        switch p.status {
+        case .loading: return "Loading model"
+        case .noModel: return "No detector"
+        case .failed: return "Detector failed"
+        case .ready:
+            guard p.enabled else { return "Detection off" }
+            guard p.perf.detectFps > 0 else { return "Detect –" }
+            return String(format: "%.0f fps · %.0f ms", p.perf.detectFps, p.perf.latencyMsP50)
+        }
+    }
+
+    /// M1 targets: at least 20 analysed frames a second and under 150 ms from capture to result.
+    private var detectSeverity: Severity {
+        let p = model.perception
+        switch p.status {
+        case .loading: return .neutral
+        case .noModel: return .caution
+        case .failed: return .critical
+        case .ready:
+            guard p.enabled, model.cameraAvailable, p.perf.detectFps > 0 else { return .neutral }
+            if p.perf.latencyMsP95 > 250 || p.perf.detectFps < 10 { return .warning }
+            if p.perf.latencyMsP50 > 150 || p.perf.detectFps < 20 { return .caution }
+            return .ok
+        }
     }
 
     private var thermalSeverity: Severity {

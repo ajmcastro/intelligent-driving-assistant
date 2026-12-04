@@ -1,9 +1,17 @@
 import json
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
-from ida_ml.session import NotAnonymizedError, list_sessions, load_for_dataset, load_session
+from ida_ml.session import (
+    DETECTION_COLUMNS,
+    NotAnonymizedError,
+    list_sessions,
+    load_detections,
+    load_for_dataset,
+    load_session,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -74,3 +82,41 @@ def test_reads_sessions_written_by_swift() -> None:
     assert dt.median() == pytest.approx(1 / 30, rel=1e-3)
     assert {"h_acc", "speed_acc", "course"} <= set(s.location.columns)
     assert {"gx", "gy", "gz", "ax", "ay", "az"} <= set(s.motion.columns)
+
+
+def test_detections_and_perf(tmp_path: Path) -> None:
+    folder = write_session(tmp_path)
+    det_rows = [
+        {
+            "t": 100.0,
+            "ms": 9.5,
+            "det": [
+                {"c": "car", "p": 0.9, "x": 0.4, "y": 0.5, "w": 0.1, "h": 0.08},
+                {"c": "person", "p": 0.7, "x": 0.1, "y": 0.4, "w": 0.03, "h": 0.1},
+            ],
+        },
+        {"t": 100.05, "ms": 9.1, "det": []},
+    ]
+    (folder / "detections.jsonl").write_text("\n".join(json.dumps(r) for r in det_rows) + "\n")
+    perf = {
+        "t": 101.0,
+        "camera_fps": 30,
+        "detect_fps": 24.5,
+        "infer_ms_p50": 9,
+        "infer_ms_p95": 12,
+        "latency_ms_p50": 60,
+        "latency_ms_p95": 80,
+        "skipped": 3,
+        "thermal": "nominal",
+    }
+    (folder / "perf.jsonl").write_text(json.dumps(perf) + "\n")
+
+    s = load_session(folder)
+    d = s.detections
+    assert list(d.columns) == DETECTION_COLUMNS
+    assert len(d) == 3  # two objects + one empty frame
+    assert d["c"].tolist()[:2] == ["car", "person"]
+    assert pd.isna(d["c"].iloc[2])
+    assert d.groupby("t").size().tolist() == [2, 1]
+    assert s.perf["detect_fps"].iloc[0] == 24.5
+    assert load_detections(folder).equals(d)

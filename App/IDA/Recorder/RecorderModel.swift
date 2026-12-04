@@ -4,6 +4,7 @@ import DriveCore
 import Foundation
 import Observation
 import os
+import Perception
 import Recording
 import UIKit
 
@@ -52,6 +53,11 @@ final class RecorderModel {
     private(set) var freeBytes: Int64 = -1
     private(set) var recordingStart: Date?
     private(set) var lastSession: URL?
+    /// True in daylight, from the camera's exposure (drives the day/night theme).
+    private(set) var isDay = false
+
+    /// Object detection on the live camera (M1).
+    let perception = PerceptionModel()
 
     let camera = CameraSource()
     private let locationSource = LocationSource()
@@ -61,6 +67,7 @@ final class RecorderModel {
     private var clock = ClockReference.current()
     private var timer: Timer?
     private var cameraReady = false
+    private let daylight = OSAllocatedUnfairLock(initialState: DaylightEstimator(isDay: false))
 
     var isRecording: Bool { phase == .recording }
     var cameraAvailable: Bool { cameraReady }
@@ -73,6 +80,9 @@ final class RecorderModel {
         clock = ClockReference.current()
         startSensors()
         startTimer()
+        let active = self.active
+        perception.onResult = { frame in active.current?.log(frame) }
+        await perception.start()
 
         #if targetEnvironment(simulator)
         phase = .unavailable("The Simulator has no camera. Generate a demo drive in Sessions to try replay.")
@@ -89,17 +99,25 @@ final class RecorderModel {
             phase = .unavailable(error.localizedDescription)
             return
         }
-        let active = self.active
         let frameCount = QueueCounter()
+        let inlet = perception.inlet
+        let daylight = self.daylight
         camera.onFrame = { [weak self] frame in
-            // Camera queue.
+            // Camera queue. Perception gets the frame first: it only keeps the latest one, so this
+            // never blocks recording.
+            inlet.submit(FrameInput(pixelBuffer: frame.pixelBuffer, t: frame.hostTime))
             if let recorder = active.current {
                 _ = try? recorder.appendFrame(frame.pixelBuffer, presentationTime: frame.presentationTime,
                                               hostTime: frame.hostTime, exposure: frame.exposure, iso: frame.iso,
                                               intrinsics: frame.intrinsics)
             }
-            if frameCount.next() % 30 == 1, let k = frame.intrinsics {
+            let n = frameCount.next()
+            if n % 30 == 1, let k = frame.intrinsics {
                 Task { @MainActor in self?.intrinsics = k }
+            }
+            if n % 3 == 0 {  // 10 readings a second (the estimator's smoothing assumes this)
+                let (was, day) = daylight.withLock { est in (est.isDay, est.update(exposure: frame.exposure, iso: frame.iso)) }
+                if day != was { Task { @MainActor in self?.isDay = day } }
             }
         }
         camera.start()
@@ -150,7 +168,15 @@ final class RecorderModel {
             fps = s.fps
             framesDropped = s.dropped
         }
+        perception.refreshPerf()
         if let recorder = active.current {
+            if perception.isReady && perception.enabled {
+                let p = perception.perf
+                recorder.log(PerfSample(t: HostClock.now(), cameraFps: fps, detectFps: p.detectFps,
+                                        inferMsP50: p.inferMsP50, inferMsP95: p.inferMsP95,
+                                        latencyMsP50: p.latencyMsP50, latencyMsP95: p.latencyMsP95,
+                                        skipped: perception.skipped, thermal: thermal))
+            }
             framesWritten = recorder.framesWritten
             recorder.log(DeviceSample(t: HostClock.now(), thermal: thermal, battery: battery.level,
                                       charging: battery.charging, fps: fps, framesWritten: framesWritten,
@@ -206,6 +232,7 @@ final class RecorderModel {
         timer?.invalidate()
         timer = nil
         camera.stop()
+        perception.stop()
         locationSource.stop()
         motionSource.stop()
         headingSource.stop()

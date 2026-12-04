@@ -13,6 +13,7 @@
 		1DA000000000000000000104 /* Replay in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000204 /* Replay */; };
 		1DA000000000000000000105 /* DriveUI in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000205 /* DriveUI */; };
 		1DA000000000000000000106 /* Scene3D in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000206 /* Scene3D */; };
+		1DA000000000000000000107 /* Perception in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000207 /* Perception */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,6 +40,7 @@
 				1DA000000000000000000104 /* Replay in Frameworks */,
 				1DA000000000000000000105 /* DriveUI in Frameworks */,
 				1DA000000000000000000106 /* Scene3D in Frameworks */,
+				1DA000000000000000000107 /* Perception in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -96,6 +98,7 @@
 				1DA000000000000000000204 /* Replay */,
 				1DA000000000000000000205 /* DriveUI */,
 				1DA000000000000000000206 /* Scene3D */,
+				1DA000000000000000000207 /* Perception */,
 			);
 			productName = IDA;
 			productReference = 1DA000000000000000000301 /* IDA.app */;
@@ -326,6 +329,10 @@
 		1DA000000000000000000206 /* Scene3D */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Scene3D;
+		};
+		1DA000000000000000000207 /* Perception */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Perception;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

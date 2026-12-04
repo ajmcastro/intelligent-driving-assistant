@@ -11,6 +11,8 @@ dependencies = [
 [project.optional-dependencies]
 # Decode session videos into numpy frames.
 video = ["av>=14.0"]
+# Review notebooks (ml/notebooks).
+notebook = ["jupyterlab>=4.3", "matplotlib>=3.9", "av>=14.0"]
 # Train / export detectors (heavy: pulls PyTorch).
 export = [
     "ultralytics>=8.3",
@@ -23,6 +25,7 @@ export = [
 [project.scripts]
 ida-session = "ida_ml.session:main"
 ida-export-plates = "ida_ml.plates:main"
+ida-export-detector = "ida_ml.detector:main"
 
 [dependency-groups]
 dev = [

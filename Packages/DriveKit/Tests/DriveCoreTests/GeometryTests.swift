@@ -66,3 +66,23 @@ private let k = CameraIntrinsics(fx: 1400, fy: 1400, cx: 960, cy: 540, width: 19
         #expect(b.cx == 480)
     }
 }
+
+@Suite struct DaylightTests {
+    @Test func exposureValues() throws {
+        // Sunny: 1/2000 s at ISO 50, f/1.78 → ≈ 13.6.
+        let sun = try #require(DaylightEstimator.ev100(exposure: 1.0 / 2000, iso: 50, aperture: 1.78))
+        #expect(abs(sun - 13.6) < 0.1)
+        // Night street: 1/30 s at ISO 1000 → ≈ 3.3.
+        let night = try #require(DaylightEstimator.ev100(exposure: 1.0 / 30, iso: 1000, aperture: 1.78))
+        #expect(abs(night - 3.25) < 0.1)
+    }
+
+    @Test func switchesWithHysteresis() {
+        var d = DaylightEstimator()
+        d.smoothing = 1  // no smoothing, to test the thresholds
+        #expect(d.update(exposure: 1.0 / 30, iso: 400) == false)  // EV ≈ 4.6 → night
+        #expect(d.update(exposure: 1.0 / 60, iso: 400) == false)  // EV ≈ 5.6: between, stays night
+        #expect(d.update(exposure: 1.0 / 250, iso: 200) == true)  // EV ≈ 8.6 → day
+        #expect(d.update(exposure: nil, iso: nil) == true)
+    }
+}

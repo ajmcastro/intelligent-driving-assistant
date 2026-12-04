@@ -5,6 +5,8 @@ with something that runs and can be tried, plus a short review before the next s
 
 Size: S = days, M = 1–2 weeks, L = several weeks (part-time, rough).
 
+Device checks still to run are listed in the [device test backlog](#device-test-backlog).
+
 | Milestone | Goal | Size |
 |---|---|---|
 | [M0](#m0--foundations-and-drive-recorder) | Repo, app skeleton, design system, drive recorder, replay, blurring | M |
@@ -16,6 +18,25 @@ Size: S = days, M = 1–2 weeks, L = several weeks (part-time, rough).
 | [M6](#m6--hardening-and-evaluation) | Heat, battery, performance, evaluation set, false-alert tuning | M |
 | [M7](#m7--obd-connection-cx-5) | OBDLink MX+ connection and logging (CX-5) | M |
 | [M8](#m8--car-data-features-and-other-cars) | Car-data features, CX-60 and MX-5 profiles | M |
+
+---
+
+## Device test backlog
+
+No iPhone/iPad testing is possible for now (Dec 2026), so milestones go ahead on the Simulator and
+the Mac, and these "done when" checks wait for a device. Run them in this order (later ones depend
+on earlier ones) and tick them off here.
+
+- [ ] M0: 30-minute drive records with no dropped frames and no thermal shutdown (`ida-replay check`).
+- [ ] M0: camera and motion align within one frame (sharp brake: motion spike vs video, `ida-replay brakes`).
+- [ ] M0: anonymiser sample check (faces and plates on 200 frames).
+- [ ] M1: ≥ 20 fps detection for 30 minutes, never below 15 fps (detection chip, `perf.jsonl`).
+- [ ] M1: glass-to-overlay latency < 150 ms (film a stopwatch through the app).
+- [ ] M1: replay matches live (`ida-replay detect <session>`, review notebook).
+- [ ] M1: day/night switch thresholds feel right (dusk, tunnel), overlay readable in sun.
+
+If the M1 speed targets fail, the first fix is a smaller detector (YOLO11n) or a lower input size;
+later milestones should not assume more than ~20 fps of detections.
 
 ---
 
@@ -65,6 +86,10 @@ Size: S = days, M = 1–2 weeks, L = several weeks (part-time, rough).
 ## M1 — Live view, HUD and first detection
 
 **Goal:** see what the car sees, with objects labelled, in real time.
+
+**Status (Dec 2026):** built and checked in the Simulator and on the Mac (tasks 1–7). The "done when"
+figures need drives on the iPhone: the live screen's detection chip shows fps and latency, and
+`perf.jsonl` / `detections.jsonl` in each session feed `ida-replay detect` and the review notebook.
 
 **Tasks**
 1. Live screen: full-screen camera preview, HUD with speed (km/h), heading, location, clock, thermal
