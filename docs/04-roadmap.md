@@ -25,7 +25,8 @@ Size: S = days, M = 1–2 weeks, L = several weeks (part-time, rough).
 
 **Tasks**
 1. Repository: folder layout from [Architecture](03-architecture.md#31-repository-layout-created-in-m0),
-   `.gitignore`, Git LFS for models, root `README.md`.
+   `.gitignore`, root `README.md`. (Done without Git LFS: models are git-ignored and rebuilt by
+   script, see `models/README.md`.)
 2. Xcode project `IDA` (iPhone + iPad, SwiftUI) and Swift package `DriveKit` with `DriveCore`,
    `Capture`, `Recording`, `Replay`, `Anonymizer` modules.
 3. Device capability report: on first launch, log the iPhone 18 Pro Max camera formats, frame rates,

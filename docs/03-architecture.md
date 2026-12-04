@@ -2,14 +2,19 @@
 
 ## 3.1 Repository layout (created in M0)
 
+Modules marked for later milestones (Perception, Tracking, WorldModel, Risk, Alerts, Transport, OBD)
+are added when their milestone starts; M0 has DriveCore, Capture, Recording, Replay, Anonymizer,
+DriveUI, Scene3D and the two CLIs.
+
 ```
 intelligent-driving-assistant/
 ├── CLAUDE.md                  # guidance for Claude Code (written from real code in M0)
 ├── README.md
 ├── docs/                      # these documents
 ├── App/                       # Xcode project: thin iOS app (iPhone + iPad)
-│   ├── IDA.xcodeproj
-│   └── IDA/                   # app entry point, screens, Info.plist, assets
+│   ├── IDA.xcodeproj          # hand-written project; IDA/ is a synchronised folder group
+│   ├── Config/                # Base.xcconfig (+ git-ignored Signing.local.xcconfig)
+│   └── IDA/                   # app entry point, screens, assets (Info.plist keys are build settings)
 ├── Packages/
 │   └── DriveKit/              # Swift package: all app logic, builds for iOS and macOS
 │       ├── Package.swift
@@ -37,8 +42,8 @@ intelligent-driving-assistant/
 │   ├── src/ida_ml/            # session reader, dataset builders, training, export
 │   ├── configs/
 │   └── notebooks/
-├── models/                    # exported .mlpackage files (Git LFS or downloaded by script)
-└── data/                      # recordings, datasets (git-ignored)
+├── models/                    # exported .mlpackage files (git-ignored, rebuilt by script; see models/README.md)
+└── data/                      # git-ignored: sessions/ (raw copies from the phone), anonymized/, datasets
 ```
 
 The app target only wires things together and shows screens. Everything testable lives in

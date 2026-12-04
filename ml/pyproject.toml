@@ -1,0 +1,48 @@
+[project]
+name = "ida-ml"
+version = "0.1.0"
+description = "ML tooling for the Intelligent Driving Assistant: session loading, datasets, training, Core ML export"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+]
+
+[project.optional-dependencies]
+# Decode session videos into numpy frames.
+video = ["av>=14.0"]
+# Train / export detectors (heavy: pulls PyTorch).
+export = [
+    "ultralytics>=8.3",
+    "coremltools>=8.3",
+    "huggingface_hub>=0.30",
+    # coremltools' PyTorch converter calls int() on 1-element arrays, which newer numpy rejects.
+    "numpy<2.3",
+]
+
+[project.scripts]
+ida-session = "ida_ml.session:main"
+ida-export-plates = "ida_ml.plates:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.9",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ida_ml"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "N"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

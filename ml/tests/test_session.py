@@ -1,0 +1,76 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from ida_ml.session import NotAnonymizedError, list_sessions, load_for_dataset, load_session
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def write_session(root: Path, status: str = "raw") -> Path:
+    folder = root / "2026-12-04T10-00-00_cx5"
+    folder.mkdir(parents=True)
+    intrinsics = {"fx": 1000, "fy": 1000, "cx": 640, "cy": 360, "width": 1280, "height": 720}
+    meta = {
+        "session_id": folder.name,
+        "format_version": 1,
+        "anonymization": {"status": status},
+        "synthetic": False,
+        "camera": {"intrinsics": intrinsics},
+    }
+    (folder / "meta.json").write_text(json.dumps(meta))
+    frames = [{"i": i, "t": 100 + i / 30} for i in range(90)]
+    frames[0]["intrinsics"] = meta["camera"]["intrinsics"]
+    (folder / "frames.jsonl").write_text("\n".join(json.dumps(f) for f in frames) + "\n")
+    locs = [{"t": 100 + s, "lat": 38.7, "lon": -9.1, "speed": 10.0} for s in range(3)]
+    (folder / "location.jsonl").write_text("\n".join(json.dumps(x) for x in locs) + "\n")
+    motion = [{"t": 100 + i / 100, "az": 0.0} for i in range(300)]
+    # Truncated final line, as left by a crash mid-write.
+    (folder / "motion.jsonl").write_text("\n".join(json.dumps(x) for x in motion) + '\n{"t": 10')
+    return folder
+
+
+def test_load_streams(tmp_path: Path) -> None:
+    s = load_session(write_session(tmp_path))
+    assert len(s.frames) == 90
+    assert "intrinsics.fx" in s.frames.columns  # nested intrinsics are flattened
+    assert len(s.location) == 3
+    assert len(s.motion) == 300  # partial last line ignored
+    assert s.heading.empty
+    assert s.start_time == pytest.approx(100)
+    assert s.with_video_time(s.location)["video_t"].tolist() == pytest.approx([0, 1, 2])
+
+
+def test_frames_with_sensors_joins_latest_sample(tmp_path: Path) -> None:
+    s = load_session(write_session(tmp_path))
+    joined = s.frames_with_sensors()
+    assert len(joined) == 90
+    assert joined["loc_speed"].notna().all()
+    assert joined["mot_az"].notna().all()
+
+
+def test_raw_sessions_are_refused_for_datasets(tmp_path: Path) -> None:
+    folder = write_session(tmp_path, status="raw")
+    with pytest.raises(NotAnonymizedError):
+        load_for_dataset(folder)
+
+
+def test_anonymized_sessions_are_allowed(tmp_path: Path) -> None:
+    folder = write_session(tmp_path, status="anonymized")
+    assert load_for_dataset(folder).session_id == folder.name
+    assert [x.session_id for x in list_sessions(tmp_path)] == [folder.name]
+
+
+def test_reads_sessions_written_by_swift() -> None:
+    """Cross-language check on demo sessions made with `ida-replay demo` (skipped if none)."""
+    sessions = [s for s in list_sessions(REPO_ROOT / "data" / "sessions") if s.is_synthetic]
+    if not sessions:
+        pytest.skip("no synthetic session; run: Packages/DriveKit/.build/debug/ida-replay demo")
+    s = sessions[0]
+    assert s.anonymization_status == "not_applicable"
+    assert len(s.frames) > 0
+    dt = s.frames["t"].diff().dropna()
+    assert dt.median() == pytest.approx(1 / 30, rel=1e-3)
+    assert {"h_acc", "speed_acc", "course"} <= set(s.location.columns)
+    assert {"gx", "gy", "gz", "ax", "ay", "az"} <= set(s.motion.columns)

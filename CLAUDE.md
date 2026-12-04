@@ -1,0 +1,86 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+IDA (Intelligent Driving Assistant): an iPhone on the windshield records and (from M1) analyses the road,
+with alerts on the iPhone and later an iPad. Personal use, Portugal, Mazda cars (CX-5 first). The
+plan lives in `docs/` (start at `docs/README.md`, milestones in `docs/04-roadmap.md`).
+
+**Milestones are started only when the user says so ("Start M1").** Don't begin the next one on your own.
+
+The user is a senior ML engineer who is new to Swift/iOS: explain the iOS/Swift concepts that new
+code introduces, briefly.
+
+## Commands
+
+Swift package (all logic; builds for iOS and macOS). Run from `Packages/DriveKit`:
+
+```bash
+swift build
+swift test                                   # all suites (Swift Testing)
+swift test --filter GeometryTests            # one suite; --filter also takes a test name
+swift run ida-replay demo --out ../../data/sessions   # synthetic 20 s drive, no camera needed
+swift run ida-replay check <session>         # stream rates, gaps, sync report
+swift run ida-replay events <session> --from 12 --seconds 2 --kinds motion,location
+swift run ida-replay brakes <session>
+swift run -c release ida-anonymize <session> --out ../../data/anonymized   # needs the plate model, or --no-plates
+```
+
+App (thin SwiftUI shell over DriveKit). Run from `App/`:
+
+```bash
+xcodebuild -project IDA.xcodeproj -scheme IDA -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' -derivedDataPath ../.build/DerivedData build
+```
+
+Also used: `iPad Pro 11-inch (M5)`. Install/launch with `xcrun simctl install <udid> ../.build/DerivedData/Build/Products/Debug-iphonesimulator/IDA.app` and `xcrun simctl launch --terminate-running-process <udid> dev.local.ida` (bundle id is `$(IDA_BUNDLE_PREFIX).ida`). The Simulator has no camera and no motion: use Sessions → "Demo drive" to exercise replay.
+
+Python (`ml/`, uv, Python 3.12):
+
+```bash
+uv sync                     # base deps; add --extra video (PyAV) or --extra export (PyTorch, ultralytics, coremltools)
+uv run pytest -q            # one test: uv run pytest tests/test_session.py::test_name
+uv run ruff check . && uv run ruff format --check .
+uv run ida-session <session-or-folder>
+uv run --extra export ida-export-plates --size s   # downloads AGPL weights from Hugging Face; ask the user first
+```
+
+## Architecture
+
+- `Packages/DriveKit` holds everything testable. Modules: `DriveCore` (types, clock, geometry, session
+  format, car profiles), `Capture` (camera/location/motion/heading/device sources, iOS only where
+  needed), `Recording` (HEVC writer + JSONL logs), `Replay` (session reader, `DemoSessionBuilder`,
+  checks), `Anonymizer` (Vision faces + optional Core ML plate model), `DriveUI` (design system,
+  HUD components), `Scene3D` (RealityKit car/phone scene; `CarModel` loads a bought car model
+  from `App/IDA/CarModels/car-<id>.usdz` when present, made by `tools/blender/export_car.py`, see
+  `models/README.md`; otherwise `StylisedCar` builds one). CLIs `ida-replay`, `ida-anonymize` are macOS.
+- `App/IDA.xcodeproj` is a hand-written project (no XcodeGen) whose `IDA/` folder is a synchronised
+  group: new Swift files there are picked up automatically. Package targets must be added to the
+  pbxproj by hand. Info.plist keys are `INFOPLIST_KEY_*` build settings.
+- Signing: `App/Config/Base.xcconfig` optionally includes the git-ignored
+  `App/Config/Signing.local.xcconfig` (copy the `.example`; sets `DEVELOPMENT_TEAM` and
+  `IDA_BUNDLE_PREFIX`). Never commit team IDs or Apple IDs.
+- `ml/src/ida_ml/session.py` reads the same session format from Python (pandas, `merge_asof` by time).
+
+## Conventions that span files
+
+- **One clock.** Every sample's `t` is host time in seconds (`mach_absolute_time`, `HostClock`). Camera
+  PTS is converted to host time with `CMSyncConvertTime`. `meta.json`'s `clock.wall_minus_host` maps to
+  wall time. Never mix in `Date()` for sync.
+- **Session format**: folder `YYYY-MM-DDTHH-MM-SS_<car>` with `meta.json`, `video.mov` (HEVC), and
+  `frames/location/motion/heading/device(/obd).jsonl`. snake_case keys, ISO-8601 dates. Change it in
+  Swift (`SessionMeta`, `Samples`) and Python together; `test_session.py` reads a Swift-written session.
+- **Mount**: landscape, phone top edge to the LEFT (USB-C right), interface `landscapeRight`, sensor
+  buffers unrotated. Camera axes from device axes: x = −y_dev, y = −x_dev, z = −z_dev. Pitch/roll and
+  ground distance come from `Geometry` in DriveCore; don't re-derive them in views.
+- **Core Motion sign**: `BrakeEventFinder.deceleration` is `−az` (device-frame user acceleration, z = out of the screen);
+  this sign is NOT yet confirmed on a real drive, so brake events are found by magnitude.
+- **Privacy**: raw sessions stay on the phone/Mac. Anything used for datasets must be anonymised
+  (`meta.anonymization.status` = `anonymized`, or `not_applicable` for synthetic) —
+  `load_for_dataset` enforces this. `ida-anonymize` never modifies its input.
+- `data/` and `models/` contents are git-ignored (except `models/README.md`).
+- UI: dark "night" theme, Liquid Glass panels via `.drivePanel()`, severity colours from `DriveTheme`;
+  see `docs/09-ui-ux.md`.
+- iOS 27 SDK deprecates the classic `AVAssetWriter`/`AVAssetReader` calls and
+  `CLLocationManager.headingOrientation`; they are still used on purpose (migration is pending).

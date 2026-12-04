@@ -1,0 +1,9 @@
+// Shared build settings for the IDA app target.
+// Personal signing values live in Signing.local.xcconfig (git-ignored); copy the example to create it.
+
+IDA_BUNDLE_PREFIX = dev.local
+PRODUCT_BUNDLE_IDENTIFIER = $(IDA_BUNDLE_PREFIX).ida
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+#include? "Signing.local.xcconfig"

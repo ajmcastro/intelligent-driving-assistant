@@ -5,13 +5,17 @@
 1. Install the latest **Xcode** from the Mac App Store, open it once, and let it install the iOS
    platform and simulators.
 2. Xcode → Settings → Accounts → add your paid Apple Developer account (see
-   [Apple Developer account](02-tech-stack.md#25-apple-developer-account)); the team is then picked
-   in the app target's Signing & Capabilities tab.
+   [Apple Developer account](02-tech-stack.md#25-apple-developer-account)). Then copy
+   `App/Config/Signing.local.xcconfig.example` to `App/Config/Signing.local.xcconfig` and fill in
+   your Team ID and a bundle prefix. That file is git-ignored, so nothing personal is committed.
 3. On the iPhone and iPad: connect by cable once, trust the Mac, then enable
    **Settings → Privacy & Security → Developer Mode** and restart.
 4. Install `uv` for the Python side (`brew install uv`).
-5. Exact commands for building, testing and running are added to `CLAUDE.md` and the root
-   `README.md` in M0, once the project exists.
+5. Build, test and run commands are in the root `README.md` and `CLAUDE.md`.
+
+The Xcode project is hand-written (no XcodeGen). Swift files added under `App/IDA/` are picked up
+automatically; new `DriveKit` modules must also be added to the app target in Xcode
+(General → Frameworks, Libraries).
 
 ## 8.2 Running the app
 

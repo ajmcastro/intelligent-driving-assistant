@@ -1,0 +1,333 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1DA000000000000000000101 /* DriveCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000201 /* DriveCore */; };
+		1DA000000000000000000102 /* Capture in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000202 /* Capture */; };
+		1DA000000000000000000103 /* Recording in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000203 /* Recording */; };
+		1DA000000000000000000104 /* Replay in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000204 /* Replay */; };
+		1DA000000000000000000105 /* DriveUI in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000205 /* DriveUI */; };
+		1DA000000000000000000106 /* Scene3D in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000206 /* Scene3D */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1DA000000000000000000301 /* IDA.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = IDA.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1DA000000000000000000302 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		1DA000000000000000000401 /* IDA */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = IDA;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1DA000000000000000000501 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1DA000000000000000000101 /* DriveCore in Frameworks */,
+				1DA000000000000000000102 /* Capture in Frameworks */,
+				1DA000000000000000000103 /* Recording in Frameworks */,
+				1DA000000000000000000104 /* Replay in Frameworks */,
+				1DA000000000000000000105 /* DriveUI in Frameworks */,
+				1DA000000000000000000106 /* Scene3D in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1DA000000000000000000601 = {
+			isa = PBXGroup;
+			children = (
+				1DA000000000000000000401 /* IDA */,
+				1DA000000000000000000603 /* Config */,
+				1DA000000000000000000602 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1DA000000000000000000602 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1DA000000000000000000301 /* IDA.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1DA000000000000000000603 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				1DA000000000000000000302 /* Base.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1DA000000000000000000701 /* IDA */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1DA000000000000000000902 /* Build configuration list for PBXNativeTarget "IDA" */;
+			buildPhases = (
+				1DA000000000000000000702 /* Sources */,
+				1DA000000000000000000501 /* Frameworks */,
+				1DA000000000000000000703 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1DA000000000000000000401 /* IDA */,
+			);
+			name = IDA;
+			packageProductDependencies = (
+				1DA000000000000000000201 /* DriveCore */,
+				1DA000000000000000000202 /* Capture */,
+				1DA000000000000000000203 /* Recording */,
+				1DA000000000000000000204 /* Replay */,
+				1DA000000000000000000205 /* DriveUI */,
+				1DA000000000000000000206 /* Scene3D */,
+			);
+			productName = IDA;
+			productReference = 1DA000000000000000000301 /* IDA.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1DA000000000000000000801 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					1DA000000000000000000701 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+				};
+			};
+			buildConfigurationList = 1DA000000000000000000901 /* Build configuration list for PBXProject "IDA" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"pt-PT",
+			);
+			mainGroup = 1DA000000000000000000601;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				1DA000000000000000000A01 /* XCLocalSwiftPackageReference "../Packages/DriveKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 1DA000000000000000000602 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1DA000000000000000000701 /* IDA */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1DA000000000000000000703 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1DA000000000000000000702 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1DA000000000000000000911 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		1DA000000000000000000912 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		1DA000000000000000000921 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1DA000000000000000000302 /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = IDA;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "IDA records the road ahead through the windshield to detect road users, signs and hazards.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "IDA logs position, speed and heading with each drive.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "IDA uses the motion sensors to measure the camera tilt and the car's braking and acceleration.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationLandscapeRight;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		1DA000000000000000000922 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1DA000000000000000000302 /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = IDA;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "IDA records the road ahead through the windshield to detect road users, signs and hazards.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "IDA logs position, speed and heading with each drive.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "IDA uses the motion sensors to measure the camera tilt and the car's braking and acceleration.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationLandscapeRight;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1DA000000000000000000901 /* Build configuration list for PBXProject "IDA" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1DA000000000000000000911 /* Debug */,
+				1DA000000000000000000912 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1DA000000000000000000902 /* Build configuration list for PBXNativeTarget "IDA" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1DA000000000000000000921 /* Debug */,
+				1DA000000000000000000922 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		1DA000000000000000000A01 /* XCLocalSwiftPackageReference "../Packages/DriveKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Packages/DriveKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1DA000000000000000000201 /* DriveCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DriveCore;
+		};
+		1DA000000000000000000202 /* Capture */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Capture;
+		};
+		1DA000000000000000000203 /* Recording */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Recording;
+		};
+		1DA000000000000000000204 /* Replay */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Replay;
+		};
+		1DA000000000000000000205 /* DriveUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DriveUI;
+		};
+		1DA000000000000000000206 /* Scene3D */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Scene3D;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 1DA000000000000000000801 /* Project object */;
+}

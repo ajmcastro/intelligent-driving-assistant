@@ -1,0 +1,31 @@
+# models/
+
+Exported Core ML models. The contents are git-ignored; each model is rebuilt by a script.
+
+| Path | Made by | Source and licence |
+|---|---|---|
+| `plates/plate-detector-s.mlpackage` | `cd ml && uv run --extra export ida-export-plates --size s` | YOLOv11 plate detector from Hugging Face `morsetechlab/yolov11-license-plate-detection`, **AGPL-3.0** (fine for personal use; check before any distribution) |
+
+`ida-anonymize` looks for `plates/plate-detector-s.mlpackage` by default (`--plates <path>` to change,
+`--no-plates` to blur faces only). Each export writes `<model-name>.source.txt` next to the model with where the
+weights came from.
+
+## Car models (`cars/`)
+
+Bought 3D models of the user's cars (GreatCatalog; licensed to the user, never committed or shared).
+`tools/blender/export_car.py` turns each into `App/IDA/CarModels/car-<id>.usdz` (also git-ignored),
+which `Scene3D.CarModel` loads in place of the built car. Install Blender (`brew install --cask blender`),
+then from the repo root:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --disable-autoexec -P tools/blender/export_car.py -- cx5 --out App/IDA/CarModels
+```
+
+| Car | Source used | Notes |
+|---|---|---|
+| `cx5` | `cars/cx5/Scene.blend` | 1.05 M triangles, decimated to 600 k |
+| `cx60` | `cars/cx60/export/FBX hi poly.fbx` | the OBJ has no real materials; 2.2 M triangles, decimated to ~790 k |
+
+The script groups meshes into roles (paint, glass, tyre, ...) by material or object name, and the app
+gives each role its own material, so paint colours live in `StylisedCar.paint(for:)`. Add `--preview
+<file.png>` to render front and rear checks. The MX-5 has no model and uses the built car.

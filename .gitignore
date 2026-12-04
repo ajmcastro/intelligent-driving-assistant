@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+
+# Xcode / SwiftPM
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+*.xcuserstate
+App/Config/Signing.local.xcconfig
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Data and large artefacts (never committed)
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+!models/README.md
+
+# Licensed car models (built by tools/blender/export_car.py, see models/README.md)
+App/IDA/CarModels/*.usdz
