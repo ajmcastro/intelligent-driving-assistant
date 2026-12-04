@@ -1,0 +1,245 @@
+# 4. Roadmap
+
+Milestones run in order and **start only when the owner says so** (e.g. "Start M0"). Each one ends
+with something that runs and can be tried, plus a short review before the next starts.
+
+Size: S = days, M = 1–2 weeks, L = several weeks (part-time, rough).
+
+| Milestone | Goal | Size |
+|---|---|---|
+| [M0](#m0--foundations-and-drive-recorder) | Repo, app skeleton, design system, drive recorder, replay, blurring | M |
+| [M1](#m1--live-view-hud-and-first-detection) | Live AR view with HUD and pretrained object detection | M |
+| [M2](#m2--tracking-distance-and-forward-collision-warning) | Tracking, distance, time to collision, forward collision alerts, 3D scene view | L |
+| [M3](#m3--signs-traffic-lights-and-road-markings) | Portuguese signs, speed limit, traffic lights, lanes, crosswalks | L |
+| [M4](#m4--vulnerable-road-users-and-intent) | Children, crossing intent, animals, cut-ins, turn signals, brake lights | L |
+| [M5](#m5--ipad-display-and-alert-experience) | iPad companion display, alert design, voice | M |
+| [M6](#m6--hardening-and-evaluation) | Heat, battery, performance, evaluation set, false-alert tuning | M |
+| [M7](#m7--obd-connection-cx-5) | OBDLink MX+ connection and logging (CX-5) | M |
+| [M8](#m8--car-data-features-and-other-cars) | Car-data features, CX-60 and MX-5 profiles | M |
+
+---
+
+## M0 — Foundations and drive recorder
+
+**Goal:** collect good, synchronised, privacy-safe data and be able to replay it anywhere.
+
+**Tasks**
+1. Repository: folder layout from [Architecture](03-architecture.md#31-repository-layout-created-in-m0),
+   `.gitignore`, Git LFS for models, root `README.md`.
+2. Xcode project `IDA` (iPhone + iPad, SwiftUI) and Swift package `DriveKit` with `DriveCore`,
+   `Capture`, `Recording`, `Replay`, `Anonymizer` modules.
+3. Device capability report: on first launch, log the iPhone 18 Pro Max camera formats, frame rates,
+   lenses and intrinsics to a file.
+4. Live sources: wide camera 1920×1080 @ 30 fps (video stabilisation **off**, it distorts geometry),
+   intrinsics delivery on; location (automotive navigation); device motion 100 Hz; heading;
+   thermal state and battery.
+5. Recorder: session format from [Architecture](03-architecture.md#34-recording-session-format),
+   large Start/Stop button, screen kept awake, session list, export through the Files app / Finder.
+6. Mount calibration screen: camera height entry, tilt/roll from gravity, horizon overlay, per-car
+   profile (CX-5 first).
+7. `ReplaySession` + `ida-replay` macOS tool printing synchronised streams; Python session reader
+   in `ml/src/ida_ml/session.py`.
+8. Anonymizer: `ida-anonymize` (macOS) blurs faces (Apple Vision) and number plates (pretrained
+   plate detector) in recorded video; marks the session as anonymised. See
+   [Privacy](07-privacy-and-anonymization.md).
+9. `ml/` Python project with `uv`, linting (ruff), tests (pytest).
+10. Design system v1 in `DriveUI` ([UI, UX and 3D](09-ui-ux.md)): colour/severity tokens for day and
+    night, typography, materials, base components, Xcode Previews. Recorder, session list and
+    calibration screens built with it (calibration with a 3D car model showing the phone position).
+11. `CLAUDE.md` written from the real code and commands.
+12. Data collection: record at least 5 hours with the CX-5 covering town, rural roads, motorway,
+    roundabouts, night and rain if possible.
+
+**Done when**
+- A 30-minute drive records with no dropped frames and no thermal shutdown (thermal log reviewed).
+- Camera and sensor streams align within one frame (checked with a sharp brake event: motion spike vs
+  video).
+- `ida-replay` and the Python reader load the same session and agree on timestamps.
+- Anonymised video has faces and plates blurred on a manually checked sample (zero misses on 200
+  random frames with visible faces/plates, or misses listed and fixed).
+- The app runs in the Simulator in Replay mode.
+
+---
+
+## M1 — Live view, HUD and first detection
+
+**Goal:** see what the car sees, with objects labelled, in real time.
+
+**Tasks**
+1. Live screen: full-screen camera preview, HUD with speed (km/h), heading, location, clock, thermal
+   indicator, FPS.
+2. Convert a pretrained YOLO11 (COCO) to Core ML in `ml/`; keep only relevant classes (person,
+   bicycle, car, motorcycle, bus, truck, train/tram, traffic light, stop sign, animals).
+3. `Perception.Detector`: runs the model through Vision on the Neural Engine, latest-frame-only.
+4. AR view v1: overlays drawn in perspective (ground-anchored markers, distance marks on the road),
+   labels and colours from the design system; HUD strip in glass material; day/night themes.
+5. Replay mode identical to live mode (same pipeline, frames from a session).
+6. `ida-replay --detect` writes detections JSON + annotated video; Python notebook for review.
+7. Performance logging: per-stage latency, FPS, thermal state.
+
+**Done when**
+- ≥ 20 fps detection on the iPhone with overlays, sustained for 30 minutes without throttling below
+  15 fps.
+- Glass-to-overlay latency < 150 ms (measured by filming a stopwatch through the app).
+- Detections on replay match the live run on the same session.
+
+---
+
+## M2 — Tracking, distance and forward collision warning
+
+**Goal:** the first real safety feature: warn before hitting what is in front.
+
+**Tasks**
+1. Multi-object tracker (ByteTrack-style) with stable IDs; Kalman filter per track.
+2. Geometry: ground-plane distance, known-size distance, scale-based TTC
+   ([formulas](03-architecture.md#35-mount-calibration-and-geometry)); fused per track.
+3. Depth Anything V2 Small (Core ML) at 5–10 fps as an extra distance cue; benchmark heat cost and
+   keep only if it helps.
+4. Ego path corridor from yaw rate (lanes come in M3).
+5. Risk rules: forward collision warning, brake now, short following distance, lead vehicle braking.
+6. Alerts module v1: levels, persistence, cooldowns, tone, edge glow on the hazard side, alert pill.
+7. **3D scene view v1** (RealityKit): stylised road, ego car and road-user models at tracked
+   positions, smooth interpolation, risk colours, chase camera; mini view on iPhone, swappable with AR.
+8. AR view v2: 3D boxes standing on the road and ego path ribbon, aligned with the video through the
+   matched virtual camera.
+9. Distance validation: record drives with known distances (parked cars at measured distances, and
+   lead car with GPS logger if available) and compare.
+10. Event-clip test set: cut 30–50 clips (approaching stopped traffic, normal following) and label
+   whether an alert should fire.
+
+**Done when**
+- Distance error < 15 % at 10–40 m on validation recordings.
+- On the event-clip set: all "should warn" clips warn at least 1.5 s before the event; fewer than one
+  false warning per 30 minutes of normal driving.
+- 3D scene runs at ≥ 30 fps alongside perception without lowering detection FPS below the M1 target;
+  design reviewed with screen recordings from day and night drives.
+
+---
+
+## M3 — Signs, traffic lights and road markings
+
+**Goal:** understand the road rules around the car.
+
+**Tasks**
+1. Sign taxonomy from the Portuguese RST: priority and danger signs, prohibitions, mandatory signs,
+   speed limits (all values), end-of-limit, town entry/exit, crosswalk, school zone.
+2. Dataset: Mapillary Traffic Sign Dataset + GTSRB + auto-labelled Portuguese frames from M0
+   recordings, corrected in CVAT/Label Studio.
+3. Train sign detector (+ crop classifier for fine classes like speed values); export to Core ML.
+4. Speed limit state: last seen limit, reset by town-exit / end-of-limit signs and road-type defaults;
+   shown on HUD.
+5. Traffic lights: detection + state classifier (red/amber/green, arrows), relevance to ego lane.
+6. Lanes and markings: lane lines (solid/dashed), zebra crossings, stop lines; overlay on video.
+7. Ego path corridor from lanes when visible.
+8. Risk rules: speeding, red light / stop sign approach, lane departure, zebra crossing ahead.
+9. UI: lanes and crosswalks in the 3D scene and AR view; sign artwork tags docking into the HUD;
+   speed-limit badge; 3D map view (MapKit, realistic elevation) with heading-up and drive trail.
+
+**Done when**
+- Speed-limit signs: ≥ 95 % recall on a Portuguese test set; displayed limit correct ≥ 95 % of the
+  time on test drives.
+- Lane lines visible in good daylight conditions ≥ 90 % of frames on motorways and main roads.
+- Red-light and stop-sign warnings work on labelled event clips.
+
+---
+
+## M4 — Vulnerable road users and intent
+
+**Goal:** anticipate what pedestrians, cyclists and other vehicles are about to do.
+
+**Tasks**
+1. Pedestrian pose (Vision) on pedestrian crops; real-world height estimate from geometry.
+2. Child vs adult classifier (height + body proportions); "vulnerable pedestrian" flag.
+3. Crossing intent model: features = position relative to kerb/lane/zebra crossing, body orientation,
+   velocity toward road, time near kerb. Start with a gradient-boosted model or small temporal network
+   trained on JAAD/PIE plus own labelled clips.
+4. Extra classes: e-scooter riders, trams, wild/farm animals (fine-tune detector).
+5. Vehicles: cut-in / lane-change detection from lateral motion; turn-signal and brake-light detection
+   from rear-lamp crops over time (blink frequency ~1–2 Hz).
+6. Risk rules: pedestrian entering road (priority for children and crossings), cyclist close ahead,
+   cut-in, animal on road.
+7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,
+   turn-signal blink on 3D vehicles.
+
+**Done when**
+- Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
+  cases, with acceptable false alerts (reviewed together).
+- Cut-in warnings fire on labelled clips; turn signals detected on ≥ 80 % of clear daytime cases.
+
+---
+
+## M5 — iPad display and alert experience
+
+**Goal:** a clear, glanceable display on the iPad while the iPhone does the work.
+
+**Tasks**
+1. Transport: Bonjour discovery + peer-to-peer Wi-Fi; HEVC 720p video stream + world-model and
+   alert messages; automatic reconnect.
+2. iPad app mode (same app, "Display" role): layout from [UI, UX and 3D](09-ui-ux.md#94-layouts):
+   3D scene as main view, AR video and 3D map at the side, HUD and alert rail.
+3. iPhone keeps working alone if the iPad disconnects.
+4. Alert design review: layout readable in < 1 s, colours for day/night, voice phrases in pt-PT,
+   volume and mute rules.
+5. Trip summary screen (parked): route on a 3D map with alert markers and replay of key moments.
+6. Automatic start: begin when the car moves (speed > 10 km/h) and the phone is on the mount
+   (orientation + charging), stop when parked.
+
+**Done when**
+- iPad end-to-end latency < 250 ms; reconnects in < 5 s after a drop.
+- A full drive needs no touch on either device.
+
+---
+
+## M6 — Hardening and evaluation
+
+**Goal:** reliable enough for everyday use.
+
+**Tasks**
+1. Thermal-aware scheduler: reduce model frequency / resolution and 3D quality (frame rate, shadows,
+   object count) by thermal state; summer test drive.
+2. Model optimisation: 8-bit palettisation, input sizes, compare Neural Engine time in Xcode's Core ML
+   performance report.
+3. Evaluation suite: fixed Portuguese test drives (day, night, rain, town, motorway); per-class
+   detection metrics; alert precision/recall on event clips; one command produces a report.
+4. False-alert review tool: list every alert from a drive with its clip for quick labelling.
+5. Crash and error logging, storage clean-up of old sessions.
+
+**Done when**
+- 2-hour summer drive without the pipeline stopping.
+- Evaluation report generated by one command and saved per model version.
+
+---
+
+## M7 — OBD connection (CX-5)
+
+**Goal:** read live car data reliably. Details in [OBD integration](06-obd-integration.md).
+
+**Tasks**
+1. `OBD` module: ExternalAccessory session, ELM327/STN command layer, initialisation, protocol
+   detection, reconnect.
+2. Supported-PID discovery on the CX-5; poll schedule (speed and RPM fast, temperatures slow).
+3. Add `obd.jsonl` to recordings; OBD panel in the app.
+4. Explore Mazda-specific (mode 22) signals: brake, steering angle, gear, turn signals; document what
+   the CX-5 answers.
+
+**Done when**
+- Speed and RPM at ≥ 5 Hz each, stable for a full drive, reconnecting after engine restart.
+- List of available signals for the CX-5 documented.
+
+---
+
+## M8 — Car-data features and other cars
+
+**Goal:** use the car's data to make the assistant smarter.
+
+**Tasks**
+1. Fuse OBD speed into the ego state (replaces GPS speed; works in tunnels).
+2. Driver reaction: did the driver brake/lift after a warning? Use it to tune alert timing.
+3. Following distance using exact speed; smoother speeding alerts.
+4. Turn-signal and brake data (if available) to suppress lane-departure alerts when signalling.
+5. Trip log: distance, speeds, harsh braking/acceleration, alerts per trip; fault code reading.
+6. Car profiles for CX-60 (10/2025) and MX-5 ND (2016): mount calibration + OBD signal discovery.
+
+**Done when**
+- OBD-fused speed used whenever connected; GPS fallback works.
+- CX-60 and MX-5 profiles calibrated and their OBD signals documented.
