@@ -120,6 +120,7 @@ public struct MotionSample: Codable, Sendable, Equatable {
     }
 
     public var gravity: Vector3 { Vector3(gx, gy, gz) }
+    public var rotationRate: Vector3 { Vector3(rx, ry, rz) }
 }
 
 /// Compass heading (`heading.jsonl`).

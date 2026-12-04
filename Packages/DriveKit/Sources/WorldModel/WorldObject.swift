@@ -1,0 +1,132 @@
+import DriveCore
+import Foundation
+
+/// A tracked object placed in the car's frame: x right, z forward, origin at the camera.
+/// A line of `tracks.jsonl` holds these per analysed frame (short JSON keys).
+public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
+    public enum DistanceSource: String, Sendable, Codable {
+        /// From where the object touches the road.
+        case ground
+        /// From its size in the image and a typical (or learned) real size.
+        case size
+        /// Both, weighted by their uncertainty.
+        case fused
+        /// Predicted: the object was not detected in this frame.
+        case predicted
+    }
+
+    /// Track ID.
+    public var id: Int
+    public var cls: ObjectClass
+    /// Filtered image box (normalised, top-left origin).
+    public var box: Detection
+    /// Forward distance from the camera to the object's near face (m), after filtering.
+    public var distance: Double
+    /// One-sigma uncertainty of `distance` (m).
+    public var distanceStd: Double
+    public var source: DistanceSource
+    /// Lateral position of the object's centre (m, positive right).
+    public var lateral: Double
+    /// Half the object's width (m).
+    public var halfWidth: Double
+    /// d(distance)/dt in m/s: negative = getting closer.
+    public var rangeRate: Double
+    /// Second derivative of distance (m/s²): negative = closing faster (e.g. lead car braking).
+    public var rangeAccel: Double
+    /// One-sigma uncertainty of `rangeAccel`: large right after a track starts or with noisy boxes.
+    public var rangeAccelStd: Double
+    /// Time to collision with the front bumper (s), nil when not closing.
+    public var ttc: Double?
+    /// Time gap to the object at the current ego speed (s), nil when stopped.
+    public var headway: Double?
+    /// Inside the ego path corridor.
+    public var inPath: Bool
+    /// True when the object's box was predicted rather than detected this frame.
+    public var coasting: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
+             halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
+             coasting = "pred"
+    }
+
+    public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
+                source: DistanceSource, lateral: Double, halfWidth: Double, rangeRate: Double, rangeAccel: Double,
+                rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool) {
+        self.id = id
+        self.cls = cls
+        self.box = box
+        self.distance = distance
+        self.distanceStd = distanceStd
+        self.source = source
+        self.lateral = lateral
+        self.halfWidth = halfWidth
+        self.rangeRate = rangeRate
+        self.rangeAccel = rangeAccel
+        self.rangeAccelStd = rangeAccelStd
+        self.ttc = ttc
+        self.headway = headway
+        self.inPath = inPath
+        self.coasting = coasting
+    }
+
+    /// Vehicles that can be followed (a lead vehicle).
+    public var isVehicle: Bool {
+        switch cls {
+        case .car, .truck, .bus, .train, .motorcycle, .bicycle: true
+        default: false
+        }
+    }
+
+    /// Which side of the car the object is on, for the edge glow and sound panning.
+    /// Closing acceleration that is clearly real: at least 2 sigma below zero, else 0.
+    public var significantClosingAccel: Double {
+        rangeAccel + 2 * rangeAccelStd < 0 ? rangeAccel : 0
+    }
+
+    public var side: Side { lateral < -1.2 ? .left : lateral > 1.2 ? .right : .centre }
+
+    public enum Side: String, Sendable, Codable { case left, centre, right }
+}
+
+/// The world at one moment: the car, its path, and the objects around it.
+public struct WorldSnapshot: Sendable, Codable, Equatable {
+    public var t: Double
+    public var ego: EgoState
+    public var path: EgoPath
+    public var objects: [WorldObject]
+    /// The nearest vehicle in the path (the one being followed), if any.
+    public var leadID: Int?
+
+    public init(t: Double, ego: EgoState, path: EgoPath, objects: [WorldObject], leadID: Int?) {
+        self.t = t
+        self.ego = ego
+        self.path = path
+        self.objects = objects
+        self.leadID = leadID
+    }
+
+    public var lead: WorldObject? { objects.first { $0.id == leadID } }
+}
+
+/// A line of `tracks.jsonl`: the world model's output for one analysed frame.
+public struct TracksFrame: Sendable, Codable, Equatable {
+    public var t: Double
+    /// Ego speed (m/s), nil when unknown.
+    public var v: Double?
+    /// Yaw rate (rad/s, positive = right) and camera pitch (rad).
+    public var yaw: Double
+    public var pitch: Double
+    /// Lead vehicle's track ID.
+    public var lead: Int?
+    public var obj: [WorldObject]
+
+    public init(_ s: WorldSnapshot) {
+        t = s.t
+        v = s.ego.speed
+        yaw = s.ego.yawRate
+        pitch = s.ego.pitch
+        lead = s.leadID
+        obj = s.objects
+    }
+}

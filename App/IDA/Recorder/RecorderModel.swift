@@ -6,6 +6,8 @@ import Observation
 import os
 import Perception
 import Recording
+import Risk
+import WorldModel
 import UIKit
 
 /// Holds the active recorder so the camera queue and sensor queues can reach it safely.
@@ -58,6 +60,8 @@ final class RecorderModel {
 
     /// Object detection on the live camera (M1).
     let perception = PerceptionModel()
+    /// Tracking, distances, risk and alerts on top of the detections (M2).
+    let drive = DriveModel()
 
     let camera = CameraSource()
     private let locationSource = LocationSource()
@@ -68,20 +72,25 @@ final class RecorderModel {
     private var timer: Timer?
     private var cameraReady = false
     private let daylight = OSAllocatedUnfairLock(initialState: DaylightEstimator(isDay: false))
+    private let motionHistory = MotionHistory()
 
     var isRecording: Bool { phase == .recording }
     var cameraAvailable: Bool { cameraReady }
 
     /// Asks for permissions, configures the camera and starts all sensors (not recording yet).
-    func prepare() async {
+    func prepare(car: CarProfile) async {
         guard phase == .idle else { return }
         phase = .preparing
+        drive.configure(car: car)
         DeviceStatus.enableBatteryMonitoring()
         clock = ClockReference.current()
         startSensors()
         startTimer()
         let active = self.active
-        perception.onResult = { frame in active.current?.log(frame) }
+        perception.onResult = { [weak self] frame in
+            active.current?.log(frame)
+            self?.runDrivePipeline(frame)
+        }
         await perception.start()
 
         #if targetEnvironment(simulator)
@@ -133,8 +142,10 @@ final class RecorderModel {
             Task { @MainActor in self?.location = sample }
         }
         let n = QueueCounter()
+        let history = motionHistory
         motionSource.start { [weak self] sample in
             active.current?.log(sample)
+            history.append(sample)
             if n.next() % 10 == 0 {  // 10 Hz is plenty for the screen
                 let g = sample.gravity
                 Task { @MainActor in
@@ -150,6 +161,25 @@ final class RecorderModel {
             active.current?.log(sample)
             Task { @MainActor in self?.headingDegrees = sample.trueHeading >= 0 ? sample.trueHeading : sample.magnetic }
         }
+    }
+
+    /// Detections → tracks → world → alerts. Ego speed comes from GPS, yaw rate and pitch from the
+    /// last 0.3 s of motion, intrinsics from the camera.
+    private func runDrivePipeline(_ frame: DetectionFrame) {
+        guard let k = intrinsics ?? camera.cameraInfo.map(RecorderView.fallbackIntrinsics) else { return }
+        let ego = EgoEstimator.ego(at: frame.t, location: location, recentMotion: motionHistory.recent(until: frame.t),
+                                   fallbackPitch: drive.car.pitch)
+        let out = drive.process(frame, ego: ego, roll: roll, intrinsics: k)
+        if let recorder = active.current {
+            recorder.log(TracksFrame(out.snapshot), stream: SessionLayout.tracks)
+            for e in out.events { recorder.log(e, stream: SessionLayout.alerts) }
+        }
+    }
+
+    /// Detection on/off also clears the tracks, so nothing stale is shown when it comes back.
+    func setDetection(enabled: Bool) {
+        perception.enabled = enabled
+        if !enabled { drive.reset() }
     }
 
     private func startTimer() {
@@ -233,6 +263,8 @@ final class RecorderModel {
         timer = nil
         camera.stop()
         perception.stop()
+        drive.reset()
+        motionHistory.clear()
         locationSource.stop()
         motionSource.stop()
         headingSource.stop()

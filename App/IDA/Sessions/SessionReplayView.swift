@@ -4,6 +4,8 @@ import DriveUI
 import MapKit
 import Perception
 import Replay
+import Risk
+import Scene3D
 import SwiftUI
 
 /// Loads a session and keeps the HUD in sync with video playback.
@@ -27,10 +29,17 @@ final class ReplayModel {
     private(set) var duration: Double = 0
     private(set) var isPlaying = false
     var detectionSource: DetectionSource = .rerun {
-        didSet { perception.reset() }
+        didSet {
+            perception.reset()
+            resetDrive()
+        }
     }
     let player = AVPlayer()
     let perception = PerceptionModel()
+    /// Tracking, risk and alerts, as live (M2).
+    let drive = DriveModel()
+    /// Index of the next recorded detection frame to feed (Recorded source).
+    private var nextRecorded = 0
     private var observer: Any?
     /// Hands decoded video frames (BGRA, as from the camera) to perception while playing.
     private var videoOutput: AVPlayerItemVideoOutput?
@@ -41,6 +50,11 @@ final class ReplayModel {
         do {
             let s = try await Task.detached(priority: .userInitiated) { try RecordedSession(folder: url) }.value
             session = s
+            drive.configure(car: s.meta.car ?? .cx5)
+            perception.onResult = { [weak self] frame in
+                guard let self, self.detectionSource == .rerun else { return }
+                self.feed(frame)
+            }
             route = s.locations.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
             brakeMarks = BrakeEventFinder.find(in: s).compactMap(\.videoTime)
             duration = s.meta.duration ?? 0
@@ -71,6 +85,7 @@ final class ReplayModel {
     func seek(to t: Double) {
         videoTime = t
         perception.reset()
+        resetDrive()
         player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
@@ -95,6 +110,7 @@ final class ReplayModel {
     private func pullFrame() {
         ticks += 1
         if ticks % 30 == 0 { perception.refreshPerf() }
+        if detectionSource == .recorded { feedRecorded() }
         guard detectionSource == .rerun, perception.isReady, let output = videoOutput, let session else { return }
         let itemTime = output.itemTime(forHostTime: CACurrentMediaTime())
         guard output.hasNewPixelBuffer(forItemTime: itemTime),
@@ -103,6 +119,50 @@ final class ReplayModel {
         // Latency in replay is measured from hand-in, not from the (long past) recording time.
         perception.inlet.submit(FrameInput(pixelBuffer: buffer, t: t, arrival: HostClock.now()))
     }
+
+    // MARK: - Drive pipeline
+
+    private var intrinsics: CameraIntrinsics {
+        session?.meta.camera?.intrinsics ?? CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1920, height: 1080)
+    }
+
+    /// Runs one detection frame through the pipeline, with the ego state rebuilt from the session.
+    private func feed(_ frame: DetectionFrame) {
+        guard let session else { return }
+        let ego = EgoEstimator.ego(at: frame.t, location: session.location(at: frame.t),
+                                   recentMotion: Array(session.motions(from: frame.t - 0.3, to: frame.t)),
+                                   fallbackPitch: drive.car.pitch)
+        let roll = session.motion(at: frame.t).map { Geometry.roll(deviceGravity: $0.gravity) } ?? drive.car.roll
+        drive.process(frame, ego: ego, roll: roll, intrinsics: intrinsics, sound: isPlaying)
+    }
+
+    /// Feeds the saved detections up to the current video time, in order. After a seek it starts
+    /// 1 s earlier so tracks and speeds have settled when the picture appears.
+    private func feedRecorded() {
+        guard let session, let t = hostTime else { return }
+        let frames = session.detections
+        if nextRecorded == 0 || (nextRecorded < frames.count && frames[nextRecorded].t > t + 0.5) {
+            nextRecorded = frames.firstIndex { $0.t >= t - 1 } ?? frames.count
+        }
+        while nextRecorded < frames.count, frames[nextRecorded].t <= t {
+            feed(frames[nextRecorded])
+            nextRecorded += 1
+        }
+    }
+
+    private func resetDrive() {
+        drive.reset()
+        nextRecorded = 0
+    }
+
+    /// The world scene to draw, if it is close to the shown frame.
+    var shownScene: RoadScene? {
+        guard detectionSource != .off, let t = hostTime, let scene = drive.scene,
+              abs(drive.lastTime - t) < 1.0 else { return nil }
+        return scene
+    }
+
+    var shownAlert: AlertPresentation? { shownScene == nil ? nil : drive.alert }
 
     /// Detections to draw now, and whether they are too far from the shown frame (dimmed).
     var shownDetections: (frame: DetectionFrame, stale: Bool)? {
@@ -136,60 +196,128 @@ struct SessionReplayView: View {
     var summary: SessionSummary
     @State private var model = ReplayModel()
     @State private var showGuides = true
+    @State private var muted = false
+    /// The 3D road scene fills the screen and the video goes to the small panel.
+    @State private var main3D = false
+
+    private var profile: CarProfile { summary.meta.car ?? .cx5 }
 
     var body: some View {
         ZStack {
             theme.background.ignoresSafeArea()
-            PlayerLayerView(player: model.player).ignoresSafeArea()
-            if showGuides, let k = summary.meta.camera?.intrinsics, let m = model.motion {
-                HorizonOverlay(pitch: Geometry.pitch(deviceGravity: m.gravity),
-                               roll: Geometry.roll(deviceGravity: m.gravity), intrinsics: k, fill: false,
-                               showDistanceMarks: true, cameraHeight: summary.meta.car?.cameraHeight ?? 1.3)
-                    .ignoresSafeArea()
+            if main3D {
+                RoadSceneView(scene: model.shownScene, profile: profile).ignoresSafeArea()
+            } else {
+                videoLayers
             }
-            if let k = summary.meta.camera?.intrinsics, let shown = model.shownDetections {
-                DetectionOverlay(frame: shown.frame, intrinsics: k, cameraHeight: summary.meta.car?.cameraHeight ?? 1.3,
-                                 pitch: model.motion.map { Geometry.pitch(deviceGravity: $0.gravity) } ?? 0,
-                                 fill: false, dimmed: shown.stale)
+            if let a = model.shownAlert, a.severity >= .warning {
+                EdgeGlow(side: a.side.edge, severity: a.severity)
                     .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
             VStack {
                 HStack(alignment: .top) {
                     hud
                     Spacer()
-                    miniMap
+                    VStack(alignment: .trailing, spacing: 10) {
+                        miniMap
+                        miniPanel
+                    }
                 }
                 Spacer()
                 timeline
             }
             .padding(DriveMetrics.gutter)
+            // Floats above the timeline without moving the other panels.
+            .overlay(alignment: .bottom) {
+                if let a = model.shownAlert {
+                    AlertPill(a)
+                        .id(a.id)
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                        .padding(.bottom, 84)
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: model.shownAlert)
             if let error = model.loadError {
                 Text(error).padding().drivePanel()
             }
         }
         .navigationTitle(summary.meta.created.formatted(date: .abbreviated, time: .shortened))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Picker("Detections", selection: $model.detectionSource) {
-                        ForEach(ReplayModel.DetectionSource.allCases, id: \.self) { source in
-                            Text(source.rawValue).tag(source)
-                        }
-                    }
-                } label: {
-                    Image(systemName: model.detectionSource == .off ? "eye.slash" : "viewfinder")
-                }
-                .accessibilityLabel("Detections")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button { showGuides.toggle() } label: {
-                    Image(systemName: showGuides ? "ruler.fill" : "ruler")
-                }
-            }
-        }
+        .toolbar { toolbar }
         .task { await model.load(summary.url) }
         .onDisappear { model.stop() }
+    }
+
+    /// Video with the horizon guide and the AR world overlay.
+    @ViewBuilder private var videoLayers: some View {
+        PlayerLayerView(player: model.player).ignoresSafeArea()
+        if showGuides, let k = summary.meta.camera?.intrinsics, let m = model.motion {
+            HorizonOverlay(pitch: Geometry.pitch(deviceGravity: m.gravity),
+                           roll: Geometry.roll(deviceGravity: m.gravity), intrinsics: k, fill: false,
+                           showDistanceMarks: true, cameraHeight: profile.cameraHeight)
+                .ignoresSafeArea()
+        }
+        if let k = summary.meta.camera?.intrinsics, let scene = model.shownScene {
+            WorldOverlay(scene: scene, intrinsics: k, fill: false)
+                .ignoresSafeArea()
+        }
+    }
+
+    /// Picture-in-picture: the 3D scene, or the video when the 3D scene is full screen. Tap to swap.
+    private var miniPanel: some View {
+        Group {
+            if main3D {
+                PlayerLayerView(player: model.player)
+            } else {
+                RoadSceneView(scene: model.shownScene, profile: profile, compact: true)
+            }
+        }
+        .frame(width: 240, height: 135)
+        .background(theme.background)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.hairline))
+        .overlay(alignment: .topLeading) {
+            Text(main3D ? "Video" : "3D")
+                .font(DriveFont.label(11)).foregroundStyle(theme.textSecondary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.black.opacity(0.4), in: Capsule())
+                .padding(8)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.snappy) { main3D.toggle() } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(main3D ? "Show video full screen" : "Show 3D view full screen")
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Picker("Detections", selection: $model.detectionSource) {
+                    ForEach(ReplayModel.DetectionSource.allCases, id: \.self) { source in
+                        Text(source.rawValue).tag(source)
+                    }
+                }
+            } label: {
+                Image(systemName: model.detectionSource == .off ? "eye.slash" : "viewfinder")
+            }
+            .accessibilityLabel("Detections")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                muted.toggle()
+                model.drive.sounder.muted = muted
+            } label: {
+                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            }
+            .accessibilityLabel(muted ? "Turn alert sounds on" : "Mute alert sounds")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { showGuides.toggle() } label: {
+                Image(systemName: showGuides ? "ruler.fill" : "ruler")
+            }
+        }
     }
 
     private var hud: some View {

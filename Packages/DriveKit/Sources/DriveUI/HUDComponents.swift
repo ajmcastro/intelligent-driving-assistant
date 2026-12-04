@@ -177,36 +177,6 @@ public struct RecordingBadge: View {
 
 // MARK: - Alerts (design system v1; driven by the risk engine from M2)
 
-/// Bottom alert: icon + 2–3 words + optional distance.
-public struct AlertPill: View {
-    @Environment(\.driveTheme) private var theme
-    var severity: Severity
-    var systemImage: String
-    var text: String
-    var distance: Double?
-
-    public init(_ text: String, systemImage: String, severity: Severity, distance: Double? = nil) {
-        self.text = text
-        self.systemImage = systemImage
-        self.severity = severity
-        self.distance = distance
-    }
-
-    public var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage).font(.system(size: 22, weight: .bold))
-                .foregroundStyle(theme.color(severity))
-            Text(text).font(DriveFont.value(22)).foregroundStyle(theme.textPrimary)
-            if let distance {
-                Text("· \(Int(distance.rounded())) m").font(DriveFont.value(22)).foregroundStyle(theme.textSecondary)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .drivePanel(cornerRadius: 26, tint: theme.color(severity))
-    }
-}
-
 /// Glow along one edge of the screen, on the side of a hazard. Pulses when critical.
 public struct EdgeGlow: View {
     public enum Side: Sendable { case left, right, top, bottom }
@@ -267,7 +237,8 @@ public struct EdgeGlow: View {
                 RecordButton(isRecording: false) {}
                 RecordButton(isRecording: true) {}
             }
-            AlertPill("Peão à frente", systemImage: "figure.walk", severity: .warning, distance: 18)
+            AlertPill(AlertPresentation(id: 1, title: "Peão à frente", detail: "18 m", severity: .warning,
+                                        systemImage: "figure.walk", side: .centre))
         }
     }
     .frame(width: 900, height: 500)

@@ -17,6 +17,9 @@ let package = Package(
         .library(name: "Replay", targets: ["Replay"]),
         .library(name: "Anonymizer", targets: ["Anonymizer"]),
         .library(name: "Perception", targets: ["Perception"]),
+        .library(name: "Tracking", targets: ["Tracking"]),
+        .library(name: "WorldModel", targets: ["WorldModel"]),
+        .library(name: "Risk", targets: ["Risk"]),
         .library(name: "DriveUI", targets: ["DriveUI"]),
         .library(name: "Scene3D", targets: ["Scene3D"]),
         .executable(name: "ida-replay", targets: ["ida-replay"]),
@@ -35,18 +38,27 @@ let package = Package(
         .target(name: "Anonymizer", dependencies: ["DriveCore", "Replay"]),
         // Object detection (Core ML via Vision), latest-frame-only pipeline, performance figures.
         .target(name: "Perception", dependencies: ["DriveCore"]),
+        // Multi-object tracker (ByteTrack-style, Kalman per box): stable IDs over frames.
+        .target(name: "Tracking", dependencies: ["DriveCore"]),
+        // Tracks → objects in car coordinates: fused distance, closing speed, TTC, ego path.
+        .target(name: "WorldModel", dependencies: ["DriveCore", "Tracking"]),
+        // Hazard rules (forward collision, following distance, ...), alert engine, full pipeline.
+        .target(name: "Risk", dependencies: ["DriveCore", "Tracking", "WorldModel", "Replay"]),
         // Design system and reusable SwiftUI views.
         .target(name: "DriveUI", dependencies: ["DriveCore"]),
         // RealityKit 3D content.
         .target(name: "Scene3D", dependencies: ["DriveCore", "DriveUI"]),
 
-        .executableTarget(name: "ida-replay", dependencies: ["DriveCore", "Replay", "Recording", "Perception"]),
+        .executableTarget(name: "ida-replay", dependencies: ["DriveCore", "Replay", "Recording", "Perception",
+                                                          "Tracking", "WorldModel", "Risk"]),
         .executableTarget(name: "ida-anonymize", dependencies: ["DriveCore", "Replay", "Anonymizer"]),
 
         .testTarget(name: "DriveCoreTests", dependencies: ["DriveCore"]),
         .testTarget(name: "ReplayTests", dependencies: ["DriveCore", "Recording", "Replay"]),
         .testTarget(name: "AnonymizerTests", dependencies: ["DriveCore", "Anonymizer"]),
         .testTarget(name: "PerceptionTests", dependencies: ["DriveCore", "Perception"]),
+        .testTarget(name: "TrackingTests", dependencies: ["DriveCore", "Tracking"]),
+        .testTarget(name: "RiskTests", dependencies: ["DriveCore", "Tracking", "WorldModel", "Risk", "Replay"]),
     ],
     swiftLanguageModes: [.v6]
 )

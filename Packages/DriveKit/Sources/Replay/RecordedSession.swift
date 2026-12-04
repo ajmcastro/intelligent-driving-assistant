@@ -55,6 +55,22 @@ public struct RecordedSession: Sendable {
     public func device(at t: Double) -> DeviceSample? { Self.latest(devices, at: t, time: \.t) }
     public func detections(at t: Double) -> DetectionFrame? { Self.latest(detections, at: t, time: \.t) }
 
+    /// Motion samples with from ≤ t ≤ to.
+    public func motions(from: Double, to: Double) -> ArraySlice<MotionSample> {
+        let lo = Self.firstIndex(motions, atOrAfter: from, time: \.t)
+        let hi = Self.firstIndex(motions, atOrAfter: to.nextUp, time: \.t)
+        return motions[lo..<max(lo, hi)]
+    }
+
+    static func firstIndex<T>(_ items: [T], atOrAfter t: Double, time: KeyPath<T, Double>) -> Int {
+        var lo = 0, hi = items.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if items[mid][keyPath: time] < t { lo = mid + 1 } else { hi = mid }
+        }
+        return lo
+    }
+
     /// Latest element with time ≤ t (binary search; `items` must be sorted by time).
     static func latest<T>(_ items: [T], at t: Double, time: KeyPath<T, Double>) -> T? {
         var lo = 0

@@ -112,6 +112,12 @@ One folder per drive:
 ├── motion.jsonl      # 100 Hz: attitude, gravity, user acceleration, rotation rate
 ├── heading.jsonl     # compass heading
 ├── device.jsonl      # thermal state, battery, dropped frames, FPS (1 Hz)
+├── detections.jsonl  # M1: per analysed frame, normalised boxes (class key `c`, confidence `p`)
+├── perf.jsonl        # M1: detection fps, inference and capture-to-result latency (1 Hz)
+├── tracks.jsonl      # M2: per analysed frame, ego (speed, yaw rate, pitch), lead id and every
+│                     #     tracked object: distance ± std and source, lateral, range rate/accel, TTC
+├── alerts.jsonl      # M2: alert start / escalate / end with level, object and the figures behind it
+├── labels.json       # optional: expected alerts (synthetic scenarios, labelled event clips)
 └── obd.jsonl         # Part 2: PID, raw response, decoded value
 ```
 

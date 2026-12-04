@@ -15,8 +15,9 @@ import Vision
 /// callers must run one `detect` at a time (`LatestOnlyRunner` guarantees that).
 public final class Detector: @unchecked Sendable {
     public struct Options: Sendable {
-        /// Lowest confidence kept.
-        public var minConfidence = 0.35
+        /// Lowest confidence kept. Low on purpose: the tracker's second round uses weak boxes
+        /// (0.25–0.5) to keep tracks alive; the exported model's own NMS stops at about 0.25.
+        public var minConfidence = 0.25
         /// Classes kept (all road-relevant ones by default).
         public var classes = Set(ObjectClass.allCases)
         public init() {}

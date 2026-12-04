@@ -1,0 +1,273 @@
+import DriveCore
+import Foundation
+import Tracking
+
+/// Turns image tracks into objects in metres, one update per analysed frame.
+///
+/// **Distance** has two cues, fused by their uncertainty (inverse-variance weighting):
+/// - *Ground*: where the box's bottom edge touches the road (flat-road geometry). Accurate near,
+///   poor far away (the error grows with distance²) and on hills.
+/// - *Size*: the box width (height for people) and a typical real size per class. Its error is
+///   proportional to distance, so it wins far away. While an object is near and the ground cue is
+///   good, its real width is *learned* (a CX-5 is not an average car), which makes the size cue
+///   accurate when the object moves away.
+///
+/// Each cue has two kinds of error: *jitter* that changes every frame (box edges wobbling by a
+/// pixel or two) and *bias* that stays for seconds (pitch error, a wider-than-typical car). The
+/// cues are weighted by their total error, but the Kalman filter is only told about the jitter:
+/// bias doesn't create false motion, and telling the filter about it would only make it slow.
+/// The filter (constant acceleration, per track) gives the closing speed and acceleration.
+///
+/// **Time to collision** comes from the box's growth rate (TTC = w / (dw/dt), independent of any
+/// distance error), checked against the filtered range; it is converted to the front bumper.
+public struct WorldModel: Sendable {
+    public struct Config: Sendable {
+        public var car: CarProfile
+        /// Pitch uncertainty (rad): mount flex, road slope, braking dive not fully captured.
+        public var pitchStd = 0.004
+        /// Filter process noise (m/s³).
+        public var jerkStd = 6.0
+        /// A fused measurement this far (in sigmas) from the filter restarts it (track mix-up, seek).
+        public var gateSigma = 5.0
+        /// Box growth is fitted over this window (s).
+        public var scaleWindow = 0.8
+        /// Objects farther than this are ignored.
+        public var maxDistance = 150.0
+
+        public init(car: CarProfile) {
+            self.car = car
+        }
+    }
+
+    /// Typical size used by the size cue: width for vehicles, height for people.
+    public struct SizePrior: Sendable {
+        public var size: Double
+        public var relStd: Double
+        public var useHeight: Bool
+    }
+
+    public static func prior(_ cls: ObjectClass) -> SizePrior? {
+        switch cls {
+        case .car: SizePrior(size: 1.80, relStd: 0.10, useHeight: false)
+        case .truck: SizePrior(size: 2.40, relStd: 0.15, useHeight: false)
+        case .bus: SizePrior(size: 2.55, relStd: 0.05, useHeight: false)
+        case .train: SizePrior(size: 2.60, relStd: 0.10, useHeight: false)
+        case .motorcycle: SizePrior(size: 0.80, relStd: 0.25, useHeight: false)
+        case .bicycle: SizePrior(size: 1.70, relStd: 0.15, useHeight: true)
+        case .person: SizePrior(size: 1.70, relStd: 0.12, useHeight: true)
+        case .animal: SizePrior(size: 0.8, relStd: 0.6, useHeight: true)
+        case .trafficLight, .stopSign: nil
+        }
+    }
+
+    struct TrackState: Sendable {
+        var range: KalmanCA
+        var t: Double
+        /// Real size learned from the ground cue (m) and its relative uncertainty.
+        var learnedSize: Double?
+        var learnedRelStd = 1.0
+        /// Slowly varying error of the latest measurement (m).
+        var bias = 0.0
+    }
+
+    /// One distance measurement: value, total error (for weighting) and frame-to-frame jitter.
+    struct Cue: Sendable {
+        var d: Double
+        var std: Double
+        var jitter: Double
+    }
+
+    public var config: Config
+    private var states: [Int: TrackState] = [:]
+
+    public init(config: Config) {
+        self.config = config
+    }
+
+    public mutating func reset() { states = [:] }
+
+    /// Places `tracks` (all at time `ego.t`) in the car's frame.
+    public mutating func update(tracks: [Track], ego: EgoState, intrinsics k: CameraIntrinsics) -> WorldSnapshot {
+        let path = EgoPath.from(ego: ego, car: config.car)
+        var objects: [WorldObject] = []
+        let alive = Set(tracks.map(\.id))
+        states = states.filter { alive.contains($0.key) }
+
+        for track in tracks where track.cls.isGrounded {
+            guard let obj = place(track, ego: ego, path: path, k: k) else { continue }
+            objects.append(obj)
+        }
+        objects.sort { $0.distance < $1.distance }
+        let lead = objects.first { $0.inPath && $0.isVehicle && $0.distance > 0 }
+        return WorldSnapshot(t: ego.t, ego: ego, path: path, objects: objects, leadID: lead?.id)
+    }
+
+    // MARK: - One object
+
+    private mutating func place(_ track: Track, ego: EgoState, path: EgoPath, k: CameraIntrinsics) -> WorldObject? {
+        let W = Double(k.width), H = Double(k.height)
+        let box = track.box
+        let car = config.car
+        var state = states[track.id]
+
+        // Cues from the latest measured box when the track was matched this frame.
+        var cues: [Cue] = []
+        var groundCue: Cue?
+        if track.isUpdated, let raw = track.lastObservation?.box {
+            groundCue = Self.groundCue(raw, cameraHeight: car.cameraHeight, pitch: ego.pitch,
+                                       pitchStd: config.pitchStd, k: k)
+            if let g = groundCue { cues.append(g) }
+            if let s = sizeCue(raw, track: track.cls, learned: state, k: k) { cues.append(s) }
+        }
+
+        // Weights from total error; jitter of the weighted mean for the filter; bias for reporting.
+        var fused: (d: Double, std: Double)?
+        var bias = 0.0
+        if !cues.isEmpty {
+            let weights = cues.map { 1 / ($0.std * $0.std) }
+            let wsum = weights.reduce(0, +)
+            let d = zip(cues, weights).reduce(0) { $0 + $1.0.d * $1.1 } / wsum
+            let jitter = sqrt(zip(cues, weights).reduce(0) { $0 + $1.1 * $1.1 * $1.0.jitter * $1.0.jitter }) / wsum
+            fused = (d, max(jitter, 0.02))
+            bias = sqrt(1 / wsum)
+        }
+
+        // Range filter.
+        if var s = state {
+            s.range.predict(dt: max(0, ego.t - s.t), jerkStd: config.jerkStd)
+            s.t = ego.t
+            if let f = fused {
+                if s.range.mahalanobis2(f.d, measStd: f.std) > config.gateSigma * config.gateSigma {
+                    s.range = Self.newFilter(f)
+                } else {
+                    s.range.update(f.d, measStd: f.std)
+                }
+            }
+            state = s
+        } else if let f = fused {
+            state = TrackState(range: Self.newFilter(f), t: ego.t)
+        }
+        guard var st = state else { return nil }
+
+        // Learn the object's real size while the ground cue is precise (< 4 %).
+        if let g = groundCue, g.std / g.d < 0.06, let prior = Self.prior(track.cls), let raw = track.lastObservation?.box,
+           !Self.truncated(raw) {
+            let px = prior.useHeight ? raw.h * H : raw.w * W
+            let measured = g.d * px / (prior.useHeight ? k.fy : k.fx)
+            let rel = max(0.03, g.std / g.d)
+            if let old = st.learnedSize {
+                // Running inverse-variance average.
+                let w0 = 1 / (st.learnedRelStd * st.learnedRelStd), w1 = 1 / (rel * rel)
+                st.learnedSize = (old * w0 + measured * w1) / (w0 + w1)
+                st.learnedRelStd = max(0.03, sqrt(1 / (w0 + w1)))
+            } else if abs(measured / prior.size - 1) < 3 * prior.relStd + 0.1 {
+                st.learnedSize = measured
+                st.learnedRelStd = rel
+            }
+        }
+        if fused != nil { st.bias = bias }
+        states[track.id] = st
+
+        let d = st.range.x
+        guard d > 0.5, d < config.maxDistance else { return nil }
+
+        let lateral = (box.x + box.w / 2 - k.cx / W) * W * d / k.fx
+        let halfWidth = box.w * W * d / k.fx / 2
+        let bumper = max(0.1, d - car.cameraBehindBumper)
+        let scaleTTC = Self.scaleTTC(track, window: config.scaleWindow, width: W)
+        let rangeTTC: Double? = st.range.v < -0.3 ? bumper / -st.range.v : nil
+        var ttc: Double? = {
+            switch (scaleTTC, rangeTTC) {
+            case let (s?, r?): return 0.6 * s * bumper / d + 0.4 * r
+            case let (s?, nil): return st.range.v < 0.5 ? s * bumper / d : nil  // range says not closing
+            case let (nil, r?): return r
+            default: return nil
+            }
+        }()
+        // When the gap is closing faster and faster (lead car braking), constant-speed TTC is too
+        // optimistic: solve gap + v·t + a·t²/2 = 0 instead.
+        if st.range.a < -1.5, st.range.a + 2 * st.range.accStd < 0, st.range.v < 0 {
+            let a = st.range.a, v = st.range.v
+            let disc = v * v - 2 * a * bumper
+            if disc >= 0 {
+                let tA = (-v - sqrt(disc)) / a
+                if tA > 0 { ttc = min(ttc ?? tA, tA) }
+            }
+        }
+        let speed = ego.speed ?? 0
+        let headway: Double? = speed > 1 ? bumper / speed : nil
+
+        let centre = path.centre(at: d)
+        let inPath = d < path.length && lateral + halfWidth > centre - path.halfWidth
+            && lateral - halfWidth < centre + path.halfWidth
+
+        let source: WorldObject.DistanceSource =
+            !track.isUpdated ? .predicted : cues.count == 2 ? .fused : (groundCue != nil ? .ground : .size)
+        return WorldObject(id: track.id, cls: track.cls, box: box, distance: d,
+                           distanceStd: sqrt(st.range.posStd * st.range.posStd + st.bias * st.bias),
+                           source: source, lateral: lateral, halfWidth: halfWidth, rangeRate: st.range.v,
+                           rangeAccel: st.range.a, rangeAccelStd: st.range.accStd, ttc: ttc.map { min($0, 99) }, headway: headway, inPath: inPath,
+                           coasting: !track.isUpdated)
+    }
+
+    static func newFilter(_ f: (d: Double, std: Double)) -> KalmanCA {
+        KalmanCA(x: f.d, posStd: max(f.std, 0.5), velStd: 8, accStd: 4)
+    }
+
+    // MARK: - Cues
+
+    /// Box touching an image edge: its size is cut off and its bottom may not be on the road.
+    static func truncated(_ b: Detection) -> Bool {
+        b.x < 0.005 || b.x + b.w > 0.995 || b.y < 0.005 || b.y + b.h > 0.995
+    }
+
+    static func groundCue(_ b: Detection, cameraHeight h: Double, pitch: Double, pitchStd: Double,
+                          k: CameraIntrinsics) -> Cue? {
+        guard b.y + b.h < 0.985 else { return nil }  // bottom cut off by the image edge
+        let boxPx = b.h * Double(k.height)
+        let rowPx = (b.y + b.h) * Double(k.height)
+        guard let d = Geometry.groundDistance(imageRow: rowPx, cameraHeight: h, pitch: pitch, intrinsics: k) else {
+            return nil
+        }
+        // d = h / tan θ → |∂d/∂θ| = h / sin² θ = (d² + h²) / h
+        let dDtheta = (d * d + h * h) / h
+        // Jitter: the bottom edge wobbles by a pixel or so. Bias: where "the bottom" is (shadow,
+        // wheels) and the pitch error.
+        let jitter = dDtheta * (1.0 + 0.01 * boxPx) / k.fy
+        let biasTheta = sqrt(pow((1.0 + 0.03 * boxPx) / k.fy, 2) + pitchStd * pitchStd)
+        let bias = dDtheta * biasTheta
+        return Cue(d: d, std: sqrt(bias * bias + jitter * jitter), jitter: jitter)
+    }
+
+    func sizeCue(_ b: Detection, track cls: ObjectClass, learned: TrackState?, k: CameraIntrinsics) -> Cue? {
+        guard let prior = Self.prior(cls), !Self.truncated(b) else { return nil }
+        let px = prior.useHeight ? b.h * Double(k.height) : b.w * Double(k.width)
+        guard px > 4 else { return nil }
+        let size = learned?.learnedSize ?? prior.size
+        let rel = learned?.learnedSize != nil ? learned!.learnedRelStd : prior.relStd
+        let f = prior.useHeight ? k.fy : k.fx
+        let d = f * size / px
+        let jitter = d * (1.0 + 0.01 * px) / px
+        let bias = d * rel
+        return Cue(d: d, std: sqrt(bias * bias + jitter * jitter), jitter: jitter)
+    }
+
+    /// TTC from box growth: fits ln(width) over time; TTC = 1 / slope when growing.
+    static func scaleTTC(_ track: Track, window: Double, width W: Double) -> Double? {
+        guard let last = track.observations.last else { return nil }
+        let obs = track.observations.filter { last.t - $0.t <= window && !truncated($0.box) }
+        guard obs.count >= 5, let first = obs.first, last.t - first.t >= 0.3, last.box.w * W >= 20 else { return nil }
+        let ts = obs.map { $0.t - first.t }
+        let ys = obs.map { log(max($0.box.w, 1e-6)) }
+        let n = Double(obs.count)
+        let mt = ts.reduce(0, +) / n, my = ys.reduce(0, +) / n
+        var sxy = 0.0, sxx = 0.0
+        for (t, y) in zip(ts, ys) {
+            sxy += (t - mt) * (y - my)
+            sxx += (t - mt) * (t - mt)
+        }
+        guard sxx > 0 else { return nil }
+        let slope = sxy / sxx
+        return slope > 0.02 ? 1 / slope : nil
+    }
+}

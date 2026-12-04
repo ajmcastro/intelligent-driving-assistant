@@ -1,0 +1,110 @@
+import DriveCore
+import Foundation
+import Recording
+import Replay
+import Risk
+import WorldModel
+
+/// Detections to use for a session: `--detections <file or folder>`, else the live ones saved in
+/// the session, else a replay run from `ida-replay detect` (data/detections/<name>).
+func detectionsFor(_ session: RecordedSession, args: [String]) throws -> (frames: [DetectionFrame], source: String) {
+    if let path = option("--detections", in: args) {
+        var url = URL(filePath: path)
+        if url.hasDirectoryPath || !path.hasSuffix(".jsonl") { url = url.appending(path: SessionLayout.detections) }
+        return (try JSONLines.readIfPresent(DetectionFrame.self, from: url), url.path)
+    }
+    if !session.detections.isEmpty { return (session.detections, "live detections") }
+    let replay = session.folder.deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "detections/\(session.folder.lastPathComponent)/\(SessionLayout.detections)")
+    let frames = try JSONLines.readIfPresent(DetectionFrame.self, from: replay)
+    return (frames, frames.isEmpty ? "none" : replay.path)
+}
+
+/// `ida-replay risk`: the full pipeline on one session; writes tracks.jsonl and alerts.jsonl,
+/// prints the alerts and, with labels.json, whether they were right.
+func runRisk(_ args: [String]) throws {
+    let url = try sessionURL(args)
+    let session = try RecordedSession(folder: url)
+    let (frames, source) = try detectionsFor(session, args: args)
+    guard !frames.isEmpty else {
+        throw CLIError(description: "No detections for this session. Run `ida-replay detect` first, or pass --detections.")
+    }
+    let out = option("--out", in: args).map { URL(filePath: $0, directoryHint: .isDirectory) }
+        ?? url.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "risk/\(url.lastPathComponent)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+
+    let result = SessionRiskRunner.run(session, detections: frames)
+    for (name, write) in [(SessionLayout.tracks, { (w: JSONLinesWriter) in for t in result.tracks { try w.append(t) } }),
+                          (SessionLayout.alerts, { (w: JSONLinesWriter) in for e in result.events { try w.append(e) } })] {
+        let file = out.appending(path: name)
+        try? FileManager.default.removeItem(at: file)
+        let w = try JSONLinesWriter(url: file)
+        try write(w)
+        try w.close()
+    }
+
+    print("Session:     \(url.lastPathComponent)")
+    print("Detections:  \(source) (\(frames.count) frames)")
+    let leadFrames = result.tracks.filter { $0.lead != nil }.count
+    print("Tracks:      \(Set(result.tracks.flatMap { $0.obj.map(\.id) }).count) objects, lead vehicle in "
+          + "\(leadFrames) of \(result.tracks.count) frames")
+    print("Alerts:")
+    if result.events.isEmpty { print("  none") }
+    for e in result.events {
+        let rel = e.t - result.videoStart
+        let figures = [e.d.map { "\(f($0, 1)) m" }, e.ttc.map { "TTC \(f($0, 2)) s" }].compactMap { $0 }
+        print("  \(f(rel, 2)) s  \(e.event.rawValue.padding(toLength: 8, withPad: " ", startingAt: 0))"
+              + "\(String(describing: e.level).padding(toLength: 9, withPad: " ", startingAt: 0))"
+              + "\(e.kind.english)  \(figures.joined(separator: "  "))")
+    }
+    if let labels = try SessionLabels.read(from: url) {
+        print("Labels\(labels.scenario.map { " (\($0))" } ?? ""):")
+        for o in LabelEvaluator.evaluate(labels, events: result.events, videoStart: result.videoStart) {
+            print("  \(o)")
+        }
+    }
+    print("Written:     \(out.path)")
+}
+
+/// `ida-replay eval`: every session with labels.json in a folder; a pass/fail table and the
+/// false-alert rate (M2 "done when").
+func runEval(_ args: [String]) throws {
+    let root = URL(filePath: args.dropFirst().first { !$0.hasPrefix("--") } ?? "data/sessions", directoryHint: .isDirectory)
+    let sessions = SessionLayout.sessions(in: root).filter {
+        FileManager.default.fileExists(atPath: $0.appending(path: SessionLayout.labels).path)
+    }
+    guard !sessions.isEmpty else { throw CLIError(description: "No sessions with labels.json in \(root.path).") }
+
+    var shouldWarn = 0, warned = 0, quietSeconds = 0.0, falseAlerts = 0
+    var margins: [Double] = []
+    for url in sessions.reversed() {
+        let session = try RecordedSession(folder: url)
+        let (frames, _) = try detectionsFor(session, args: [])
+        guard let labels = try SessionLabels.read(from: url), !frames.isEmpty else {
+            print("\(url.lastPathComponent)  skipped (no detections)")
+            continue
+        }
+        let result = SessionRiskRunner.run(session, detections: frames)
+        for o in LabelEvaluator.evaluate(labels, events: result.events, videoStart: result.videoStart) {
+            print("\(url.lastPathComponent)  \(labels.scenario ?? "")  \(o)")
+            if o.expectation.shouldWarn {
+                shouldWarn += 1
+                if o.passed { warned += 1 }
+                if let m = o.margin { margins.append(m) }
+            } else {
+                let duration = session.meta.duration ?? 0
+                quietSeconds += min(o.expectation.to ?? duration, duration) - max(o.expectation.from ?? 0, 0)
+                falseAlerts += o.falseAlerts
+            }
+        }
+    }
+    print("")
+    print("Should warn:   \(warned) / \(shouldWarn) early enough"
+          + (margins.isEmpty ? "" : ", warning time min \(f(margins.min()!, 2)) s, median \(f(margins.sorted()[margins.count / 2], 2)) s"))
+    if quietSeconds > 0 {
+        let per30 = Double(falseAlerts) / (quietSeconds / 1800)
+        print("Normal driving: \(falseAlerts) false alert(s) in \(f(quietSeconds / 60, 1)) min "
+              + "(\(f(per30, 2)) per 30 min; target < 1)")
+    }
+}

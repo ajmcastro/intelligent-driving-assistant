@@ -83,11 +83,11 @@ final class AppModel {
     }
 
     /// Generates a 20 s synthetic drive, so replay can be used without a camera (Simulator).
-    func generateDemoSession() async {
+    func generateDemoSession(_ scenario: DemoSessionBuilder.Scenario = .following) async {
         guard !isGeneratingDemo else { return }
         isGeneratingDemo = true
         defer { isGeneratingDemo = false }
-        var builder = DemoSessionBuilder()
+        var builder = DemoSessionBuilder.scenario(scenario)
         builder.car = selectedCar
         let root = sessionsRoot
         do {

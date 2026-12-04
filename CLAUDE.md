@@ -22,6 +22,9 @@ swift build
 swift test                                   # all suites (Swift Testing)
 swift test --filter GeometryTests            # one suite; --filter also takes a test name
 swift run ida-replay demo --out ../../data/sessions   # synthetic 20 s drive, no camera needed
+swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady, with labels.json
+swift run ida-replay risk <session>          # tracker → world model → alerts → data/risk/<name> (tracks + alerts jsonl)
+swift run ida-replay eval ../../data/sessions   # alerts vs labels.json: pass table, warning margins, false alerts / 30 min
 swift run ida-replay check <session>         # stream rates, gaps, sync report
 swift run ida-replay events <session> --from 12 --seconds 2 --kinds motion,location
 swift run ida-replay brakes <session>
@@ -35,7 +38,7 @@ App (thin SwiftUI shell over DriveKit). Run from `App/`:
 xcodebuild -project IDA.xcodeproj -scheme IDA -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' -derivedDataPath ../.build/DerivedData build
 ```
 
-Also used: `iPad Pro 11-inch (M5)`. Install/launch with `xcrun simctl install <udid> ../.build/DerivedData/Build/Products/Debug-iphonesimulator/IDA.app` and `xcrun simctl launch --terminate-running-process <udid> dev.local.ida` (bundle id is `$(IDA_BUNDLE_PREFIX).ida`). The Simulator has no camera and no motion: use Sessions → "Demo drive" to exercise replay.
+Also used: `iPad Pro 11-inch (M5)`. Install/launch with `xcrun simctl install <udid> ../.build/DerivedData/Build/Products/Debug-iphonesimulator/IDA.app` and `xcrun simctl launch --terminate-running-process <udid> dev.local.ida` (bundle id is `$(IDA_BUNDLE_PREFIX).ida`). The Simulator has no camera and no motion: use Sessions → "Demo drive" (pick a scenario) to exercise replay; the synthetic video has no real objects, so choose Detections → "Recorded" to see tracking, alerts and the 3D view.
 
 Python (`ml/`, uv, Python 3.12):
 
@@ -56,12 +59,22 @@ uv run --extra export ida-export-plates --size s   # downloads AGPL weights from
   needed), `Recording` (HEVC writer + JSONL logs), `Replay` (session reader, `DemoSessionBuilder`,
   checks), `Perception` (M1: `Detector` = Core ML via Vision, `PerceptionEngine` = latest-frame-only
   pipeline shared by live and replay, `PerfMeter`, `DetectionComparison`), `Anonymizer` (Vision faces +
-  optional Core ML plate model), `DriveUI` (design system, HUD components, `DetectionOverlay` AR view), `Scene3D` (RealityKit car/phone scene; `CarModel` loads a bought car model
+  optional Core ML plate model), `Tracking` (M2: `ByteTracker`, two-round IoU matching, Kalman per
+  box), `WorldModel` (M2: distance from ground + size cues fused by inverse variance, range Kalman,
+  TTC, ego path from yaw rate, lead vehicle), `Risk` (M2: `RiskRules` → `AlertEngine` with
+  persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
+  in app replay and by `ida-replay risk/eval`; `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
+  (design system, HUD components, `DetectionOverlay`, `WorldOverlay` AR v2, `AlertPill`, `EdgeGlow`,
+  `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk), `Scene3D` (RealityKit car/phone
+  scene and `RoadSceneView`, the 3D chase view; `CarModel` loads a bought car model
   from `App/IDA/CarModels/car-<id>.usdz` when present, made by `tools/blender/export_car.py`, see
   `models/README.md`; otherwise `StylisedCar` builds one). CLIs `ida-replay`, `ida-anonymize` are macOS.
 - The app's `PerceptionModel` (`App/IDA/Perception/`) wraps the engine for SwiftUI; the camera queue
   feeds it through the lock-protected `PerceptionInlet`. The detector is bundled from the git-ignored
   `App/IDA/Models/IDAObjectDetector.mlpackage` (Xcode compiles it); without it the app shows "No detector".
+  `DriveModel` runs `DrivePipeline` on each detection result (ego from GPS speed + the lock-protected
+  `MotionHistory`) and maps it to `RoadScene`/`AlertPresentation`; `AlertSounder` plays tones and the
+  pt-PT voice. While recording, the recorder logs `tracks.jsonl` and `alerts.jsonl`.
 - `App/IDA.xcodeproj` is a hand-written project (no XcodeGen) whose `IDA/` folder is a synchronised
   group: new Swift files there are picked up automatically. Package targets must be added to the
   pbxproj by hand. Info.plist keys are `INFOPLIST_KEY_*` build settings.
@@ -76,7 +89,8 @@ uv run --extra export ida-export-plates --size s   # downloads AGPL weights from
   PTS is converted to host time with `CMSyncConvertTime`. `meta.json`'s `clock.wall_minus_host` maps to
   wall time. Never mix in `Date()` for sync.
 - **Session format**: folder `YYYY-MM-DDTHH-MM-SS_<car>` with `meta.json`, `video.mov` (HEVC), and
-  `frames/location/motion/heading/device/detections/perf(/obd).jsonl`. Detections are normalised boxes,
+  `frames/location/motion/heading/device/detections/perf/tracks/alerts(/obd).jsonl`, plus optional
+  `labels.json` (expected alerts, for `ida-replay eval`). Detections are normalised boxes,
   top-left origin, class key `c`. snake_case keys, ISO-8601 dates. Change it in
   Swift (`SessionMeta`, `Samples`) and Python together; `test_session.py` reads a Swift-written session.
 - **Mount**: landscape, phone top edge to the LEFT (USB-C right), interface `landscapeRight`, sensor

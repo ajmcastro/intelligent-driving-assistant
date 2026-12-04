@@ -1,5 +1,6 @@
 import DriveCore
 import DriveUI
+import Replay
 import SwiftUI
 
 /// Recorded drives, newest first.
@@ -20,8 +21,13 @@ struct SessionsView: View {
         .navigationTitle("Sessions")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    Task { await app.generateDemoSession() }
+                // A menu of synthetic drives; two of them contain a hazard that should alert.
+                Menu {
+                    ForEach(DemoSessionBuilder.Scenario.allCases, id: \.self) { scenario in
+                        Button(Self.title(scenario)) {
+                            Task { await app.generateDemoSession(scenario) }
+                        }
+                    }
                 } label: {
                     if app.isGeneratingDemo {
                         ProgressView()
@@ -133,6 +139,17 @@ struct SessionCard: View {
             case .anonymized: StatusChip("Blurred", systemImage: "eye.slash", severity: .ok)
             case .notApplicable: StatusChip("n/a", systemImage: "minus.circle")
             }
+        }
+    }
+}
+
+extension SessionsView {
+    static func title(_ s: DemoSessionBuilder.Scenario) -> String {
+        switch s {
+        case .following: "Following traffic"
+        case .stoppedTraffic: "Stopped traffic ahead (alert)"
+        case .leadBraking: "Car ahead brakes hard (alert)"
+        case .steady: "Steady cruise"
         }
     }
 }

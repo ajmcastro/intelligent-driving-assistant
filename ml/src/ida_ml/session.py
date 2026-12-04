@@ -20,7 +20,18 @@ import pandas as pd
 
 META = "meta.json"
 VIDEO = "video.mov"
-STREAMS = ("frames", "location", "motion", "heading", "device", "obd", "detections", "perf")
+STREAMS = (
+    "frames",
+    "location",
+    "motion",
+    "heading",
+    "device",
+    "obd",
+    "detections",
+    "perf",
+    "tracks",
+    "alerts",
+)
 # Columns of the one-row-per-object detections table.
 DETECTION_COLUMNS = ["t", "i", "ms", "c", "p", "x", "y", "w", "h"]
 
@@ -66,6 +77,8 @@ class Session:
             return pd.DataFrame()
         if name == "detections":
             return detections_table(rows)
+        if name == "tracks":
+            return tracks_table(rows)
         df = pd.json_normalize(rows) if name == "frames" else pd.DataFrame(rows)
         if "t" not in df:
             return df
@@ -101,6 +114,16 @@ class Session:
     def perf(self) -> pd.DataFrame:
         """Perception performance, 1 Hz: fps, model time and latency percentiles, thermal state."""
         return self.stream("perf")
+
+    @cached_property
+    def tracks(self) -> pd.DataFrame:
+        """Tracked objects in metres, one row per object and frame (see :func:`tracks_table`)."""
+        return self.stream("tracks")
+
+    @cached_property
+    def alerts(self) -> pd.DataFrame:
+        """Alert events: ``event`` start/escalate/end, ``kind``, ``level``, ``obj``, ``d``, ``ttc``."""
+        return self.stream("alerts")
 
     @property
     def start_time(self) -> float | None:
@@ -184,6 +207,63 @@ def detections_table(rows: list[dict]) -> pd.DataFrame:
         out.extend({**base, **d} for d in dets)
     df = pd.DataFrame(out, columns=DETECTION_COLUMNS)
     return df.sort_values("t", kind="stable").reset_index(drop=True)
+
+
+TRACK_COLUMNS = [
+    "t", "ego_v", "ego_yaw", "ego_pitch", "lead", "id", "c", "d", "ds", "src", "x", "hw",
+    "v", "a", "as", "ttc", "hdw", "path", "pred", "bx", "by", "bw", "bh",
+]  # fmt: skip
+
+
+def tracks_table(rows: list[dict]) -> pd.DataFrame:
+    """One row per tracked object from ``tracks.jsonl`` rows (M2 world model output).
+
+    Ego columns: ``ego_v`` (m/s), ``ego_yaw`` (rad/s, + right), ``ego_pitch`` (rad); ``lead`` is
+    True for the vehicle being followed. Object columns: ``id`` (track), ``c`` (class), ``d`` (m,
+    forward from the camera), ``ds`` (its 1-sigma), ``src`` (ground/size/fused/predicted), ``x``
+    (lateral m, + right), ``hw`` (half width m), ``v`` (range rate m/s, < 0 closing), ``a`` and
+    ``as`` (range acceleration and its 1-sigma), ``ttc`` and ``hdw`` (s), ``path`` (in the ego
+    path), ``pred`` (predicted, not detected), ``bx, by, bw, bh`` (filtered box, normalised).
+    Frames with no objects are kept as one row with ``id`` missing.
+    """
+    out = []
+    for r in rows:
+        base = {
+            "t": float(r["t"]),
+            "ego_v": r.get("v"),
+            "ego_yaw": r.get("yaw"),
+            "ego_pitch": r.get("pitch"),
+        }
+        objs = r.get("obj") or []
+        if not objs:
+            out.append({**base, "lead": False})
+        for o in objs:
+            b = o.get("b") or {}
+            row = {k: o.get(k) for k in TRACK_COLUMNS if k in o and k != "b"}
+            row.update(bx=b.get("x"), by=b.get("y"), bw=b.get("w"), bh=b.get("h"))
+            out.append({**base, **row, "lead": o.get("id") == r.get("lead")})
+    df = pd.DataFrame(out, columns=TRACK_COLUMNS)
+    return df.sort_values("t", kind="stable").reset_index(drop=True)
+
+
+def load_tracks(path: str | Path) -> pd.DataFrame:
+    """Tracks from a ``tracks.jsonl`` file or a folder with one (a session or ``data/risk/<session>``)."""
+    p = Path(path)
+    if p.is_dir():
+        p = p / "tracks.jsonl"
+    if not p.exists():
+        raise FileNotFoundError(p)
+    return tracks_table(read_jsonl(p))
+
+
+def load_alerts(path: str | Path) -> pd.DataFrame:
+    """Alert events from an ``alerts.jsonl`` file or a folder with one."""
+    p = Path(path)
+    if p.is_dir():
+        p = p / "alerts.jsonl"
+    if not p.exists():
+        raise FileNotFoundError(p)
+    return pd.DataFrame(read_jsonl(p))
 
 
 def load_detections(path: str | Path) -> pd.DataFrame:

@@ -11,9 +11,26 @@ import Recording
 /// The scene is rendered with the same camera geometry as `Geometry`, so distances measured on
 /// the synthetic video are exact and can be used to test geometry code.
 ///
-/// Scenario: 50 km/h on a two-lane road in Lisbon, following a car that drives slightly slower;
-/// at `brakeStart` the ego car brakes firmly for 2 s, then continues more slowly.
+/// Default scenario: 50 km/h on a two-lane road in Lisbon, following a car that drives slightly
+/// slower; at `brakeStart` the ego car brakes firmly for 2 s, then continues more slowly.
+/// `scenario(_:)` gives others (stopped traffic, lead car braking hard, steady following) with
+/// `labels.json` saying which alerts should fire.
+///
+/// Because the detector doesn't recognise the drawn car, the builder also writes
+/// `detections.jsonl` with the lead car's exact box (plus a little noise and missed frames, at
+/// ~20 fps), so tracking, distance and alerts can be tested in the Simulator and on the Mac.
 public struct DemoSessionBuilder: Sendable {
+    public enum Scenario: String, Sendable, CaseIterable {
+        /// Following a slightly slower car; the driver brakes once. No alert expected.
+        case following
+        /// Approaching stopped traffic at 50 km/h; the driver brakes late. Forward warning expected.
+        case stoppedTraffic = "stopped-traffic"
+        /// Following at ~1.4 s; the lead car brakes hard to a stop. Warning expected.
+        case leadBraking = "lead-braking"
+        /// Steady following at 2 s with mild speed changes. No alert expected.
+        case steady
+    }
+
     public var duration: Double = 20
     public var fps: Double = 30
     public var width = 1280
@@ -27,10 +44,80 @@ public struct DemoSessionBuilder: Sendable {
     public var brakeStart = 12.0
     public var brakeDuration = 2.0
     public var brakeDecel = 3.4  // m/s²
+    /// Lead car braking (nil = never), m/s², to a stop at most.
+    public var leadBrakeStart: Double?
+    public var leadBrakeDuration = 10.0
+    public var leadBrakeDecel = 0.0
     public var start = (lat: 38.7436, lon: -9.1602)
     public var course = 20.0  // degrees from north
+    /// Write ground-truth detections of the lead car (see type comment).
+    public var writesDetections = true
+    public var scenarioName = Scenario.following.rawValue
 
     public init() {}
+
+    /// A preset scenario.
+    public static func scenario(_ s: Scenario) -> DemoSessionBuilder {
+        var b = DemoSessionBuilder()
+        b.scenarioName = s.rawValue
+        switch s {
+        case .following:
+            break
+        case .stoppedTraffic:
+            b.duration = 12
+            b.leadSpeed = 0
+            b.leadStartDistance = 90
+            b.brakeStart = 4.6
+            b.brakeDuration = 10
+            b.brakeDecel = 6
+        case .leadBraking:
+            b.duration = 14
+            b.leadSpeed = b.egoSpeed
+            b.leadStartDistance = 21
+            b.leadBrakeStart = 6
+            b.leadBrakeDecel = 6
+            b.brakeStart = 7.4
+            b.brakeDuration = 10
+            b.brakeDecel = 7.5
+        case .steady:
+            b.duration = 20
+            b.leadSpeed = b.egoSpeed
+            b.leadStartDistance = 30
+            b.leadBrakeStart = 8
+            b.leadBrakeDuration = 2
+            b.leadBrakeDecel = 1.0
+            b.brakeStart = 8.3
+            b.brakeDuration = 2
+            b.brakeDecel = 1.0
+        }
+        return b
+    }
+
+    /// What should happen, for `labels.json`.
+    public var labels: SessionLabels {
+        if let collision = noReactionCollisionTime() {
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: true, kinds: ["fcw", "brake", "lead_braking"], eventTime: collision, lead: 1.5,
+                      note: "Collision \(String(format: "%.1f", collision)) s into the video if the driver did not brake."),
+            ])
+        }
+        return SessionLabels(scenario: scenarioName, expectations: [
+            .init(shouldWarn: false, kinds: ["fcw", "brake"], note: "Normal driving: no forward warning."),
+        ])
+    }
+
+    /// When the front bumper would reach the lead car if the ego car kept its initial speed
+    /// (seconds from the start), or nil if it never would within the session.
+    public func noReactionCollisionTime() -> Double? {
+        let lead = leadMotion
+        var t = 0.0
+        while t < duration {
+            let gap = leadStartDistance + lead.state(at: t).x - egoSpeed * t - car.cameraBehindBumper
+            if gap <= 0 { return t }
+            t += 0.01
+        }
+        return nil
+    }
 
     public var intrinsics: CameraIntrinsics {
         CameraIntrinsics.fromHorizontalFOV(degrees: horizontalFOV, width: width, height: height)
@@ -38,26 +125,33 @@ public struct DemoSessionBuilder: Sendable {
 
     // MARK: - Kinematics (closed form so every stream agrees)
 
-    func egoAcceleration(_ t: Double) -> Double {
-        (t >= brakeStart && t < brakeStart + brakeDuration) ? -brakeDecel : 0
+    var egoMotion: Motion1D {
+        Motion1D(v0: egoSpeed, phases: [(brakeStart, brakeStart + brakeDuration, -brakeDecel)])
     }
 
-    func egoVelocity(_ t: Double) -> Double {
-        let braking = min(max(t - brakeStart, 0), brakeDuration)
-        return egoSpeed - brakeDecel * braking
+    var leadMotion: Motion1D {
+        Motion1D(v0: leadSpeed, phases: leadBrakeStart.map { [($0, $0 + leadBrakeDuration, -leadBrakeDecel)] } ?? [])
     }
 
-    func egoDistance(_ t: Double) -> Double {
-        if t <= brakeStart { return egoSpeed * t }
-        let b = min(t - brakeStart, brakeDuration)
-        let during = egoSpeed * b - 0.5 * brakeDecel * b * b
-        let after = max(t - brakeStart - brakeDuration, 0) * egoVelocity(t)
-        return egoSpeed * brakeStart + during + after
-    }
+    func egoAcceleration(_ t: Double) -> Double { egoMotion.state(at: t).a }
+    func egoVelocity(_ t: Double) -> Double { egoMotion.state(at: t).v }
+    func egoDistance(_ t: Double) -> Double { egoMotion.state(at: t).x }
 
     /// Distance from the camera to the rear of the lead car at time t.
     public func leadDistance(_ t: Double) -> Double {
-        leadStartDistance + leadSpeed * t - egoDistance(t)
+        leadStartDistance + leadMotion.state(at: t).x - egoDistance(t)
+    }
+
+    /// The lead car's box in the image at time t (normalised), or nil when too close or off-image.
+    public func leadBox(_ t: Double, intrinsics k: CameraIntrinsics) -> Detection? {
+        let d = leadDistance(t)
+        let cam = car.cameraHeight
+        guard d > 2.5, let bl = project(x: -0.9, y: cam, z: d, k: k), let tr = project(x: 0.9, y: cam - 1.5, z: d, k: k)
+        else { return nil }
+        let W = Double(width), H = Double(height)
+        let x0 = max(0, bl.x / W), x1 = min(1, tr.x / W), y0 = max(0, tr.y / H), y1 = min(1, bl.y / H)
+        guard x1 > x0, y1 > y0 else { return nil }
+        return Detection(cls: .car, p: 0.9, x: x0, y: y0, w: x1 - x0, h: y1 - y0)
     }
 
     // MARK: - Build
@@ -75,7 +169,7 @@ public struct DemoSessionBuilder: Sendable {
                                codec: "hevc", stabilization: "n/a", fieldOfView: horizontalFOV,
                                intrinsics: k),
             clock: clock, anonymization: AnonymizationInfo(status: .notApplicable), synthetic: true,
-            notes: "Synthetic demo drive generated by DemoSessionBuilder.")
+            notes: "Synthetic demo drive generated by DemoSessionBuilder (scenario: \(scenarioName)).")
         var calibrated = car
         calibrated.pitch = pitch
         calibrated.roll = 0
@@ -102,7 +196,8 @@ public struct DemoSessionBuilder: Sendable {
             recorder.log(HeadingSample(t: t0 + t, magnetic: course + 2, trueHeading: course, accuracy: 5))
         }
 
-        // Video.
+        // Video, and ground-truth detections at ~20 fps (2 of every 3 frames, a few missed).
+        var rng = DemoRandom(seed: 42)
         let frameCount = Int(duration * fps)
         for i in 0..<frameCount {
             let t = Double(i) / fps
@@ -110,7 +205,19 @@ public struct DemoSessionBuilder: Sendable {
             let host = t0 + t
             try recorder.appendFrame(buffer, presentationTime: CMTime(seconds: host, preferredTimescale: 90_000),
                                      hostTime: host, exposure: 1 / 500, iso: 50, intrinsics: k)
+            if writesDetections, i % 3 != 2 {
+                var det: [Detection] = []
+                if var b = leadBox(t, intrinsics: k), rng.uniform() > 0.04 {
+                    let px = 1.2 / Double(width), py = 1.2 / Double(height)
+                    b.x += rng.normal(px); b.y += rng.normal(py)
+                    b.w += rng.normal(px); b.h += rng.normal(py)
+                    b.p = min(0.97, 0.85 + rng.normal(0.04))
+                    det.append(b)
+                }
+                recorder.log(DetectionFrame(t: host, i: i, ms: nil, det: det))
+            }
         }
+        try labels.write(to: recorder.folder)
         try await recorder.finish()
         return recorder.folder
     }
@@ -245,4 +352,52 @@ public struct DemoSessionBuilder: Sendable {
     }
 
     enum DemoError: Error { case pixelBuffer, context }
+}
+
+/// Straight-line motion with constant-acceleration phases; speed never goes below zero (a braking
+/// car stops and stays stopped).
+struct Motion1D: Sendable {
+    var v0: Double
+    /// (start, end, acceleration) in seconds and m/s², not overlapping.
+    var phases: [(Double, Double, Double)]
+
+    func state(at t: Double) -> (x: Double, v: Double, a: Double) {
+        var x = 0.0, v = v0, now = 0.0
+        // Boundaries where the acceleration changes.
+        var marks = phases.flatMap { [$0.0, $0.1] }.filter { $0 > 0 && $0 < t }
+        marks.append(t)
+        marks.sort()
+        var a = 0.0
+        for m in marks {
+            let dt = m - now
+            a = phases.first { now >= $0.0 && now < $0.1 }?.2 ?? 0
+            if a < 0, v + a * dt < 0 {
+                let ts = -v / a
+                x += v * ts + a * ts * ts / 2
+                v = 0
+                a = 0
+            } else {
+                x += v * dt + a * dt * dt / 2
+                v += a * dt
+            }
+            now = m
+        }
+        let current = v > 0 || (phases.first { t >= $0.0 && t < $0.1 }?.2 ?? 0) > 0
+            ? phases.first { t >= $0.0 && t < $0.1 }?.2 ?? 0 : 0
+        return (x, v, current)
+    }
+}
+
+/// Deterministic noise for the demo (64-bit LCG + Box–Muller), so every build is identical.
+struct DemoRandom: Sendable {
+    var state: UInt64
+    init(seed: UInt64) { state = seed &* 6364136223846793005 &+ 1442695040888963407 }
+    mutating func uniform() -> Double {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return Double(state >> 11) / Double(1 << 53)
+    }
+    mutating func normal(_ std: Double) -> Double {
+        let u1 = max(uniform(), 1e-12), u2 = uniform()
+        return std * sqrt(-2 * log(u1)) * cos(2 * .pi * u2)
+    }
 }

@@ -6,11 +6,14 @@ import pytest
 
 from ida_ml.session import (
     DETECTION_COLUMNS,
+    TRACK_COLUMNS,
     NotAnonymizedError,
     list_sessions,
+    load_alerts,
     load_detections,
     load_for_dataset,
     load_session,
+    load_tracks,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -120,3 +123,30 @@ def test_detections_and_perf(tmp_path: Path) -> None:
     assert d.groupby("t").size().tolist() == [2, 1]
     assert s.perf["detect_fps"].iloc[0] == 24.5
     assert load_detections(folder).equals(d)
+
+
+def test_tracks_and_alerts(tmp_path: Path) -> None:
+    folder = write_session(tmp_path)
+    obj = {
+        "id": 1, "c": "car", "d": 20.5, "ds": 1.2, "src": "fused", "x": -0.1, "hw": 0.9,
+        "v": -3.0, "a": -1.0, "as": 2.0, "ttc": 6.2, "hdw": 1.3, "path": True, "pred": False,
+        "b": {"c": "car", "p": 0.9, "x": 0.45, "y": 0.45, "w": 0.06, "h": 0.09},
+    }  # fmt: skip
+    rows = [
+        {"t": 100.0, "v": 13.9, "yaw": 0.0, "pitch": 0.03, "obj": []},
+        {"t": 100.05, "v": 13.9, "yaw": 0.01, "pitch": 0.03, "lead": 1, "obj": [obj]},
+    ]
+    (folder / "tracks.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    alert = {"t": 100.05, "event": "start", "id": 1, "kind": "fcw", "level": "warning", "obj": 1, "d": 18.6}
+    (folder / "alerts.jsonl").write_text(json.dumps(alert) + "\n")
+
+    s = load_session(folder)
+    tr = s.tracks
+    assert list(tr.columns) == TRACK_COLUMNS
+    assert len(tr) == 2
+    assert pd.isna(tr["id"].iloc[0])
+    row = tr.iloc[1]
+    assert row["lead"] and row["c"] == "car" and row["d"] == 20.5 and row["bw"] == 0.06
+    assert load_tracks(folder).equals(tr)
+    assert s.alerts["level"].tolist() == ["warning"]
+    assert load_alerts(folder)["kind"].tolist() == ["fcw"]

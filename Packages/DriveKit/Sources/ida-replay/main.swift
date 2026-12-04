@@ -17,7 +17,8 @@ let usage = """
           --kinds <list>    comma list of frame,location,motion,heading,device (default all)
       ida-replay brakes <session> [--threshold g]    Strong braking moments, to check video/sensor sync
       ida-replay demo   [--out <folder>] [--duration s] [--car cx5|cx60|mx5]
-                                                     Generate a synthetic demo session
+                        [--scenario <name>|all]      Generate synthetic demo session(s); scenarios:
+                                                     following, stopped-traffic, lead-braking, steady
       ida-replay detect <session> [options]          Run the object detector on every frame
           --model <path>    Core ML detector (default models/detector/yolo11s-coco.mlpackage)
           --out <folder>    output (default data/detections/<session name>)
@@ -25,6 +26,12 @@ let usage = """
           --no-video        skip the annotated video
                                                      Writes detections.jsonl and annotated.mov, and
                                                      compares with the live detections if present
+      ida-replay risk   <session> [options]          Tracking, distance, hazards and alerts
+          --detections <path>  detections.jsonl or its folder (default: live, else data/detections/<name>)
+          --out <folder>       output (default data/risk/<session name>)
+                                                     Writes tracks.jsonl and alerts.jsonl; checks labels.json
+      ida-replay eval   [<folder>]                   Run `risk` on every labelled session (default data/sessions)
+                                                     and report warning times and false alerts
     """
 
 struct CLIError: Error, CustomStringConvertible {
@@ -119,19 +126,34 @@ func run(_ args: [String]) async throws {
     case "demo":
         let out = URL(filePath: option("--out", in: args) ?? "data/sessions", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        var builder = DemoSessionBuilder()
-        if let d = option("--duration", in: args).flatMap(Double.init) { builder.duration = d }
-        if let id = option("--car", in: args) {
-            guard let car = CarProfile.defaults.first(where: { $0.id == id }) else {
-                throw CLIError(description: "Unknown car \(id).")
+        let names = option("--scenario", in: args).map { $0 == "all" ? DemoSessionBuilder.Scenario.allCases.map(\.rawValue) : [$0] }
+            ?? [DemoSessionBuilder.Scenario.following.rawValue]
+        for name in names {
+            guard let scenario = DemoSessionBuilder.Scenario(rawValue: name) else {
+                throw CLIError(description: "Unknown scenario \(name).")
             }
-            builder.car = car
+            var builder = DemoSessionBuilder.scenario(scenario)
+            if let d = option("--duration", in: args).flatMap(Double.init) { builder.duration = d }
+            if let id = option("--car", in: args) {
+                guard let car = CarProfile.defaults.first(where: { $0.id == id }) else {
+                    throw CLIError(description: "Unknown car \(id).")
+                }
+                builder.car = car
+            }
+            let folder = try await builder.build(in: out)
+            print("Demo session (\(name)) written to \(folder.path)")
+            // Folder names have one-second resolution; keep scenarios apart.
+            if names.count > 1 { try await Task.sleep(for: .seconds(1.1)) }
         }
-        let folder = try await builder.build(in: out)
-        print("Demo session written to \(folder.path)")
 
     case "detect":
         try await runDetect(args)
+
+    case "risk":
+        try runRisk(args)
+
+    case "eval":
+        try runEval(args)
 
     case "help", "-h", "--help":
         print(usage)

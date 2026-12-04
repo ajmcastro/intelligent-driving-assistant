@@ -45,6 +45,22 @@ public enum ObjectClass: String, Codable, Sendable, CaseIterable {
     /// Traffic lights and signs are mounted above the road.
     public var isGrounded: Bool { self != .trafficLight && self != .stopSign }
 
+    /// Typical size in metres (width, height, length), for drawing 3D boxes and models.
+    public var typicalSize: (width: Double, height: Double, length: Double) {
+        switch self {
+        case .person: (0.55, 1.75, 0.45)
+        case .bicycle: (0.6, 1.7, 1.8)
+        case .car: (1.8, 1.5, 4.4)
+        case .motorcycle: (0.8, 1.4, 2.1)
+        case .bus: (2.55, 3.1, 12)
+        case .truck: (2.4, 3.2, 8)
+        case .train: (2.6, 3.4, 20)
+        case .animal: (0.5, 0.9, 1.0)
+        case .trafficLight: (0.35, 1.0, 0.3)
+        case .stopSign: (0.75, 0.75, 0.05)
+        }
+    }
+
     /// People and animals: the most vulnerable road users.
     public var isVulnerable: Bool { self == .person || self == .bicycle || self == .motorcycle || self == .animal }
 }

@@ -35,6 +35,19 @@ on earlier ones) and tick them off here.
 - [ ] M1: replay matches live (`ida-replay detect <session>`, review notebook).
 - [ ] M1: day/night switch thresholds feel right (dusk, tunnel), overlay readable in sun.
 
+- [ ] M2: yaw-rate sign (`EgoState.yawRate = −rotationRate.x`): on a left bend the ego path ribbon
+  must curve left. Also the brake sign (`BrakeEventFinder`).
+- [ ] M2: distance validation, task 9 (parked cars at measured 10/20/30/40 m; error < 15 %). In the
+  AR view a box that doesn't sit on its car means the distance is off.
+- [ ] M2: event-clip set, task 10 (30–50 real clips with `labels.json`; `ida-replay eval <folder>`).
+  Re-tune the warning margins: synthetic scenarios warn only 1.6–2.2 s early.
+- [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
+  distance error).
+- [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the
+  3D view (about 10 s in the Simulator, should be < 1 s on the phone).
+- [ ] M2: alert tones and the pt-PT voice are audible over music and ducking ends after the alert;
+  alerts appear on the hazard side.
+
 If the M1 speed targets fail, the first fix is a smaller detector (YOLO11n) or a lower input size;
 later milestones should not assume more than ~20 fps of detections.
 
@@ -114,6 +127,12 @@ figures need drives on the iPhone: the live screen's detection chip shows fps an
 ## M2 — Tracking, distance and forward collision warning
 
 **Goal:** the first real safety feature: warn before hitting what is in front.
+
+**Status (Dec 2026):** tasks 1, 2, 4–8 built and checked on the Mac and in the Simulator (synthetic
+scenarios: `ida-replay demo --scenario all`, then `ida-replay eval`, all pass with no false
+alerts; in the app, Sessions → Demo drive → "Stopped traffic ahead", replay with Detections →
+Recorded). Task 3 (Depth Anything) is deferred until device tests show whether distance needs it.
+Tasks 9–10 and the "done when" figures need real drives (see the device test backlog).
 
 **Tasks**
 1. Multi-object tracker (ByteTrack-style) with stable IDs; Kalman filter per track.

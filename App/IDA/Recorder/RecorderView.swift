@@ -1,6 +1,7 @@
 import DriveCore
 import DriveUI
 import Perception
+import Scene3D
 import SwiftUI
 
 /// Full-screen recorder for the windshield mount.
@@ -9,6 +10,9 @@ struct RecorderView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model = RecorderModel()
     @State private var showGuides = true
+    @State private var muted = false
+    /// The 3D road scene fills the screen and the camera goes to the small panel.
+    @State private var main3D = false
 
     /// Day or night, from the camera's exposure; passed down so every HUD component follows it.
     private var theme: DriveTheme { model.isDay ? .day : .night }
@@ -17,6 +21,7 @@ struct RecorderView: View {
         ZStack {
             theme.background.ignoresSafeArea()
             cameraLayer
+            alertGlow
             VStack(spacing: 0) {
                 topBar
                 Spacer()
@@ -26,9 +31,10 @@ struct RecorderView: View {
         }
         .environment(\.driveTheme, theme)
         .animation(.easeInOut(duration: 0.8), value: model.isDay)
+        .animation(.snappy(duration: 0.25), value: currentAlert)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
-        .task { await model.prepare() }
+        .task { await model.prepare(car: app.selectedCar) }
         .onDisappear {
             let model = self.model
             Task { await model.shutdown(); app.refreshSessions() }
@@ -38,7 +44,10 @@ struct RecorderView: View {
     // MARK: - Layers
 
     @ViewBuilder private var cameraLayer: some View {
-        if model.cameraAvailable {
+        if model.cameraAvailable && main3D {
+            RoadSceneView(scene: liveScene, profile: app.selectedCar)
+                .ignoresSafeArea()
+        } else if model.cameraAvailable {
             CameraPreview(session: model.camera.session)
                 .ignoresSafeArea()
             if showGuides, let k = model.intrinsics ?? model.camera.cameraInfo.map(Self.fallbackIntrinsics) {
@@ -54,17 +63,63 @@ struct RecorderView: View {
         }
     }
 
-    /// AR overlay of the latest detections. Results older than 0.5 s are drawn faintly and after
-    /// 1.5 s hidden, so nothing stale is shown as if it were current.
+    /// AR overlay v2: ego path and tracked road users as 3D boxes at their estimated distance.
+    /// Hidden when results stop arriving for 1.5 s, so nothing stale is shown as if it were current.
     private func detectionLayer(_ k: CameraIntrinsics) -> some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            let perception = model.perception
-            let age = HostClock.now() - perception.latestArrival
-            if perception.enabled, age < 1.5 {
-                DetectionOverlay(frame: perception.latest, intrinsics: k, cameraHeight: app.selectedCar.cameraHeight,
-                                 pitch: model.pitch, fill: true, dimmed: age > 0.5)
+            if model.perception.enabled, isFresh, let scene = model.drive.scene {
+                WorldOverlay(scene: scene, intrinsics: k, fill: true)
                     .ignoresSafeArea()
+                    .opacity(HostClock.now() - model.drive.lastTime > 0.5 ? 0.4 : 1)
             }
+        }
+    }
+
+    private var liveScene: RoadScene? { model.perception.enabled && isFresh ? model.drive.scene : nil }
+
+    /// Picture-in-picture: the 3D scene over the camera, or the camera over the 3D scene. Tap to swap.
+    private var miniPanel: some View {
+        Group {
+            if main3D {
+                CameraPreview(session: model.camera.session)
+            } else {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    RoadSceneView(scene: liveScene, profile: app.selectedCar, compact: true)
+                }
+            }
+        }
+        .frame(width: 280, height: 158)
+        .background(theme.background)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.hairline))
+        .overlay(alignment: .topLeading) {
+            Text(main3D ? "Camera" : "3D")
+                .font(DriveFont.label(11)).foregroundStyle(theme.textSecondary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.black.opacity(0.4), in: Capsule())
+                .padding(8)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.snappy) { main3D.toggle() } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(main3D ? "Show camera full screen" : "Show 3D view full screen")
+    }
+
+    private var isFresh: Bool { HostClock.now() - model.drive.lastTime < 1.5 }
+
+    /// The current alert, if any, while results are fresh.
+    private var currentAlert: AlertPresentation? {
+        guard model.perception.enabled, isFresh else { return nil }
+        return model.drive.alert
+    }
+
+    /// Glow along the screen edge on the hazard's side (Warning and above).
+    @ViewBuilder private var alertGlow: some View {
+        if let a = currentAlert, a.severity >= .warning {
+            EdgeGlow(side: a.side.edge, severity: a.severity)
+                .ignoresSafeArea()
+                .transition(.opacity)
+                .allowsHitTesting(false)
         }
     }
 
@@ -136,16 +191,19 @@ struct RecorderView: View {
 
             Spacer()
 
-            if let start = model.recordingStart {
-                TimelineView(.periodic(from: start, by: 1)) { ctx in
-                    RecordingBadge(elapsed: ctx.date.timeIntervalSince(start))
+            VStack(alignment: .trailing, spacing: 10) {
+                if let start = model.recordingStart {
+                    TimelineView(.periodic(from: start, by: 1)) { ctx in
+                        RecordingBadge(elapsed: ctx.date.timeIntervalSince(start))
+                    }
                 }
+                if model.cameraAvailable { miniPanel }
             }
         }
     }
 
     private var bottomBar: some View {
-        HStack(alignment: .bottom) {
+        HStack(alignment: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     StatusChip(gpsText, systemImage: "location.fill", severity: gpsSeverity)
@@ -167,7 +225,13 @@ struct RecorderView: View {
             .padding(10)
             .drivePanel(cornerRadius: 22)
 
-            Spacer()
+            Spacer(minLength: 16)
+            if let a = currentAlert {
+                AlertPill(a)
+                    .id(a.id)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+            Spacer(minLength: 16)
 
             VStack(spacing: 10) {
                 if model.cameraAvailable {
@@ -182,7 +246,17 @@ struct RecorderView: View {
 
                     if model.perception.isReady {
                         Button {
-                            withAnimation(.snappy) { model.perception.enabled.toggle() }
+                            muted.toggle()
+                            model.drive.sounder.muted = muted
+                        } label: {
+                            Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.glass)
+                        .accessibilityLabel(muted ? "Turn alert sounds on" : "Mute alert sounds")
+
+                        Button {
+                            withAnimation(.snappy) { model.setDetection(enabled: !model.perception.enabled) }
                         } label: {
                             Image(systemName: model.perception.enabled ? "eye.fill" : "eye.slash")
                                 .frame(width: 44, height: 44)

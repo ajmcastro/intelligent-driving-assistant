@@ -14,6 +14,9 @@
 		1DA000000000000000000105 /* DriveUI in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000205 /* DriveUI */; };
 		1DA000000000000000000106 /* Scene3D in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000206 /* Scene3D */; };
 		1DA000000000000000000107 /* Perception in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000207 /* Perception */; };
+		1DA000000000000000000108 /* Tracking in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000208 /* Tracking */; };
+		1DA000000000000000000109 /* WorldModel in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000209 /* WorldModel */; };
+		1DA00000000000000000010A /* Risk in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA00000000000000000020A /* Risk */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,6 +44,9 @@
 				1DA000000000000000000105 /* DriveUI in Frameworks */,
 				1DA000000000000000000106 /* Scene3D in Frameworks */,
 				1DA000000000000000000107 /* Perception in Frameworks */,
+				1DA000000000000000000108 /* Tracking in Frameworks */,
+				1DA000000000000000000109 /* WorldModel in Frameworks */,
+				1DA00000000000000000010A /* Risk in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -99,6 +105,9 @@
 				1DA000000000000000000205 /* DriveUI */,
 				1DA000000000000000000206 /* Scene3D */,
 				1DA000000000000000000207 /* Perception */,
+				1DA000000000000000000208 /* Tracking */,
+				1DA000000000000000000209 /* WorldModel */,
+				1DA00000000000000000020A /* Risk */,
 			);
 			productName = IDA;
 			productReference = 1DA000000000000000000301 /* IDA.app */;
@@ -333,6 +342,18 @@
 		1DA000000000000000000207 /* Perception */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Perception;
+		};
+		1DA000000000000000000208 /* Tracking */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Tracking;
+		};
+		1DA000000000000000000209 /* WorldModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = WorldModel;
+		};
+		1DA00000000000000000020A /* Risk */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Risk;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

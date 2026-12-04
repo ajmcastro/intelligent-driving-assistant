@@ -56,6 +56,19 @@ public enum Geometry {
         (x - k.cx) * d / k.fx
     }
 
+    /// Image pixel of a point given in the road frame: origin at the camera, x right, y down,
+    /// z forward, with the road at y = camera height. Nil behind (or almost at) the camera.
+    public static func project(x: Double, y: Double, z: Double, pitch: Double, roll: Double = 0,
+                               intrinsics k: CameraIntrinsics) -> (x: Double, y: Double)? {
+        // Pitch (camera looking down) about the x axis, then roll about the optical axis.
+        let yc = y * cos(pitch) - z * sin(pitch)
+        let zc = y * sin(pitch) + z * cos(pitch)
+        guard zc > 0.2 else { return nil }
+        let xr = x * cos(roll) - yc * sin(roll)
+        let yr = x * sin(roll) + yc * cos(roll)
+        return (k.cx + k.fx * xr / zc, k.cy + k.fy * yr / zc)
+    }
+
     /// Time to collision (s) from the growth of an object's image size between two observations.
     /// Returns nil when the object is not getting closer.
     public static func timeToCollision(previousSize: Double, currentSize: Double, dt: Double) -> Double? {
