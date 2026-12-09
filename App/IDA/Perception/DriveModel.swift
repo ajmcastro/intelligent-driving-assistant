@@ -1,3 +1,4 @@
+import CoreGraphics
 import DriveCore
 import DriveUI
 import Foundation
@@ -41,6 +42,8 @@ final class DriveModel {
     private(set) var alertSide: AlertPresentation.Side = .centre
     /// Host time of the last processed frame.
     private(set) var lastTime: Double = 0
+    /// Speed limit, signs and light ahead (M3).
+    private(set) var road = RoadState()
     /// Plays tones and speech for new Warning/Critical alerts.
     let sounder = AlertSounder()
 
@@ -60,8 +63,10 @@ final class DriveModel {
     }
 
     /// Forgets all tracks and alerts (after a seek, or when detection is turned off).
-    func reset() {
-        pipeline.reset()
+    /// - Parameter keepLimit: keep the speed limit (detector restart while driving); replay seeks
+    ///   pass false, since the signs that set it may lie elsewhere in the drive.
+    func reset(keepLimit: Bool = true) {
+        if keepLimit { pipeline.reset() } else { pipeline.clear() }
         clear()
     }
 
@@ -69,14 +74,16 @@ final class DriveModel {
         scene = nil
         alert = nil
         lastTime = 0
+        road = RoadState()
     }
 
     /// Processes one detection result. Returns the pipeline output so the caller can log it.
     @discardableResult
-    func process(_ frame: DetectionFrame, ego: EgoState, roll: Double, intrinsics k: CameraIntrinsics,
-                 sound: Bool = true) -> DrivePipeline.Output {
-        let out = pipeline.process(frame, ego: ego, intrinsics: k)
+    func process(_ frame: DetectionFrame, road roadFrame: RoadFrame? = nil, ego: EgoState, roll: Double,
+                 intrinsics k: CameraIntrinsics, sound: Bool = true) -> DrivePipeline.Output {
+        let out = pipeline.process(frame, road: roadFrame, ego: ego, intrinsics: k)
         lastTime = frame.t
+        road = out.road
         scene = Self.scene(out, roll: roll, car: car)
         let primary = out.alerts.primary
         alert = primary.map(Self.presentation)
@@ -124,15 +131,53 @@ final class DriveModel {
         let pathSeverity = out.alerts.active
             .filter { a in a.objectID.map { id in s.objects.first { $0.id == id }?.inPath ?? false } ?? false }
             .map { severity($0.level) }.max()
-        return RoadScene(objects: objects, pathCurvature: s.path.curvature, pathHalfWidth: s.path.halfWidth,
-                         pathSeverity: pathSeverity, egoSpeed: s.ego.speed, cameraHeight: car.cameraHeight,
-                         pitch: s.ego.pitch, roll: roll)
+        var scene = RoadScene(objects: objects, pathCurvature: s.path.curvature, pathHalfWidth: s.path.halfWidth,
+                              pathSeverity: pathSeverity, egoSpeed: s.ego.speed, cameraHeight: car.cameraHeight,
+                              pitch: s.ego.pitch, roll: roll)
+
+        // M3: lanes (the one being crossed in the alert colour), signs, limit, light.
+        let departure = out.alerts.active.first { $0.kind == .laneDeparture }
+        func lane(_ b: LaneBoundary, _ kind: RoadScene.Lane.Kind) -> RoadScene.Lane {
+            let crossing = departure.map { ($0.side == .left && kind == .left) || ($0.side == .right && kind == .right) } ?? false
+            return RoadScene.Lane(c0: b.c0, c1: b.c1, c2: b.c2, zMin: b.zMin, zMax: b.zMax, kind: kind,
+                                  severity: crossing ? departure.map { severity($0.level) } : nil)
+        }
+        if let l = s.lanes {
+            scene.lanes = [l.left.map { lane($0, .left) }, l.right.map { lane($0, .right) }].compactMap { $0 }
+                + l.others.map { lane($0, .other) }
+        }
+        scene.signs = out.road.signs.map { sign in
+            RoadScene.Sign(id: sign.id, cls: sign.cls, distance: sign.distance,
+                           box: sign.lastSeen == s.t ? CGRect(x: sign.x, y: sign.y, width: sign.w, height: sign.h) : nil)
+        }
+        // Crossings and stop lines, in the alert colour when an alert is about them.
+        let stopAlert = out.alerts.active.first { $0.kind == .stopAhead }.map { severity($0.level) }
+        let crossingAlert = out.alerts.active.first { $0.kind == .crossingAhead }.map { severity($0.level) }
+        let firstLine = s.markings.first { $0.kind == .stopLine && $0.inPath }?.id
+        let firstCrossing = s.markings.first { $0.kind == .crossing && $0.inPath }?.id
+        scene.markings = s.markings.map { m in
+            RoadScene.Marking(id: m.id, kind: m.kind, near: m.near, far: m.far, left: m.left, right: m.right,
+                              severity: m.id == firstLine ? stopAlert : m.id == firstCrossing ? crossingAlert : nil)
+        }
+        scene.speedLimit = out.road.speedLimit
+        scene.speedLimitAssumed = out.road.limitAssumed
+        scene.speeding = out.alerts.active.first { $0.kind == .speeding }.map { severity($0.level) }
+        scene.light = out.road.light?.state
+        scene.lightDistance = out.road.light?.distance
+        return scene
     }
 
     static func presentation(_ a: ActiveAlert) -> AlertPresentation {
         var parts: [String] = []
-        if let d = a.distance { parts.append("\(Int(d.rounded())) m") }
-        if let ttc = a.ttc, ttc < 10, a.kind != .shortHeadway { parts.append(String(format: "%.1f s", ttc)) }
+        switch a.kind {
+        case .speeding:
+            if let over = a.value { parts.append("+\(Int(over.rounded())) km/h") }
+        case .laneDeparture:
+            break
+        default:
+            if let d = a.distance { parts.append("\(Int(d.rounded())) m") }
+            if let ttc = a.ttc, ttc < 10, a.kind != .shortHeadway { parts.append(String(format: "%.1f s", ttc)) }
+        }
         return AlertPresentation(id: a.id, title: a.kind.text, detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
                                  severity: severity(a.level), systemImage: symbol(a), side: side(a.side))
     }
@@ -149,6 +194,11 @@ final class DriveModel {
         case .forwardCollision: return "car.rear.fill"
         case .leadBraking: return "car.rear.and.tire.marks"
         case .shortHeadway: return "arrow.down.and.line.horizontal.and.arrow.up"
+        case .speeding: return "gauge.with.dots.needle.67percent"
+        case .redLight: return "hand.raised.fill"
+        case .stopAhead: return "octagon.fill"
+        case .crossingAhead: return "figure.walk"
+        case .laneDeparture: return "road.lanes"
         }
     }
 }

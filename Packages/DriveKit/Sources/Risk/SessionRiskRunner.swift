@@ -10,27 +10,43 @@ public enum SessionRiskRunner {
     public struct Result: Sendable {
         public var tracks: [TracksFrame]
         public var events: [AlertEvent]
+        /// Speed limit over time: (host time, km/h or nil) at each change.
+        public var limits: [(t: Double, limit: Int?)]
         /// Host time of the first video frame (event times in labels are relative to it).
         public var videoStart: Double
+        /// Frames where the world model had the ego lane's left / right line.
+        public var laneFrames: (left: Int, right: Int) = (0, 0)
     }
 
-    /// - Parameter detections: frames to use; default the live detections saved in the session.
-    public static func run(_ session: RecordedSession, detections: [DetectionFrame]? = nil,
+    /// - Parameters:
+    ///   - detections: frames to use; default the live detections saved in the session.
+    ///   - road: road frames (lanes, lights, signs) matched to detections by time; default the
+    ///     session's `road.jsonl`.
+    public static func run(_ session: RecordedSession, detections: [DetectionFrame]? = nil, road: [RoadFrame]? = nil,
                            car: CarProfile? = nil) -> Result {
         let car = car ?? session.meta.car ?? .cx5
         let k = session.meta.camera?.intrinsics ?? CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1920, height: 1080)
         var pipeline = DrivePipeline(car: car)
         var tracks: [TracksFrame] = []
         var events: [AlertEvent] = []
+        var limits: [(t: Double, limit: Int?)] = []
+        var laneFrames = (left: 0, right: 0)
+        let roadByTime = Dictionary((road ?? session.road).map { ($0.t, $0) }) { a, _ in a }
         for frame in (detections ?? session.detections).sorted(by: { $0.t < $1.t }) {
             let ego = EgoEstimator.ego(at: frame.t, location: session.location(at: frame.t),
                                        recentMotion: Array(session.motions(from: frame.t - 0.3, to: frame.t)),
                                        fallbackPitch: car.pitch)
-            let out = pipeline.process(frame, ego: ego, intrinsics: k)
+            let out = pipeline.process(frame, road: roadByTime[frame.t], ego: ego, intrinsics: k)
             tracks.append(TracksFrame(out.snapshot))
+            if out.snapshot.lanes?.left != nil { laneFrames.left += 1 }
+            if out.snapshot.lanes?.right != nil { laneFrames.right += 1 }
             events += out.events
+            if limits.last.map({ $0.limit != out.road.speedLimit }) ?? (out.road.speedLimit != nil) {
+                limits.append((frame.t, out.road.speedLimit))
+            }
         }
-        return Result(tracks: tracks, events: events, videoStart: session.startTime ?? 0)
+        return Result(tracks: tracks, events: events, limits: limits, videoStart: session.startTime ?? 0,
+                      laneFrames: laneFrames)
     }
 }
 

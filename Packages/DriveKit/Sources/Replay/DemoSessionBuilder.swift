@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreMedia
+import CoreText
 import CoreVideo
 import DriveCore
 import Foundation
@@ -29,6 +30,28 @@ public struct DemoSessionBuilder: Sendable {
         case leadBraking = "lead-braking"
         /// Steady following at 2 s with mild speed changes. No alert expected.
         case steady
+        /// No lead car: a 40 km/h sign while driving at 55, then a red light the driver stops for
+        /// late. Speeding and red-light alerts expected (M3).
+        case roadRules = "road-rules"
+        /// 90 km/h; the car drifts slowly over the right lane line and back. Lane departure
+        /// expected (M3).
+        case laneDrift = "lane-drift"
+        /// Enter a town at 70 km/h (default limit 50), slow down over a zebra crossing, leave the
+        /// town (default 90).
+        case town
+
+        /// Menu title.
+        public var title: String {
+            switch self {
+            case .following: "Following traffic"
+            case .stoppedTraffic: "Stopped traffic ahead (alert)"
+            case .leadBraking: "Car ahead brakes hard (alert)"
+            case .steady: "Steady cruise"
+            case .roadRules: "Speed limit and red light (alerts)"
+            case .laneDrift: "Drift over the lane line (alert)"
+            case .town: "Town entry, zebra crossing, town exit"
+            }
+        }
     }
 
     public var duration: Double = 20
@@ -52,6 +75,21 @@ public struct DemoSessionBuilder: Sendable {
     public var course = 20.0  // degrees from north
     /// Write ground-truth detections of the lead car (see type comment).
     public var writesDetections = true
+    /// Is there a lead car at all.
+    public var hasLead = true
+    /// Signs by the road: type, position along the road (m from the start), lateral position (m).
+    public var signs: [(cls: SignClass, s: Double, x: Double)] = []
+    /// Traffic lights: position along the road (m), lateral position (m), state.
+    public var lights: [(s: Double, x: Double, state: LightState)] = []
+    /// Zebra crossings across the whole road: position of the near edge (m) and depth (m).
+    public var crossings: [(s: Double, depth: Double)] = []
+    /// Stop lines across the ego lane (m along the road).
+    public var stopLines: [Double] = []
+    /// A slow sideways drift: start (s), duration (s), speed (m/s, positive = right). The car
+    /// comes back at the same speed afterwards.
+    public var drift: (start: Double, duration: Double, speed: Double)?
+    /// Write ground-truth lanes, signs and lights (`road.jsonl`), like the detections.
+    public var writesRoad = true
     public var scenarioName = Scenario.following.rawValue
 
     public init() {}
@@ -89,12 +127,69 @@ public struct DemoSessionBuilder: Sendable {
             b.brakeStart = 8.3
             b.brakeDuration = 2
             b.brakeDecel = 1.0
+        case .roadRules:
+            b.duration = 22
+            b.hasLead = false
+            b.egoSpeed = 15.3  // 55 km/h
+            b.signs = [(.speedLimit40, 70, 3.0)]
+            b.lights = [(235, 2.6, .red)]
+            b.stopLines = [232]
+            b.brakeStart = 11.5
+            b.brakeDuration = 10
+            b.brakeDecel = 4.0
+        case .laneDrift:
+            b.duration = 16
+            b.hasLead = false
+            b.egoSpeed = 25  // 90 km/h
+            b.brakeStart = 100
+            b.drift = (6, 3, 0.4)
+        case .town:
+            b.duration = 24
+            b.hasLead = false
+            b.egoSpeed = 19.4  // 70 km/h
+            b.signs = [(.townEntry, 60, 3.2), (.pedestrianCrossing, 172, 3.0), (.townExit, 330, 3.2)]
+            b.crossings = [(176, 4)]
+            b.brakeStart = 6
+            b.brakeDuration = 4
+            b.brakeDecel = 1.5  // to 48 km/h
         }
         return b
     }
 
     /// What should happen, for `labels.json`.
     public var labels: SessionLabels {
+        if scenarioName == Scenario.roadRules.rawValue, let light = lights.first {
+            let pass = (light.s - car.cameraBehindBumper) / egoSpeed
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: true, kinds: ["speeding"], eventTime: 11.5, lead: 0,
+                      note: "55 km/h after a 40 sign: speeding alert before the driver brakes at 11.5 s."),
+                .init(shouldWarn: true, kinds: ["red_light"], eventTime: pass, lead: 3,
+                      note: "Red light passed \(String(format: "%.1f", pass)) s in without braking."),
+                .init(shouldWarn: false, kinds: ["fcw", "brake"], note: "No car ahead: no forward warning."),
+            ])
+        }
+        if scenarioName == Scenario.town.rawValue, let crossing = crossings.first {
+            let pass = (0..<Int(duration * 20)).map { Double($0) / 20 }
+                .first { egoDistance($0) + car.cameraBehindBumper >= crossing.s } ?? duration
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: true, kinds: ["speeding"], eventTime: brakeStart, lead: 0,
+                      note: "70 km/h past the town entry panel (default limit 50)."),
+                .init(shouldWarn: true, kinds: ["crossing"], eventTime: pass, lead: 2,
+                      note: "Zebra crossing reached \(String(format: "%.1f", pass)) s in."),
+                .init(shouldWarn: false, kinds: ["speeding"], from: brakeStart + brakeDuration + 1,
+                      note: "48 km/h in town, then 90 after the exit panel: no speeding."),
+                .init(shouldWarn: false, kinds: ["fcw", "brake", "red_light", "stop_sign"], note: "Nothing else."),
+            ])
+        }
+        if scenarioName == Scenario.laneDrift.rawValue, let d = drift {
+            // The car's side 30 cm over the right line.
+            let over = d.start + (1.725 - car.width / 2 + 0.3) / d.speed
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: true, kinds: ["lane_departure"], eventTime: over, lead: 0.3,
+                      note: "Drifting right at \(d.speed) m/s from \(d.start) s."),
+                .init(shouldWarn: false, kinds: ["fcw", "brake", "speeding"], note: "Nothing else."),
+            ])
+        }
         if let collision = noReactionCollisionTime() {
             return SessionLabels(scenario: scenarioName, expectations: [
                 .init(shouldWarn: true, kinds: ["fcw", "brake", "lead_braking"], eventTime: collision, lead: 1.5,
@@ -109,6 +204,7 @@ public struct DemoSessionBuilder: Sendable {
     /// When the front bumper would reach the lead car if the ego car kept its initial speed
     /// (seconds from the start), or nil if it never would within the session.
     public func noReactionCollisionTime() -> Double? {
+        guard hasLead else { return nil }
         let lead = leadMotion
         var t = 0.0
         while t < duration {
@@ -137,6 +233,16 @@ public struct DemoSessionBuilder: Sendable {
     func egoVelocity(_ t: Double) -> Double { egoMotion.state(at: t).v }
     func egoDistance(_ t: Double) -> Double { egoMotion.state(at: t).x }
 
+    /// Camera's sideways position (m, positive right) from `drift`.
+    public func egoLateral(_ t: Double) -> Double {
+        guard let d = drift, t > d.start else { return 0 }
+        let u = t - d.start
+        let peak = d.speed * d.duration
+        if u <= d.duration { return d.speed * u }
+        let back = peak - d.speed * (u - d.duration)
+        return back * peak > 0 ? back : 0
+    }
+
     /// Distance from the camera to the rear of the lead car at time t.
     public func leadDistance(_ t: Double) -> Double {
         leadStartDistance + leadMotion.state(at: t).x - egoDistance(t)
@@ -145,8 +251,9 @@ public struct DemoSessionBuilder: Sendable {
     /// The lead car's box in the image at time t (normalised), or nil when too close or off-image.
     public func leadBox(_ t: Double, intrinsics k: CameraIntrinsics) -> Detection? {
         let d = leadDistance(t)
-        let cam = car.cameraHeight
-        guard d > 2.5, let bl = project(x: -0.9, y: cam, z: d, k: k), let tr = project(x: 0.9, y: cam - 1.5, z: d, k: k)
+        let cam = car.cameraHeight, lat = egoLateral(t)
+        guard hasLead, d > 2.5, let bl = project(x: -0.9 - lat, y: cam, z: d, k: k),
+              let tr = project(x: 0.9 - lat, y: cam - 1.5, z: d, k: k)
         else { return nil }
         let W = Double(width), H = Double(height)
         let x0 = max(0, bl.x / W), x1 = min(1, tr.x / W), y0 = max(0, tr.y / H), y1 = min(1, bl.y / H)
@@ -215,6 +322,9 @@ public struct DemoSessionBuilder: Sendable {
                     det.append(b)
                 }
                 recorder.log(DetectionFrame(t: host, i: i, ms: nil, det: det))
+            }
+            if writesRoad, i % 3 != 2 {
+                recorder.log(roadFrame(t, host: host, index: i, intrinsics: k))
             }
         }
         try labels.write(to: recorder.folder)
@@ -288,6 +398,10 @@ public struct DemoSessionBuilder: Sendable {
         ctx.fill(CGRect(x: 0, y: horizon, width: w, height: h - horizon))
 
         let travelled = egoDistance(t)
+        let lat = egoLateral(t)
+        func project(x: Double, y: Double, z: Double, k: CameraIntrinsics) -> CGPoint? {
+            self.project(x: x - lat, y: y, z: z, k: k)
+        }
         let near = 2.0, far = 250.0
         func quad(_ x0: Double, _ x1: Double, _ z0: Double, _ z1: Double, color: CGColor) {
             guard let a = project(x: x0, y: cam, z: z0, k: k), let b = project(x: x1, y: cam, z: z0, k: k),
@@ -313,6 +427,22 @@ public struct DemoSessionBuilder: Sendable {
             z += period
         }
 
+        // Zebra crossings (50 cm bars every metre) and stop lines (40 cm).
+        for c in crossings {
+            let z = c.s - travelled
+            guard z + c.depth > near, z < far else { continue }
+            var x = -5.3
+            while x + 0.5 <= 1.8 {
+                quad(x, x + 0.5, max(z, near), z + c.depth, color: rgb(0.93, 0.93, 0.9))
+                x += 1
+            }
+        }
+        for s in stopLines {
+            let z = s - travelled
+            guard z + 0.4 > near, z < far else { continue }
+            quad(-1.75, 1.65, max(z, near), z + 0.4, color: rgb(0.95, 0.95, 0.92))
+        }
+
         // Lamp posts every 30 m on the right.
         var post = 30.0 - travelled.truncatingRemainder(dividingBy: 30.0)
         var posts: [Double] = []
@@ -325,9 +455,11 @@ public struct DemoSessionBuilder: Sendable {
             ctx.fill(CGRect(x: base.x - lw / 2, y: top.y, width: lw, height: base.y - top.y))
         }
 
+        drawSignsAndLights(ctx, t: t, k: k, project: project)
+
         // Lead car (rear face), 1.8 m wide, 1.5 m tall.
         let d = leadDistance(t)
-        if let bl = project(x: -0.9, y: cam, z: d, k: k), let tr = project(x: 0.9, y: cam - 1.5, z: d, k: k) {
+        if hasLead, let bl = project(x: -0.9, y: cam, z: d, k: k), let tr = project(x: 0.9, y: cam - 1.5, z: d, k: k) {
             let rect = CGRect(x: bl.x, y: tr.y, width: tr.x - bl.x, height: bl.y - tr.y)
             ctx.setFillColor(rgb(0, 0, 0, 0.35))  // shadow
             ctx.fill(CGRect(x: rect.minX - rect.width * 0.05, y: rect.maxY - rect.height * 0.04,
@@ -345,6 +477,186 @@ public struct DemoSessionBuilder: Sendable {
             ctx.fill(CGRect(x: rect.midX - rect.width * 0.15, y: rect.minY + rect.height * 0.7,
                             width: rect.width * 0.3, height: rect.height * 0.09))
         }
+    }
+
+    /// Sign plates (red ring, white disc, black number) and traffic-light heads on poles.
+    private func drawSignsAndLights(_ ctx: CGContext, t: Double, k: CameraIntrinsics,
+                                    project: (Double, Double, Double, CameraIntrinsics) -> CGPoint?) {
+        let cam = car.cameraHeight
+        let travelled = egoDistance(t)
+        func pole(_ x: Double, _ z: Double, top: Double) {
+            guard let base = project(x, cam, z, k), let tp = project(x, cam - top, z, k) else { return }
+            let lw = max(1, CGFloat(k.fx * 0.08 / z))
+            ctx.setFillColor(rgb(0.45, 0.46, 0.48))
+            ctx.fill(CGRect(x: base.x - lw / 2, y: tp.y, width: lw, height: base.y - tp.y))
+        }
+        for sign in signs {
+            let z = sign.s - travelled
+            guard z > 2, z < 200, let c = project(sign.x, cam - Self.signHeight, z, k) else { continue }
+            pole(sign.x, z, top: Self.signHeight)
+            let (pw, ph) = Self.plate(sign.cls)
+            let sx = CGFloat(k.fx * pw / 2 / z), sy = CGFloat(k.fy * ph / 2 / z)
+            if sign.cls == .townEntry || sign.cls == .townExit {
+                let rect = CGRect(x: c.x - sx, y: c.y - sy, width: 2 * sx, height: 2 * sy)
+                ctx.setFillColor(rgb(0.1, 0.1, 0.1))
+                ctx.fill(rect)
+                ctx.setFillColor(rgb(0.96, 0.96, 0.94))
+                ctx.fill(rect.insetBy(dx: sy * 0.12, dy: sy * 0.12))
+                if sy > 3 {  // the town name
+                    let font = CTFontCreateWithName("Helvetica-Bold" as CFString, sy * 0.95, nil)
+                    let text = NSAttributedString(string: "SINTRA", attributes: [
+                        NSAttributedString.Key(kCTFontAttributeName as String): font,
+                        NSAttributedString.Key(kCTForegroundColorAttributeName as String): rgb(0.08, 0.08, 0.08),
+                    ])
+                    let line = CTLineCreateWithAttributedString(text)
+                    let bounds = CTLineGetImageBounds(line, ctx)
+                    ctx.saveGState()
+                    ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)  // the context is flipped
+                    ctx.textPosition = CGPoint(x: c.x - bounds.width / 2 - bounds.minX, y: c.y + bounds.height / 2)
+                    CTLineDraw(line, ctx)
+                    ctx.restoreGState()
+                }
+                if sign.cls == .townExit {
+                    ctx.setStrokeColor(rgb(0.78, 0.06, 0.12))
+                    ctx.setLineWidth(max(1, sy * 0.3))
+                    ctx.strokeLineSegments(between: [CGPoint(x: rect.minX + sx * 0.1, y: rect.maxY - sy * 0.15),
+                                                     CGPoint(x: rect.maxX - sx * 0.1, y: rect.minY + sy * 0.15)])
+                }
+                continue
+            }
+            if sign.cls == .pedestrianCrossing {
+                let rect = CGRect(x: c.x - sx, y: c.y - sy, width: 2 * sx, height: 2 * sy)
+                ctx.setFillColor(rgb(0.0, 0.32, 0.63))
+                ctx.fill(rect)
+                ctx.setFillColor(rgb(0.96, 0.96, 0.94))
+                ctx.beginPath()
+                ctx.addLines(between: [CGPoint(x: rect.midX, y: rect.minY + sy * 0.25),
+                                       CGPoint(x: rect.maxX - sx * 0.2, y: rect.maxY - sy * 0.25),
+                                       CGPoint(x: rect.minX + sx * 0.2, y: rect.maxY - sy * 0.25)])
+                ctx.closePath()
+                ctx.fillPath()
+                // A walking figure: head, body and a stride.
+                ctx.setFillColor(rgb(0.08, 0.08, 0.08))
+                let u = sy * 0.12
+                ctx.fillEllipse(in: CGRect(x: rect.midX - u * 0.9, y: rect.midY - u * 2.6, width: u * 1.8, height: u * 1.8))
+                ctx.setStrokeColor(rgb(0.08, 0.08, 0.08))
+                ctx.setLineWidth(max(1, u * 0.9))
+                ctx.strokeLineSegments(between: [
+                    CGPoint(x: rect.midX, y: rect.midY - u * 0.8), CGPoint(x: rect.midX, y: rect.midY + u * 1.6),
+                    CGPoint(x: rect.midX, y: rect.midY + u * 1.6), CGPoint(x: rect.midX - u * 1.4, y: rect.midY + u * 3.4),
+                    CGPoint(x: rect.midX, y: rect.midY + u * 1.6), CGPoint(x: rect.midX + u * 1.4, y: rect.midY + u * 3.4),
+                    CGPoint(x: rect.midX - u * 1.4, y: rect.midY), CGPoint(x: rect.midX + u * 1.4, y: rect.midY - u * 0.4),
+                ])
+                continue
+            }
+            let r = CGFloat(k.fx * Self.signSize / 2 / z)
+            ctx.setFillColor(rgb(0.78, 0.06, 0.12))
+            ctx.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            ctx.setFillColor(rgb(0.96, 0.96, 0.94))
+            ctx.fillEllipse(in: CGRect(x: c.x - r * 0.78, y: c.y - r * 0.78, width: 1.56 * r, height: 1.56 * r))
+            if let v = sign.cls.speedLimit, r > 4 {
+                let font = CTFontCreateWithName("Helvetica-Bold" as CFString, r * 0.9, nil)
+                let text = NSAttributedString(string: "\(v)", attributes: [
+                    NSAttributedString.Key(kCTFontAttributeName as String): font,
+                    NSAttributedString.Key(kCTForegroundColorAttributeName as String): rgb(0.08, 0.08, 0.08),
+                ])
+                let line = CTLineCreateWithAttributedString(text)
+                let bounds = CTLineGetImageBounds(line, ctx)
+                ctx.saveGState()
+                ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)  // the context is flipped
+                ctx.textPosition = CGPoint(x: c.x - bounds.width / 2 - bounds.minX, y: c.y + bounds.height / 2)
+                CTLineDraw(line, ctx)
+                ctx.restoreGState()
+            }
+        }
+        for light in lights {
+            let z = light.s - travelled
+            guard z > 2, z < 200, let tl = project(light.x - 0.175, cam - Self.lightTop, z, k),
+                  let br = project(light.x + 0.175, cam - Self.lightTop + 1.0, z, k) else { continue }
+            pole(light.x, z, top: Self.lightTop - 1.0)
+            let rect = CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y)
+            ctx.setFillColor(rgb(0.1, 0.1, 0.1))
+            ctx.fill(rect)
+            let lamp = rect.width * 0.7
+            for (k, state) in [LightState.red, .yellow, .green].enumerated() {
+                let cy = rect.minY + rect.height * (CGFloat(k) + 0.5) / 3
+                let on = state == light.state
+                let colour = switch state {
+                case .red: on ? rgb(1, 0.15, 0.1) : rgb(0.3, 0.08, 0.06)
+                case .yellow: on ? rgb(1, 0.75, 0.1) : rgb(0.3, 0.24, 0.06)
+                default: on ? rgb(0.2, 1, 0.5) : rgb(0.06, 0.25, 0.12)
+                }
+                ctx.setFillColor(colour)
+                ctx.fillEllipse(in: CGRect(x: rect.midX - lamp / 2, y: cy - lamp / 2, width: lamp, height: lamp))
+            }
+        }
+    }
+
+    static let signHeight = 2.2, signSize = 0.7, lightTop = 4.0
+
+    /// Plate width and height (m) as drawn.
+    static func plate(_ cls: SignClass) -> (Double, Double) {
+        switch cls {
+        case .townEntry, .townExit: (1.6, 0.6)
+        default: (signSize, signSize)
+        }
+    }
+
+    /// Ground-truth road features at time t, like the lane segmenter, sign and light models would
+    /// report them (image space, normalised).
+    public func roadFrame(_ t: Double, host: Double, index: Int?, intrinsics k: CameraIntrinsics) -> RoadFrame {
+        let cam = car.cameraHeight, lat = egoLateral(t), travelled = egoDistance(t)
+        let W = Double(width), H = Double(height)
+        func norm(_ p: CGPoint) -> [Double] { [(p.x / W * 10_000).rounded() / 10_000, (p.y / H * 10_000).rounded() / 10_000] }
+        func box(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, z: Double) -> (Double, Double, Double, Double)? {
+            guard let a = project(x: x0 - lat, y: y0, z: z, k: k), let b = project(x: x1 - lat, y: y1, z: z, k: k) else {
+                return nil
+            }
+            let bx0 = max(0, a.x / W), by0 = max(0, a.y / H), bx1 = min(1, b.x / W), by1 = min(1, b.y / H)
+            guard bx1 > bx0, by1 > by0 else { return nil }
+            return (bx0, by0, bx1 - bx0, by1 - by0)
+        }
+        var frame = RoadFrame(t: host, i: index)
+        // The ego lane's lines (dashed centre on the left, solid edge on the right) and the far edge.
+        for x in [-1.75, 1.725, -5.225] {
+            let pts = stride(from: 4.0, through: 50, by: 3).compactMap { z in project(x: x - lat, y: cam, z: z, k: k) }
+                .filter { $0.x >= 0 && $0.x < W && $0.y >= 0 && $0.y < H }.map(norm)
+            if pts.count >= 4 { frame.lanes.append(LanePolyline(pts: pts, p: 0.8)) }
+        }
+        for sign in signs {
+            let z = sign.s - travelled
+            let (pw, ph) = Self.plate(sign.cls)
+            let y = cam - Self.signHeight
+            guard z > 3, let b = box(sign.x - pw / 2, y - ph / 2, sign.x + pw / 2, y + ph / 2, z: z),
+                  b.3 * H >= 12 else { continue }
+            frame.signs.append(SignDetection(cls: sign.cls, p: 0.92, pd: 0.8, x: b.0, y: b.1, w: b.2, h: b.3))
+        }
+        // Crossings and stop lines as the marking finder would report them (edges, left end first).
+        var markings: [RoadMarking] = []
+        func edge(_ x0: Double, _ x1: Double, _ z: Double) -> [[Double]]? {
+            guard z > 3, let a = project(x: x0 - lat, y: cam, z: z, k: k), let b = project(x: x1 - lat, y: cam, z: z, k: k),
+                  a.y < H, a.y > 0 else { return nil }
+            return [[max(0, min(1, (a.x / W * 10_000).rounded() / 10_000)), (a.y / H * 10_000).rounded() / 10_000],
+                    [max(0, min(1, (b.x / W * 10_000).rounded() / 10_000)), (b.y / H * 10_000).rounded() / 10_000]]
+        }
+        for c in crossings {
+            let z = c.s - travelled
+            guard z < 45, let n = edge(-5.3, 1.8, z), let f = edge(-5.3, 1.8, z + c.depth) else { continue }
+            markings.append(RoadMarking(kind: .crossing, p: 0.85, near: n, far: f))
+        }
+        for s in stopLines {
+            let z = s - travelled
+            guard z < 40, let n = edge(-1.75, 1.65, z + 0.2) else { continue }
+            markings.append(RoadMarking(kind: .stopLine, p: 0.8, near: n))
+        }
+        frame.markings = markings.isEmpty ? nil : markings
+        for light in lights {
+            let z = light.s - travelled
+            guard z > 3, let b = box(light.x - 0.175, cam - Self.lightTop, light.x + 0.175, cam - Self.lightTop + 1, z: z),
+                  b.3 * H >= 8 else { continue }
+            frame.lights.append(LightDetection(state: light.state, p: 0.9, x: b.0, y: b.1, w: b.2, h: b.3))
+        }
+        return frame
     }
 
     private func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> CGColor {

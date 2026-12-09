@@ -18,11 +18,13 @@ public enum SessionLayout {
     public static let tracks = "tracks.jsonl"
     /// Alerts starting, escalating and ending (M2).
     public static let alerts = "alerts.jsonl"
+    /// Signs, traffic lights and lane lines per analysed frame, in image space (M3).
+    public static let road = "road.jsonl"
     /// Expected alerts, for evaluation (synthetic scenarios now, labelled event clips later).
     public static let labels = "labels.json"
 
     /// Sensor log files (everything except meta and video).
-    public static let logs = [frames, location, motion, heading, device, obd, detections, perf, tracks, alerts, labels]
+    public static let logs = [frames, location, motion, heading, device, obd, detections, perf, tracks, alerts, road, labels]
 
     /// Folder name for a new session, e.g. `2026-12-04T17-42-10_cx5`.
     public static func folderName(start: Date, carId: String?, timeZone: TimeZone = .current) -> String {

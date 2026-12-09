@@ -51,9 +51,9 @@ final class ReplayModel {
             let s = try await Task.detached(priority: .userInitiated) { try RecordedSession(folder: url) }.value
             session = s
             drive.configure(car: s.meta.car ?? .cx5)
-            perception.onResult = { [weak self] frame in
+            perception.onResult = { [weak self] frame, road in
                 guard let self, self.detectionSource == .rerun else { return }
-                self.feed(frame)
+                self.feed(frame, road: road)
             }
             route = s.locations.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
             brakeMarks = BrakeEventFinder.find(in: s).compactMap(\.videoTime)
@@ -78,7 +78,11 @@ final class ReplayModel {
         }
     }
 
-    func play() { player.play(); isPlaying = true }
+    func play() {
+        if atEnd { seek(to: 0) }
+        player.play()
+        isPlaying = true
+    }
     func pause() { player.pause(); isPlaying = false }
     func toggle() { isPlaying ? pause() : play() }
 
@@ -107,8 +111,16 @@ final class ReplayModel {
         }
     }
 
+    /// The video has played to its last frame (the player stops by itself there).
+    private var atEnd: Bool {
+        guard let item = player.currentItem, item.duration.isNumeric else { return false }
+        return item.currentTime().seconds >= item.duration.seconds - 0.05
+    }
+
     private func pullFrame() {
         ticks += 1
+        // Playing past the end stops the player without telling us: show the play button again.
+        if isPlaying, player.rate == 0, atEnd { isPlaying = false }
         if ticks % 30 == 0 { perception.refreshPerf() }
         if detectionSource == .recorded { feedRecorded() }
         guard detectionSource == .rerun, perception.isReady, let output = videoOutput, let session else { return }
@@ -127,13 +139,13 @@ final class ReplayModel {
     }
 
     /// Runs one detection frame through the pipeline, with the ego state rebuilt from the session.
-    private func feed(_ frame: DetectionFrame) {
+    private func feed(_ frame: DetectionFrame, road: RoadFrame?) {
         guard let session else { return }
         let ego = EgoEstimator.ego(at: frame.t, location: session.location(at: frame.t),
                                    recentMotion: Array(session.motions(from: frame.t - 0.3, to: frame.t)),
                                    fallbackPitch: drive.car.pitch)
         let roll = session.motion(at: frame.t).map { Geometry.roll(deviceGravity: $0.gravity) } ?? drive.car.roll
-        drive.process(frame, ego: ego, roll: roll, intrinsics: intrinsics, sound: isPlaying)
+        drive.process(frame, road: road, ego: ego, roll: roll, intrinsics: intrinsics, sound: isPlaying)
     }
 
     /// Feeds the saved detections up to the current video time, in order. After a seek it starts
@@ -145,13 +157,13 @@ final class ReplayModel {
             nextRecorded = frames.firstIndex { $0.t >= t - 1 } ?? frames.count
         }
         while nextRecorded < frames.count, frames[nextRecorded].t <= t {
-            feed(frames[nextRecorded])
+            feed(frames[nextRecorded], road: session.road(exactlyAt: frames[nextRecorded].t))
             nextRecorded += 1
         }
     }
 
     private func resetDrive() {
-        drive.reset()
+        drive.reset(keepLimit: false)
         nextRecorded = 0
     }
 
@@ -183,6 +195,11 @@ final class ReplayModel {
     // Values at the current video time.
     private var hostTime: Double? { session?.hostTime(videoTime: videoTime) }
     var location: LocationSample? { hostTime.flatMap { session?.location(at: $0) } }
+    /// The route driven up to the shown frame.
+    var travelled: [CLLocationCoordinate2D] {
+        guard let t = hostTime, let s = session else { return [] }
+        return s.locations.prefix { $0.t <= t }.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+    }
     var heading: Double? {
         guard let t = hostTime, let h = session?.heading(at: t) else { return location?.course }
         return h.trueHeading >= 0 ? h.trueHeading : h.magnetic
@@ -218,7 +235,10 @@ struct SessionReplayView: View {
             }
             VStack {
                 HStack(alignment: .top) {
-                    hud
+                    VStack(alignment: .leading, spacing: 10) {
+                        hud
+                        RoadStrip(scene: model.shownScene)
+                    }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 10) {
                         miniMap
@@ -322,7 +342,11 @@ struct SessionReplayView: View {
 
     private var hud: some View {
         HStack(spacing: 18) {
-            SpeedReadout(metersPerSecond: model.location?.speed, size: 38)
+            SpeedReadout(metersPerSecond: model.location?.speed, limitKmh: model.shownScene?.speedLimit, size: 38)
+            if model.detectionSource != .off {
+                SpeedLimitBadge(limit: model.shownScene?.speedLimit, speeding: model.shownScene?.speeding,
+                                assumed: model.shownScene?.speedLimitAssumed ?? false, size: 40)
+            }
             Divider().frame(height: 32).overlay(theme.hairline)
             HeadingReadout(degrees: model.heading)
             if model.detectionSource != .off {
@@ -367,20 +391,11 @@ struct SessionReplayView: View {
     /// Avoids showing "-0.00".
     private static func rounded(_ g: Double) -> Double { abs(g) < 0.005 ? 0 : g }
 
+    /// Heading-up 3D map following the replay, the route ahead faint and the part driven bright.
     private var miniMap: some View {
-        Map(initialPosition: .automatic, interactionModes: []) {
-            if model.route.count > 1 {
-                MapPolyline(coordinates: model.route).stroke(theme.accent, lineWidth: 4)
-            }
-            if let loc = model.location {
-                Annotation("", coordinate: CLLocationCoordinate2D(latitude: loc.lat, longitude: loc.lon)) {
-                    Circle().fill(theme.accent).frame(width: 14, height: 14)
-                        .overlay(Circle().stroke(.white, lineWidth: 2))
-                        .shadow(radius: 3)
-                }
-            }
-        }
-        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
+        DriveMapView(position: model.location.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) },
+                     heading: model.location.flatMap { $0.course >= 0 && $0.speed > 2 ? $0.course : nil },
+                     trail: model.travelled, route: model.route, distance: 420)
         .frame(width: 240, height: 150)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.hairline))

@@ -25,6 +25,22 @@ func runDetect(_ args: [String]) async throws {
     let detectionsURL = out.appending(path: SessionLayout.detections)
     try? FileManager.default.removeItem(at: detectionsURL)
     let detector = try await Detector(modelURL: modelURL, options: options)
+    // --road [folder]: also read lanes, lights and signs (models from App/IDA/Models by default).
+    var road: RoadReader?
+    var roadWriter: JSONLinesWriter?
+    if args.contains("--road") {
+        let folder = try option("--road", in: args).flatMap { $0.hasPrefix("--") ? nil : URL(filePath: $0) }
+            ?? findFolder("App/IDA/Models")
+        guard let r = await RoadReader.load(from: folder) else {
+            throw CLIError(description: "No road models in \(folder.path) (ida-export-lanes, ida-train-lights, ida-signs).")
+        }
+        road = r
+        let roadURL = out.appending(path: SessionLayout.road)
+        try? FileManager.default.removeItem(at: roadURL)
+        roadWriter = try JSONLinesWriter(url: roadURL)
+        print("Road models: \(r.summary)")
+    }
+    var roadStats = (frames: 0, withLanes: 0, lanes: 0, signs: [String: Int](), lights: [String: Int](), ms: 0.0)
     let reader = try await VideoFrameReader(url: session.videoURL)
     let writer = try JSONLinesWriter(url: detectionsURL)
     let videoURL = out.appending(path: "annotated.mov")
@@ -52,6 +68,16 @@ func runDetect(_ args: [String]) async throws {
         try writer.append(result)
         results.append(result)
         for d in det { counts[d.cls, default: 0] += 1 }
+        if let road, let roadWriter {
+            let rf = await road.read(frame.pixelBuffer, t: t, index: frame.index, detections: det)
+            try roadWriter.append(rf)
+            roadStats.frames += 1
+            roadStats.withLanes += rf.lanes.isEmpty ? 0 : 1
+            roadStats.lanes += rf.lanes.count
+            roadStats.ms += rf.ms ?? 0
+            for s in rf.signs { roadStats.signs[s.cls.rawValue, default: 0] += 1 }
+            for l in rf.lights { roadStats.lights[l.state.rawValue, default: 0] += 1 }
+        }
 
         if let video {
             var geometry: (Double, Double, CameraIntrinsics)?
@@ -67,6 +93,7 @@ func runDetect(_ args: [String]) async throws {
         if frame.index % 300 == 299 { print("  \(frame.index + 1) frames") }
     }
     try writer.close()
+    try roadWriter?.close()
     try await video?.finish()
 
     let n = max(results.count, 1)
@@ -78,6 +105,19 @@ func runDetect(_ args: [String]) async throws {
         Detections:    \(detectionsURL.path)
         """)
     if writeVideo { print("Annotated:     \(videoURL.path)") }
+    if road != nil {
+        let rn = Double(max(roadStats.frames, 1))
+        func list(_ d: [String: Int]) -> String {
+            d.isEmpty ? "none" : d.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+        }
+        print("""
+            Road:          lanes in \(String(format: "%.0f", 100 * Double(roadStats.withLanes) / rn)) % of frames, \
+            \(String(format: "%.1f", Double(roadStats.lanes) / rn)) lines per frame, \
+            \(String(format: "%.1f", roadStats.ms / rn)) ms per frame
+            Signs:         \(list(roadStats.signs))
+            Lights:        \(list(roadStats.lights))
+            """)
+    }
 
     // Same frames, live vs replay (task: "detections on replay match the live run").
     let live = session.detections
@@ -87,6 +127,17 @@ func runDetect(_ args: [String]) async throws {
         print("\nLive (A) vs this replay (B), on the \(live.count) frames analysed live:")
         print(DetectionComparison(live, results))
     }
+}
+
+/// A folder (relative path) in the current folder or a parent.
+func findFolder(_ relative: String) throws -> URL {
+    var dir = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
+    for _ in 0..<6 {
+        let candidate = dir.appending(path: relative, directoryHint: .isDirectory)
+        if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+        dir = dir.deletingLastPathComponent()
+    }
+    throw CLIError(description: "\(relative) not found from the current folder.")
 }
 
 /// models/detector/yolo11s-coco.mlpackage in the current folder or a parent.

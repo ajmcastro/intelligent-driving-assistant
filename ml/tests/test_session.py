@@ -6,6 +6,9 @@ import pytest
 
 from ida_ml.session import (
     DETECTION_COLUMNS,
+    LANE_COLUMNS,
+    MARKING_COLUMNS,
+    ROAD_COLUMNS,
     TRACK_COLUMNS,
     NotAnonymizedError,
     list_sessions,
@@ -150,3 +153,43 @@ def test_tracks_and_alerts(tmp_path: Path) -> None:
     assert load_tracks(folder).equals(tr)
     assert s.alerts["level"].tolist() == ["warning"]
     assert load_alerts(folder)["kind"].tolist() == ["fcw"]
+
+
+def test_road_signs_lights_and_lanes(tmp_path: Path) -> None:
+    folder = write_session(tmp_path)
+    rows = [
+        {"t": 100.0, "i": 0, "ms": 9.5, "signs": [], "lights": [], "lanes": []},
+        {
+            "t": 100.05, "i": 1, "ms": 12.0, "drivable": 0.93,
+            "signs": [
+                {"c": "speed_limit_50", "p": 0.97, "pd": 0.8, "x": 0.8, "y": 0.3, "w": 0.03, "h": 0.05}
+            ],
+            "lights": [{"s": "red", "p": 0.9, "x": 0.5, "y": 0.2, "w": 0.01, "h": 0.03}],
+            "lanes": [
+                {"pts": [[0.3, 0.95], [0.4, 0.7]], "p": 0.8},
+                {"pts": [[0.7, 0.95], [0.6, 0.7]], "p": 0.7},
+            ],
+            "markings": [
+                {"c": "crossing", "p": 0.8, "near": [[0.2, 0.8], [0.8, 0.8]],
+                 "far": [[0.3, 0.7], [0.7, 0.7]]},
+                {"c": "stop_line", "p": 0.6, "near": [[0.4, 0.9], [0.6, 0.9]]},
+            ],
+        },
+    ]  # fmt: skip
+    (folder / "road.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+    s = load_session(folder)
+    road = s.road
+    assert list(road.columns) == ROAD_COLUMNS
+    assert len(road) == 3 and pd.isna(road["kind"].iloc[0])
+    assert road["kind"].tolist()[1:] == ["sign", "light"]
+    assert road["c"].tolist()[1:] == ["speed_limit_50", "red"]
+    assert pd.isna(road["pd"].iloc[2])
+    lanes = s.lanes
+    assert list(lanes.columns) == LANE_COLUMNS
+    assert len(lanes) == 3 and lanes["drivable"].iloc[1] == 0.93
+    assert lanes["pts"].iloc[2] == [[0.7, 0.95], [0.6, 0.7]]
+    marks = s.markings
+    assert list(marks.columns) == MARKING_COLUMNS
+    assert marks["c"].tolist() == ["crossing", "stop_line"]
+    assert marks["far"].iloc[0] == [[0.3, 0.7], [0.7, 0.7]] and marks["far"].iloc[1] is None

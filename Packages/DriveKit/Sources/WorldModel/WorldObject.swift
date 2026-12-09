@@ -97,13 +97,20 @@ public struct WorldSnapshot: Sendable, Codable, Equatable {
     public var objects: [WorldObject]
     /// The nearest vehicle in the path (the one being followed), if any.
     public var leadID: Int?
+    /// The ego lane's lines (M3), when the lane segmenter sees them.
+    public var lanes: LaneGeometry?
+    /// Crossings and stop lines ahead (M3), nearest first.
+    public var markings: [GroundMarking]
 
-    public init(t: Double, ego: EgoState, path: EgoPath, objects: [WorldObject], leadID: Int?) {
+    public init(t: Double, ego: EgoState, path: EgoPath, objects: [WorldObject], leadID: Int?,
+                lanes: LaneGeometry? = nil, markings: [GroundMarking] = []) {
         self.t = t
         self.ego = ego
         self.path = path
         self.objects = objects
         self.leadID = leadID
+        self.lanes = lanes
+        self.markings = markings
     }
 
     public var lead: WorldObject? { objects.first { $0.id == leadID } }

@@ -32,6 +32,8 @@ public struct WorldOverlay: View {
                 Geometry.project(x: x, y: y, z: z, pitch: s.pitch, roll: s.roll, intrinsics: k).map { fit.point($0.x, $0.y) }
             }
 
+            drawLanes(&ctx, project: project)
+            drawMarkings(&ctx, project: project)
             drawPath(&ctx, project: project)
 
             let objects = s.objects.filter { $0.cls.isGrounded }
@@ -41,6 +43,7 @@ public struct WorldOverlay: View {
             for o in objects {
                 drawBox(&ctx, o, project: project, size: size)
             }
+            drawSigns(&ctx, fit: fit, size: size)
         }
         .allowsHitTesting(false)
     }
@@ -78,6 +81,93 @@ public struct WorldOverlay: View {
             ctx.stroke(p, with: .linearGradient(Gradient(colors: [color.opacity(0.9), color.opacity(0.1)]),
                                                 startPoint: nearL, endPoint: farL),
                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        }
+    }
+
+    // MARK: - Lanes and signs (M3)
+
+    /// Lane lines painted over the real ones: the ego lane's lines bright, others faint, a line
+    /// being crossed in the alert colour.
+    private func drawLanes(_ ctx: inout GraphicsContext, project: (Double, Double, Double) -> CGPoint?) {
+        let h = scene.cameraHeight
+        for lane in scene.lanes.reversed() {
+            var pts: [CGPoint] = []
+            var z = max(3, lane.zMin)
+            while z <= min(lane.zMax, 50) {
+                if let p = project(lane.x(at: z), h, z) { pts.append(p) }
+                z += z < 15 ? 1 : 2.5
+            }
+            guard pts.count > 1, let near = pts.first, let far = pts.last else { continue }
+            let ego = lane.kind != .other
+            let color = lane.severity.map { theme.color($0) } ?? (ego ? Color.white : Color.white.opacity(0.5))
+            var path = Path()
+            path.addLines(pts)
+            if let s = lane.severity, s >= .caution {
+                ctx.stroke(path, with: .color(color.opacity(0.35)), style: StrokeStyle(lineWidth: 14, lineCap: .round))
+            }
+            ctx.stroke(path, with: .linearGradient(Gradient(colors: [color.opacity(ego ? 0.85 : 0.4), color.opacity(0.05)]),
+                                                   startPoint: near, endPoint: far),
+                       style: StrokeStyle(lineWidth: ego ? 5 : 3, lineCap: .round))
+        }
+    }
+
+    /// Crossings as a band of soft white bars on the road, stop lines as a bar across the lane,
+    /// in the alert colour when an alert is about them.
+    private func drawMarkings(_ ctx: inout GraphicsContext, project: (Double, Double, Double) -> CGPoint?) {
+        let h = scene.cameraHeight
+        func quad(_ x0: Double, _ x1: Double, _ z0: Double, _ z1: Double) -> Path? {
+            guard let a = project(x0, h, z0), let b = project(x1, h, z0), let c = project(x1, h, z1),
+                  let d = project(x0, h, z1) else { return nil }
+            var p = Path()
+            p.addLines([a, b, c, d])
+            p.closeSubpath()
+            return p
+        }
+        for m in scene.markings.reversed() where m.near + m.depth > 3 && m.near < 60 {
+            let z0 = max(3, m.near), z1 = max(z0 + 0.3, m.near + m.depth)
+            let color = m.severity.map { theme.color($0) } ?? .white
+            switch m.kind {
+            case .crossing:
+                if let band = quad(m.left, m.right, z0, z1) {
+                    ctx.fill(band, with: .color(color.opacity(0.10)))
+                    ctx.stroke(band, with: .color(color.opacity(0.55)), lineWidth: 1.5)
+                }
+                // Bars 50 cm wide every metre, like the paint.
+                var x = (m.left.rounded(.up) + 0.25)
+                while x + 0.5 <= m.right {
+                    if let bar = quad(x, x + 0.5, z0, z1) { ctx.fill(bar, with: .color(color.opacity(0.35))) }
+                    x += 1
+                }
+            case .stopLine:
+                if let bar = quad(m.left, m.right, z0, z1) {
+                    if m.severity != nil { ctx.fill(bar, with: .color(color.opacity(0.35))) }
+                    ctx.fill(bar, with: .color(color.opacity(0.8)))
+                }
+            }
+        }
+    }
+
+    /// A ring around each sign read in this frame, with its name and distance.
+    private func drawSigns(_ ctx: inout GraphicsContext, fit: ImageFit, size: CGSize) {
+        let k = intrinsics
+        for sign in scene.signs where sign.cls.isShown {
+            guard let b = sign.box else { continue }
+            let tl = fit.point(b.minX * Double(k.width), b.minY * Double(k.height))
+            let br = fit.point(b.maxX * Double(k.width), b.maxY * Double(k.height))
+            let r = max(br.x - tl.x, br.y - tl.y) / 2 + 6
+            let c = CGPoint(x: (tl.x + br.x) / 2, y: (tl.y + br.y) / 2)
+            let ring = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            ctx.stroke(ring, with: .color(theme.accent), lineWidth: 2.5)
+            var text = sign.cls.text
+            if let d = sign.distance { text += " · \(Int(d.rounded())) m" }
+            let label = ctx.resolve(Text(text).font(DriveFont.label(12)).monospacedDigit().foregroundStyle(.white))
+            let ts = label.measure(in: CGSize(width: 300, height: 40))
+            let w = ts.width + 16, hgt = ts.height + 8
+            let x = min(max(4, c.x - w / 2), size.width - w - 4), y = max(4, c.y - r - hgt - 4)
+            let tag = CGRect(x: x, y: y, width: w, height: hgt)
+            ctx.fill(Path(roundedRect: tag, cornerRadius: hgt / 2), with: .color(.black.opacity(0.6)))
+            ctx.stroke(Path(roundedRect: tag, cornerRadius: hgt / 2), with: .color(theme.accent.opacity(0.8)), lineWidth: 1)
+            ctx.draw(label, at: CGPoint(x: tag.midX, y: tag.midY), anchor: .center)
         }
     }
 

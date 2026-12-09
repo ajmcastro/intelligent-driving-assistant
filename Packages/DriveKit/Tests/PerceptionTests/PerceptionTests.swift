@@ -149,3 +149,100 @@ private let k = CameraIntrinsics(fx: 1400, fy: 1400, cx: 960, cy: 540, width: 19
         return buffer
     }
 }
+
+@Suite struct LaneExtractorTests {
+    /// A 160x90 mask with two lines converging upwards and a wide stop line.
+    func mask() -> [Float] {
+        let w = 160, h = 90
+        var m = [Float](repeating: 0, count: w * h)
+        for y in 40..<h {
+            let u = Double(y - 40) / Double(h - 40)
+            for (x0, x1) in [(70.0, 20.0), (90.0, 140.0)] {
+                let x = Int(x0 + (x1 - x0) * u)
+                for dx in -1...1 where (0..<w).contains(x + dx) { m[y * w + x + dx] = 0.9 }
+            }
+        }
+        for x in 40..<120 { m[60 * w + x] = 0.9 }  // stop line: a wide run, ignored
+        return m
+    }
+
+    @Test func findsTwoLinesNearToFar() {
+        let lines = LaneExtractor().extract(probs: mask(), width: 160, height: 90)
+        #expect(lines.count == 2)
+        for line in lines {
+            #expect(line.pts.count >= 6)
+            #expect(line.pts.first![1] > line.pts.last![1])  // starts at the bottom
+        }
+        let bottomX = lines.map { $0.pts.first![0] }.sorted()
+        #expect(abs(bottomX[0] - 20.5 / 160) < 0.03)
+        #expect(abs(bottomX[1] - 140.5 / 160) < 0.03)
+    }
+
+    @Test func emptyMaskGivesNoLines() {
+        #expect(LaneExtractor().extract(probs: [Float](repeating: 0.1, count: 64 * 36), width: 64, height: 36).isEmpty)
+    }
+
+    @Test func squareRegionIsSquareInPixelsAndInsideTheImage() {
+        let r = CropClassifier.squareRegion(x: 0.98, y: 0.0, w: 0.02, h: 0.05, imageWidth: 1920, imageHeight: 1080,
+                                            margin: 0.25)
+        #expect(abs(r.width * 1920 - r.height * 1080) < 1)
+        #expect(r.origin.x + r.width <= 1.0001)
+        #expect(r.origin.y + r.height <= 1.0001)
+    }
+}
+
+@Suite struct MarkingExtractorTests {
+    let w = 320, h = 180
+
+    /// A lane mask with horizontal lines (row, x0, x1).
+    func mask(_ lines: [(y: Int, x0: Int, x1: Int)]) -> [Float] {
+        var m = [Float](repeating: 0, count: w * h)
+        for l in lines {
+            for y in l.y...(l.y + 1) { for x in l.x0..<l.x1 { m[y * w + x] = 0.9 } }
+        }
+        return m
+    }
+
+    /// Grey road with white bars (10 px every 20 px) between two rows.
+    func zebra(top: Int, bottom: Int, x0: Int = 60, x1: Int = 260) -> LumaGrid {
+        var v = [UInt8](repeating: 90, count: w * h)
+        for y in top..<bottom { for x in x0..<x1 where (x - x0) % 20 < 10 { v[y * w + x] = 220 } }
+        return LumaGrid(width: w, height: h, values: v)
+    }
+
+    func run(_ m: [Float], luma: LumaGrid?, drivable: [Float]? = nil) -> [RoadMarking] {
+        m.withUnsafeBufferPointer { lb in
+            guard let drivable else { return MarkingExtractor().extract(lanes: lb, width: w, height: h, luma: luma) }
+            return drivable.withUnsafeBufferPointer {
+                MarkingExtractor().extract(lanes: lb, width: w, height: h, luma: luma, drivable: $0)
+            }
+        }
+    }
+
+    @Test func twoLinesAcrossTheRoadAreACrossingAndStripesRaiseConfidence() throws {
+        let m = mask([(150, 60, 260), (128, 80, 240)])
+        let plain = try #require(run(m, luma: LumaGrid(width: w, height: h, values: .init(repeating: 90, count: w * h))).first)
+        let striped = try #require(run(m, luma: zebra(top: 130, bottom: 150)).first)
+        #expect(plain.kind == .crossing && striped.kind == .crossing)
+        #expect(striped.p > plain.p)
+        #expect(abs(striped.near[0][1] - 151.0 / Double(h)) < 0.02)
+        #expect(abs((striped.far?[0][1] ?? 0) - 129.0 / Double(h)) < 0.02)
+    }
+
+    @Test func oneLineIsAStopLineAndLaneLinesAreIgnored() throws {
+        var m = mask([(160, 100, 220)])
+        for y in 90..<180 { m[y * w + 40 + (y - 90) / 3] = 0.9 }  // a lane line: thin, steep
+        let out = run(m, luma: nil)
+        #expect(out.count == 1)
+        #expect(out.first?.kind == .stopLine)
+    }
+
+    @Test func barsWithoutEdgesAreACrossingOnlyOnTheRoad() {
+        let m = [Float](repeating: 0, count: w * h)
+        let luma = zebra(top: 120, bottom: 150)
+        #expect(run(m, luma: luma).first?.kind == .crossing)
+        let notRoad = [Float](repeating: 0, count: w * h)
+        #expect(run(m, luma: luma, drivable: notRoad).isEmpty)
+        #expect(run(m, luma: LumaGrid(width: w, height: h, values: .init(repeating: 90, count: w * h))).isEmpty)
+    }
+}

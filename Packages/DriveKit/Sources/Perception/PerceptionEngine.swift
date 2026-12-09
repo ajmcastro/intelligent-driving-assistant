@@ -21,20 +21,32 @@ public struct FrameInput: @unchecked Sendable {
     }
 }
 
-/// The perception pipeline used both live and in replay: frames in, detections out, latest frame
-/// only. M1 has one stage (the detector); tracking and the world model join in M2.
+/// What perception produces for one frame.
+public struct PerceptionResult: Sendable {
+    public var detections: DetectionFrame
+    /// Lanes, lights and signs (M3); nil when no road models are loaded.
+    public var road: RoadFrame?
+}
+
+/// The perception pipeline used both live and in replay: frames in, detections (and road
+/// features) out, latest frame only. Tracking and the world model run on the results (Risk).
 public final class PerceptionEngine: Sendable {
     public let detector: Detector
-    private let runner: LatestOnlyRunner<FrameInput, DetectionFrame>
+    public let road: RoadReader?
+    private let runner: LatestOnlyRunner<FrameInput, PerceptionResult>
 
-    /// - Parameter onResult: called on a background task with each frame's detections and the
+    /// - Parameter onResult: called on a background task with each frame's results and the
     ///   latency in ms (arrival → result).
-    public init(detector: Detector, onResult: @escaping @Sendable (DetectionFrame, Double) -> Void) {
+    public init(detector: Detector, road: RoadReader? = nil,
+                onResult: @escaping @Sendable (PerceptionResult, Double) -> Void) {
         self.detector = detector
+        self.road = road
         runner = LatestOnlyRunner(work: { frame in
             let start = HostClock.now()
             let det = (try? await detector.detect(frame.pixelBuffer)) ?? []
-            return DetectionFrame(t: frame.t, i: frame.index, ms: (HostClock.now() - start) * 1000, det: det)
+            let detections = DetectionFrame(t: frame.t, i: frame.index, ms: (HostClock.now() - start) * 1000, det: det)
+            let roadFrame = await road?.read(frame.pixelBuffer, t: frame.t, index: frame.index, detections: det)
+            return PerceptionResult(detections: detections, road: roadFrame)
         }, deliver: { frame, result in
             onResult(result, (HostClock.now() - frame.arrival) * 1000)
         })

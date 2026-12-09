@@ -40,6 +40,12 @@ public struct RoadSceneView: View {
             let path = Entity()
             path.name = RoadSceneBuilder.pathName
             world.addChild(path)
+            let detected = Entity()
+            detected.name = RoadSceneBuilder.detectedLanesName
+            world.addChild(detected)
+            let markings = Entity()
+            markings.name = RoadSceneBuilder.markingsName
+            world.addChild(markings)
 
             let sun = DirectionalLight()
             sun.light.intensity = 2400
@@ -90,6 +96,8 @@ enum RoadSceneBuilder {
     static let objectsName = "objects"
     static let pathName = "ego-path"
     static let lanesName = "lanes"
+    static let detectedLanesName = "detected-lanes"
+    static let markingsName = "markings"
     /// Where the scene ends ahead of the car (m).
     static let far: Float = 150
 
@@ -114,6 +122,12 @@ enum RoadSceneBuilder {
         }
         if let path = world.findEntity(named: pathName) {
             updatePath(path, scene: scene, profile: profile, phone: phone, theme: theme)
+        }
+        if let detected = world.findEntity(named: detectedLanesName) {
+            updateDetectedLanes(detected, scene: scene, phone: phone, theme: theme)
+        }
+        if let markings = world.findEntity(named: markingsName) {
+            updateMarkings(markings, scene: scene, phone: phone, theme: theme)
         }
         guard let container = world.findEntity(named: objectsName) else { return }
 
@@ -244,6 +258,90 @@ enum RoadSceneBuilder {
                 }
             }
         }
+    }
+
+    // MARK: - Detected lanes (M3)
+
+    /// The lane lines the segmenter sees, as glowing strips on the road (rebuilt only when they
+    /// move by more than a few centimetres).
+    static func updateDetectedLanes(_ root: Entity, scene: RoadScene, phone: SIMD3<Float>, theme: DriveTheme) {
+        let key = scene.lanes.map { l in
+            "\(Int((l.c0 * 20).rounded())),\(Int((l.c1 * 500).rounded())),\(Int((l.c2 * 20000).rounded())),"
+                + "\(Int(l.zMax / 5)),\(l.severity?.rawValue ?? -1)"
+        }.joined(separator: "|")
+        if root.components[PathKeyComponent.self]?.key == key { return }
+        root.components.set(PathKeyComponent(key: key))
+        root.children.removeAll()
+        guard let tex = fadeTexture(near: 0.9, far: 0.05) else { return }
+        for lane in scene.lanes {
+            let z0 = Float(max(lane.zMin, 2)), z1 = Float(min(lane.zMax, 60))
+            guard z1 > z0 + 2 else { continue }
+            let ego = lane.kind != .other
+            let hw: Float = lane.severity == nil ? (ego ? 0.09 : 0.06) : 0.16
+            var rows: [(SIMD3<Float>, SIMD3<Float>, Float)] = []
+            var z = z0
+            while z <= z1 + 0.01 {
+                let x = phone.x + Float(lane.x(at: Double(z)))
+                rows.append(([x - hw, 0.012, phone.z - z], [x + hw, 0.012, phone.z - z], (z - z0) / (z1 - z0)))
+                z += 1.5
+            }
+            let color = lane.severity.map { PlatformColor(theme.color($0)) }
+                ?? (ego ? PlatformColor(white: 1, alpha: 1) : PlatformColor(white: 0.85, alpha: 0.6))
+            if let mesh = strip(rows) {
+                root.addChild(ModelEntity(mesh: mesh, materials: [faded(color, tex)]))
+            }
+        }
+    }
+
+    // MARK: - Crossings and stop lines (M3)
+
+    /// One entity per marking, rebuilt only when its shape or colour changes and otherwise moved
+    /// towards the car each frame.
+    static func updateMarkings(_ root: Entity, scene: RoadScene, phone: SIMD3<Float>, theme: DriveTheme) {
+        var seen = Set<String>()
+        for m in scene.markings where m.near < Double(far) && m.near + m.depth > -3 {
+            let name = "mark-\(m.id)"
+            seen.insert(name)
+            let shape = "\(m.kind.rawValue)|\(Int(((m.right - m.left) * 2).rounded()))|\(Int((m.depth * 4).rounded()))|"
+                + "\(m.severity?.rawValue ?? -1)"
+            var entity = root.findEntity(named: name)
+            if entity?.components[PathKeyComponent.self]?.key != shape {
+                entity?.removeFromParent()
+                let made = makeMarking(m, theme: theme)
+                made.name = name
+                made.components.set(PathKeyComponent(key: shape))
+                root.addChild(made)
+                entity = made
+            }
+            entity?.position = [phone.x + Float((m.left + m.right) / 2), 0.008, phone.z - Float(m.near + m.depth / 2)]
+        }
+        for child in Array(root.children) where !seen.contains(child.name) { child.removeFromParent() }
+    }
+
+    /// A marking centred on its own origin: white bars 50 cm wide every metre (crossing) or one
+    /// bar across (stop line).
+    static func makeMarking(_ m: RoadScene.Marking, theme: DriveTheme) -> Entity {
+        let root = Entity()
+        let width = Float(max(0.5, m.right - m.left)), depth = Float(m.depth)
+        // Opaque on purpose: RealityKit sorts transparent meshes by entity origin, so the big faded
+        // road (origin under the car) would be drawn over transparent bars. Opaque bars draw first
+        // and write depth, and sit 8 mm above the road.
+        let paint = UnlitMaterial(color: m.severity.map { PlatformColor(theme.color($0)) }
+            ?? StylisedCar.color(m.kind == .crossing ? [0.62, 0.63, 0.66] : [0.8, 0.81, 0.84]))
+        switch m.kind {
+        case .crossing:
+            var x = -width / 2 + 0.25
+            while x + 0.5 <= width / 2 + 0.01 {
+                let bar = ModelEntity(mesh: .generatePlane(width: 0.5, depth: depth, cornerRadius: 0.04), materials: [paint])
+                bar.position = [x + 0.25, 0, 0]
+                root.addChild(bar)
+                x += 1
+            }
+        case .stopLine:
+            root.addChild(ModelEntity(mesh: .generatePlane(width: width, depth: max(0.3, depth), cornerRadius: 0.05),
+                                      materials: [paint]))
+        }
+        return root
     }
 
     // MARK: - Road

@@ -22,13 +22,16 @@ swift build
 swift test                                   # all suites (Swift Testing)
 swift test --filter GeometryTests            # one suite; --filter also takes a test name
 swift run ida-replay demo --out ../../data/sessions   # synthetic 20 s drive, no camera needed
-swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady, with labels.json
+swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady / road-rules / lane-drift / town, with labels.json
 swift run ida-replay risk <session>          # tracker → world model → alerts → data/risk/<name> (tracks + alerts jsonl)
 swift run ida-replay eval ../../data/sessions   # alerts vs labels.json: pass table, warning margins, false alerts / 30 min
 swift run ida-replay check <session>         # stream rates, gaps, sync report
 swift run ida-replay events <session> --from 12 --seconds 2 --kinds motion,location
 swift run ida-replay brakes <session>
 swift run ida-replay detect <session>        # detector on every frame → data/detections/<name> (jsonl + annotated.mov), vs live
+swift run ida-replay detect <session> --road --no-video   # also lanes/lights/signs (App/IDA/Models) → road.jsonl
+swift run ida-replay risk <session> --road ../../data/detections/<name>   # risk with model-read road instead of recorded
+swift run -c release ida-replay markings <image-folder>   # crossing/stop-line finder on still images → JSON lines
 swift run -c release ida-anonymize <session> --out ../../data/anonymized   # needs the plate model, or --no-plates
 ```
 
@@ -50,6 +53,9 @@ uv run ida-session <session-or-folder>
 uv run --extra export ida-export-detector   # YOLO11s COCO → models/detector + App/IDA/Models/IDAObjectDetector.mlpackage (AGPL weights; ask first)
 uv run --extra notebook jupyter lab notebooks/review_detections.ipynb   # live vs replay detections
 uv run --extra export ida-export-plates --size s   # downloads AGPL weights from Hugging Face; ask the user first
+uv run --extra export ida-export-lanes        # TwinLiteNet (MIT) → App/IDA/Models/IDALaneSegmenter.mlpackage
+uv run --extra export ida-train-lights crops|train   # BDD100K (data/datasets/bdd100k, non-commercial) → IDALightState
+uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops|train-classifier   # MTSD + GTSRB → IDASignDetector, IDASignClassifier
 ```
 
 ## Architecture
@@ -58,12 +64,16 @@ uv run --extra export ida-export-plates --size s   # downloads AGPL weights from
   format, car profiles), `Capture` (camera/location/motion/heading/device sources, iOS only where
   needed), `Recording` (HEVC writer + JSONL logs), `Replay` (session reader, `DemoSessionBuilder`,
   checks), `Perception` (M1: `Detector` = Core ML via Vision, `PerceptionEngine` = latest-frame-only
-  pipeline shared by live and replay, `PerfMeter`, `DetectionComparison`), `Anonymizer` (Vision faces +
+  pipeline shared by live and replay, `PerfMeter`, `DetectionComparison`; M3: `RoadReader` = lanes,
+  light-state and sign models, each optional, output `RoadFrame` → `road.jsonl`; `MarkingExtractor` finds
+  zebra crossings and stop lines from the lane mask + luma), `Anonymizer` (Vision faces +
   optional Core ML plate model), `Tracking` (M2: `ByteTracker`, two-round IoU matching, Kalman per
   box), `WorldModel` (M2: distance from ground + size cues fused by inverse variance, range Kalman,
-  TTC, ego path from yaw rate, lead vehicle), `Risk` (M2: `RiskRules` → `AlertEngine` with
+  TTC, ego path from yaw rate, lead vehicle; M3: `LaneTracker` fits lane lines in metres,
+  `MarkingTracker` puts crossings/stop lines on the ground), `Risk` (M2: `RiskRules` → `AlertEngine` with
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
-  in app replay and by `ida-replay risk/eval`; `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
+  in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
+  light, road type → default limit, marked "assumed") and `RoadRules`; `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
   (design system, HUD components, `DetectionOverlay`, `WorldOverlay` AR v2, `AlertPill`, `EdgeGlow`,
   `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk), `Scene3D` (RealityKit car/phone
   scene and `RoadSceneView`, the 3D chase view; `CarModel` loads a bought car model
@@ -89,7 +99,7 @@ uv run --extra export ida-export-plates --size s   # downloads AGPL weights from
   PTS is converted to host time with `CMSyncConvertTime`. `meta.json`'s `clock.wall_minus_host` maps to
   wall time. Never mix in `Date()` for sync.
 - **Session format**: folder `YYYY-MM-DDTHH-MM-SS_<car>` with `meta.json`, `video.mov` (HEVC), and
-  `frames/location/motion/heading/device/detections/perf/tracks/alerts(/obd).jsonl`, plus optional
+  `frames/location/motion/heading/device/detections/perf/tracks/alerts/road(/obd).jsonl`, plus optional
   `labels.json` (expected alerts, for `ida-replay eval`). Detections are normalised boxes,
   top-left origin, class key `c`. snake_case keys, ISO-8601 dates. Change it in
   Swift (`SessionMeta`, `Samples`) and Python together; `test_session.py` reads a Swift-written session.
@@ -104,6 +114,8 @@ uv run --extra export ida-export-plates --size s   # downloads AGPL weights from
 - `data/` and `models/` contents are git-ignored (except `models/README.md`).
 - UI: dark "night" theme, Liquid Glass panels via `.drivePanel()`, severity colours from `DriveTheme`;
   see `docs/09-ui-ux.md`.
+- Core ML models whose raw tensors the app reads (lanes) must export **Float32 outputs**: in the
+  Simulator, Float16 multi-array outputs come back as all zeros (compute stays fp16).
 - iOS 27 SDK deprecates the classic `AVAssetWriter`/`AVAssetReader` calls,
   `AVPlayerItemVideoOutput.copyPixelBuffer` (its replacement returns `CVReadOnlyPixelBuffer`, which
   the detector doesn't take yet) and `CLLocationManager.headingOrientation`; they are still used on

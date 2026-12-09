@@ -29,7 +29,8 @@ struct ScenarioRun {
                 det.append(box)
             }
             let ego = EgoState(t: t, speed: b.egoVelocity(floor(t)), yawRate: 0, pitch: b.pitch)
-            outputs.append((t, pipeline.process(DetectionFrame(t: t, det: det), ego: ego, intrinsics: k)))
+            let road = b.writesRoad ? b.roadFrame(t, host: t, index: nil, intrinsics: k) : nil
+            outputs.append((t, pipeline.process(DetectionFrame(t: t, det: det), road: road, ego: ego, intrinsics: k)))
             t += 0.05
         }
     }
@@ -215,3 +216,217 @@ struct ScenarioRun {
 }
 
 
+
+@Suite struct RoadTests {
+    func sign(_ cls: SignClass, x: Double = 0.7, p: Double = 0.9) -> SignDetection {
+        SignDetection(cls: cls, p: p, pd: 0.8, x: x, y: 0.3, w: 0.03, h: 0.05)
+    }
+
+    let k = CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1280, height: 720)
+
+    @Test func speedLimitNeedsTwoSightingsAndEndsOnEndSign() {
+        var tracker = RoadTracker()
+        var s = tracker.update(RoadFrame(t: 0, signs: [sign(.speedLimit50)]), t: 0, intrinsics: k)
+        #expect(s.speedLimit == nil)
+        s = tracker.update(RoadFrame(t: 0.2, signs: [sign(.speedLimit50, x: 0.71)]), t: 0.2, intrinsics: k)
+        #expect(s.speedLimit == 50)
+        #expect(s.signs.first?.cls == .speedLimit50)
+        // Seen again: still one sign.
+        s = tracker.update(RoadFrame(t: 0.4, signs: [sign(.speedLimit50, x: 0.72)]), t: 0.4, intrinsics: k)
+        #expect(s.signs.count == 1)
+        for t in [3.0, 3.2] {
+            s = tracker.update(RoadFrame(t: t, signs: [sign(.endSpeedLimit)]), t: t, intrinsics: k)
+        }
+        #expect(s.speedLimit == nil)
+        // A reset (seek) keeps the limit; signs are forgotten.
+        for t in [4.0, 4.2] { s = tracker.update(RoadFrame(t: t, signs: [sign(.speedLimit90)]), t: t, intrinsics: k) }
+        tracker.reset()
+        s = tracker.update(nil, t: 5, intrinsics: k)
+        #expect(s.speedLimit == 90)
+        #expect(s.signs.isEmpty)
+    }
+
+    @Test func signSeenAgainAfterAGapIsNotListedTwice() {
+        var tracker = RoadTracker()
+        var s = RoadState()
+        for t in [0.0, 0.2] { s = tracker.update(RoadFrame(t: t, signs: [sign(.townExit, x: 0.55)]), t: t, intrinsics: k) }
+        #expect(s.signs.count == 1)
+        // 1.5 s without a reading (slow road models), then the same panel, moved on in the image.
+        for t in [1.7, 1.9] { s = tracker.update(RoadFrame(t: t, signs: [sign(.townExit, x: 0.75)]), t: t, intrinsics: k) }
+        #expect(s.signs.count == 1)
+        #expect(s.signs.first?.lastSeen == 1.9)
+        // Once it has left the display, a later sign of the same class is a new one.
+        _ = tracker.update(nil, t: 9, intrinsics: k)
+        for t in [9.0, 9.2] { s = tracker.update(RoadFrame(t: t, signs: [sign(.townExit)]), t: t, intrinsics: k) }
+        #expect(s.signs.count == 1 && s.signs.first?.confirmed == 9.2)
+    }
+
+    @Test func lowConfidenceAndFarApartSightingsDoNotConfirm() {
+        var tracker = RoadTracker()
+        _ = tracker.update(RoadFrame(t: 0, signs: [sign(.speedLimit30, p: 0.4)]), t: 0, intrinsics: k)
+        var s = tracker.update(RoadFrame(t: 0.2, signs: [sign(.speedLimit30, p: 0.4)]), t: 0.2, intrinsics: k)
+        #expect(s.speedLimit == nil)
+        _ = tracker.update(RoadFrame(t: 1, signs: [sign(.speedLimit30)]), t: 1, intrinsics: k)
+        s = tracker.update(RoadFrame(t: 2.5, signs: [sign(.speedLimit30)]), t: 2.5, intrinsics: k)
+        #expect(s.speedLimit == nil)
+    }
+
+    @Test func speedingToleranceAndLevels() {
+        let rules = RoadRules()
+        func hazards(kmh: Double, limit: Int) -> [Hazard] {
+            let w = WorldSnapshot(t: 0, ego: EgoState(t: 0, speed: kmh / 3.6, pitch: 0.03),
+                                  path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil)
+            return rules.evaluate(RoadState(speedLimit: limit), world: w, car: .cx5).filter { $0.kind == .speeding }
+        }
+        #expect(hazards(kmh: 52, limit: 50).isEmpty)
+        #expect(hazards(kmh: 56, limit: 50).first?.level == .caution)
+        #expect(hazards(kmh: 75, limit: 50).first?.level == .warning)
+        #expect(hazards(kmh: 125, limit: 120).isEmpty)  // 5 % tolerance on fast roads
+    }
+
+    @Test func laneFitRecoversQuadratic() throws {
+        let pts = stride(from: 4.0, through: 50, by: 2).map { z in (x: -1.8 + 0.01 * z + 0.0004 * z * z, z: z) }
+        let line = try #require(LaneBoundary.fit(pts, p: 0.9))
+        #expect(abs(line.c0 + 1.8) < 0.05)
+        #expect(abs(line.x(at: 40) - pts.first { $0.z == 40 }!.x) < 0.05)
+    }
+
+    @Test func lanesFromDemoMatchTheDrawnRoad() throws {
+        let run = ScenarioRun(DemoSessionBuilder.scenario(.following))
+        let lanes = try #require(run.outputs.last?.out.snapshot.lanes)
+        let l = try #require(lanes.left), r = try #require(lanes.right)
+        #expect(abs(l.x(at: 10) + 1.75) < 0.15)
+        #expect(abs(r.x(at: 10) - 1.725) < 0.15)
+        #expect(abs(lanes.width! - 3.475) < 0.25)
+        #expect(abs(lanes.lateralSpeed) < 0.1)
+    }
+
+    @Test func roadRulesScenarioWarnsSpeedingThenRedLight() throws {
+        let b = DemoSessionBuilder.scenario(.roadRules)
+        let starts = ScenarioRun(b).events.filter { $0.event == .start }
+        let speeding = try #require(starts.first { $0.kind == .speeding })
+        #expect(speeding.t < 11.5)
+        let red = try #require(starts.first { $0.kind == .redLight })
+        let pass = (b.lights[0].s - b.car.cameraBehindBumper) / b.egoSpeed
+        #expect(pass - red.t >= 3)
+        #expect(!starts.contains { $0.kind == .forwardCollision || $0.kind == .brakeNow })
+    }
+
+    @Test func laneDriftWarnsOnTheRightSide() throws {
+        let run = ScenarioRun(DemoSessionBuilder.scenario(.laneDrift))
+        let start = try #require(run.events.first { $0.event == .start && $0.kind == .laneDeparture })
+        #expect(start.t > 6 && start.t < 9)
+        let active = run.outputs.flatMap(\.out.alerts.active).first { $0.kind == .laneDeparture }
+        #expect(active?.side == .right)
+    }
+
+    @Test func townEntryAssumes50AndExitRaisesTo90OnlyAtThePanel() {
+        var tracker = RoadTracker()
+        var s = RoadState()
+        // The entry panel ~30 m ahead, read twice: 50 at once (a lower limit shows when read).
+        for t in [0.0, 0.2] {
+            s = tracker.update(RoadFrame(t: t, signs: [SignDetection(cls: .townEntry, p: 0.9, pd: 0.8, x: 0.7, y: 0.3,
+                                                                     w: 0.05, h: 0.02)]),
+                               t: t, intrinsics: k, speed: 15)
+        }
+        #expect(s.speedLimit == 50 && s.limitAssumed && s.roadType == .town)
+        // The exit panel read ~30 m ahead at 15 m/s: still 50 until the car gets there.
+        let exit = SignDetection(cls: .townExit, p: 0.9, pd: 0.8, x: 0.7, y: 0.3, w: 0.05, h: 0.02)
+        let d = exit.distance(intrinsics: k)!
+        for t in [5.0, 5.2] { s = tracker.update(RoadFrame(t: t, signs: [exit]), t: t, intrinsics: k, speed: 15) }
+        #expect(s.speedLimit == 50)
+        var t = 5.2
+        while t < 5.2 + d / 15 + 0.5 {
+            t += 0.1
+            s = tracker.update(nil, t: t, intrinsics: k, speed: 15)
+        }
+        #expect(s.speedLimit == 90 && s.roadType == .rural)
+        // A posted sign replaces the assumed default.
+        for t in [20.0, 20.2] { s = tracker.update(RoadFrame(t: t, signs: [sign(.speedLimit70)]), t: t, intrinsics: k) }
+        #expect(s.speedLimit == 70 && !s.limitAssumed)
+    }
+
+    @Test func speedingOverAnAssumedLimitIsOnlyACaution() {
+        let w = WorldSnapshot(t: 0, ego: EgoState(t: 0, speed: 80 / 3.6, pitch: 0.03),
+                              path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil)
+        let h = RoadRules().evaluate(RoadState(speedLimit: 50, limitAssumed: true), world: w, car: .cx5)
+        #expect(h.first { $0.kind == .speeding }?.level == .caution)
+    }
+
+    func world(speed kmh: Double, markings: [GroundMarking]) -> WorldSnapshot {
+        WorldSnapshot(t: 10, ego: EgoState(t: 10, speed: kmh / 3.6, pitch: 0.03),
+                      path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil, markings: markings)
+    }
+
+    func marking(_ kind: MarkingKind, near: Double, far: Double? = nil, left: Double = -1.7, right: Double = 1.7)
+        -> GroundMarking {
+        GroundMarking(id: 1, kind: kind, near: near, far: far, left: left, right: right, p: 0.8, lastSeen: 10, sightings: 3)
+    }
+
+    @Test func stopLineAfterAStopSignWarnsWhenStoppingNeedsHardBraking() throws {
+        let rules = RoadRules()
+        let road = RoadState(stopSignSeen: 6)
+        let fast = rules.evaluate(road, world: world(speed: 50, markings: [marking(.stopLine, near: 25)]), car: .cx5)
+        let h = try #require(fast.first { $0.kind == .stopAhead })
+        #expect(abs((h.distance ?? 0) - (25 - CarProfile.cx5.cameraBehindBumper)) < 0.01)
+        // Slow enough to stop gently, or no STOP sign: nothing.
+        #expect(!rules.evaluate(road, world: world(speed: 15, markings: [marking(.stopLine, near: 25)]), car: .cx5)
+            .contains { $0.kind == .stopAhead })
+        #expect(!rules.evaluate(RoadState(), world: world(speed: 50, markings: [marking(.stopLine, near: 25)]), car: .cx5)
+            .contains { $0.kind == .stopAhead })
+    }
+
+    @Test func crossingAheadInThePathWithinFourSeconds() {
+        let rules = RoadRules()
+        func kinds(_ m: GroundMarking, kmh: Double = 50) -> [HazardKind] {
+            rules.evaluate(RoadState(), world: world(speed: kmh, markings: [m]), car: .cx5).map(\.kind)
+        }
+        #expect(kinds(marking(.crossing, near: 30, far: 34)).contains(.crossingAhead))
+        #expect(!kinds(marking(.crossing, near: 80, far: 84)).contains(.crossingAhead))  // > 4 s away
+        #expect(!kinds(marking(.crossing, near: 30, far: 34, left: 3, right: 9)).contains(.crossingAhead))  // side road
+        #expect(!kinds(marking(.crossing, near: 30, far: 34), kmh: 20).contains(.crossingAhead))
+    }
+
+    @Test func markingTrackerPlacesCrossingAndCarriesItUnderTheBonnet() throws {
+        var tracker = MarkingTracker()
+        let k = CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1280, height: 720)
+        let h = 1.3, pitch = 0.0
+        func row(_ z: Double) -> Double {
+            Geometry.project(x: 0, y: h, z: z, pitch: pitch, intrinsics: k)!.y / Double(k.height)
+        }
+        func frame(_ t: Double, near: Double) -> RoadFrame {
+            RoadFrame(t: t, markings: [RoadMarking(kind: .crossing, p: 0.8, near: [[0.2, row(near)], [0.8, row(near)]],
+                                                   far: [[0.3, row(near + 4)], [0.7, row(near + 4)]])])
+        }
+        var out = tracker.update(frame(0, near: 20), t: 0, speed: 10, cameraHeight: h, pitch: pitch, intrinsics: k)
+        #expect(out.isEmpty)  // needs two sightings
+        out = tracker.update(frame(0.1, near: 19), t: 0.1, speed: 10, cameraHeight: h, pitch: pitch, intrinsics: k)
+        let m = try #require(out.first)
+        #expect(m.kind == .crossing && abs(m.near - 19) < 0.5 && abs((m.far ?? 0) - 23) < 0.7 && m.inPath)
+        // Out of view: moved by the speed until passed.
+        out = tracker.update(nil, t: 1.1, speed: 10, cameraHeight: h, pitch: pitch, intrinsics: k)
+        #expect(abs((out.first?.near ?? 0) - 9) < 0.6)
+        out = tracker.update(nil, t: 3.6, speed: 10, cameraHeight: h, pitch: pitch, intrinsics: k)
+        #expect(out.isEmpty)
+        // Edges 15 m apart are not a crossing: the near one is taken as a stop line.
+        let g = tracker.ground(RoadMarking(kind: .crossing, p: 0.8, near: [[0.3, row(10)], [0.7, row(10)]],
+                                           far: [[0.3, row(25)], [0.7, row(25)]]), cameraHeight: h, pitch: pitch, intrinsics: k)
+        #expect(g?.kind == .stopLine)
+    }
+
+    @Test func townScenarioWarnsSpeedingAndCrossingThenRaisesLimit() throws {
+        let b = DemoSessionBuilder.scenario(.town)
+        let run = ScenarioRun(b)
+        let starts = run.events.filter { $0.event == .start }
+        #expect(starts.contains { $0.kind == .speeding && $0.t < b.brakeStart })
+        #expect(starts.contains { $0.kind == .crossingAhead })
+        #expect(!starts.contains { $0.kind == .speeding && $0.t > b.brakeStart + b.brakeDuration })
+        let last = try #require(run.outputs.last?.out.road)
+        #expect(last.speedLimit == 90 && last.roadType == .rural)
+    }
+
+    @Test func noLaneAlertWhenDrivingStraight() {
+        let run = ScenarioRun(DemoSessionBuilder.scenario(.steady))
+        #expect(!run.events.contains { $0.kind == .laneDeparture })
+    }
+}

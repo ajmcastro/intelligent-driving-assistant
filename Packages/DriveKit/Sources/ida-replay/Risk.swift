@@ -34,7 +34,14 @@ func runRisk(_ args: [String]) throws {
             .appending(path: "risk/\(url.lastPathComponent)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-    let result = SessionRiskRunner.run(session, detections: frames)
+    // --road <file or folder>: road frames from `ida-replay detect --road` instead of the session's.
+    var road: [RoadFrame]?
+    if let path = option("--road", in: args) {
+        var roadURL = URL(filePath: path)
+        if roadURL.hasDirectoryPath || !path.hasSuffix(".jsonl") { roadURL = roadURL.appending(path: SessionLayout.road) }
+        road = try JSONLines.readIfPresent(RoadFrame.self, from: roadURL)
+    }
+    let result = SessionRiskRunner.run(session, detections: frames, road: road)
     for (name, write) in [(SessionLayout.tracks, { (w: JSONLinesWriter) in for t in result.tracks { try w.append(t) } }),
                           (SessionLayout.alerts, { (w: JSONLinesWriter) in for e in result.events { try w.append(e) } })] {
         let file = out.appending(path: name)
@@ -49,6 +56,14 @@ func runRisk(_ args: [String]) throws {
     let leadFrames = result.tracks.filter { $0.lead != nil }.count
     print("Tracks:      \(Set(result.tracks.flatMap { $0.obj.map(\.id) }).count) objects, lead vehicle in "
           + "\(leadFrames) of \(result.tracks.count) frames")
+    let n = Double(max(result.tracks.count, 1))
+    print("Lanes:       left line in \(f(100 * Double(result.laneFrames.left) / n, 0)) %, right in "
+          + "\(f(100 * Double(result.laneFrames.right) / n, 0)) % of frames"
+          + (road != nil ? " (road: \(option("--road", in: args)!))" : ""))
+    if !result.limits.isEmpty {
+        print("Limits:      " + result.limits.map { "\(f($0.t - result.videoStart, 1)) s → \($0.limit.map(String.init) ?? "none")" }
+            .joined(separator: ", "))
+    }
     print("Alerts:")
     if result.events.isEmpty { print("  none") }
     for e in result.events {

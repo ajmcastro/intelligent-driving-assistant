@@ -18,6 +18,7 @@ export = [
     "ultralytics>=8.3",
     "coremltools>=8.3",
     "huggingface_hub>=0.30",
+    "pyarrow>=18",
     # coremltools' PyTorch converter calls int() on 1-element arrays, which newer numpy rejects.
     "numpy<2.3",
 ]
@@ -26,6 +27,9 @@ export = [
 ida-session = "ida_ml.session:main"
 ida-export-plates = "ida_ml.plates:main"
 ida-export-detector = "ida_ml.detector:main"
+ida-export-lanes = "ida_ml.lanes:main"
+ida-train-lights = "ida_ml.lights:main"
+ida-signs = "ida_ml.signs:main"
 
 [dependency-groups]
 dev = [
@@ -43,6 +47,7 @@ packages = ["src/ida_ml"]
 [tool.ruff]
 line-length = 110
 target-version = "py312"
+extend-exclude = ["src/ida_ml/third_party"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "N"]

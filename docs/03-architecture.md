@@ -117,6 +117,10 @@ One folder per drive:
 ├── tracks.jsonl      # M2: per analysed frame, ego (speed, yaw rate, pitch), lead id and every
 │                     #     tracked object: distance ± std and source, lateral, range rate/accel, TTC
 ├── alerts.jsonl      # M2: alert start / escalate / end with level, object and the figures behind it
+├── road.jsonl        # M3: per analysed frame, lane-line polylines (`lanes`), drivable share, signs
+│                     #     (class `c`, classifier `p`, detector `pd`) and lights (state `s`), image space
+│                     #     and `markings` (optional: `c` crossing/stop_line, `near`/`far` edges as two
+│                     #     normalised points, left first; `far` only for crossings)
 ├── labels.json       # optional: expected alerts (synthetic scenarios, labelled event clips)
 └── obd.jsonl         # Part 2: PID, raw response, decoded value
 ```

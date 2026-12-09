@@ -1,0 +1,290 @@
+import CoreML
+import CoreVideo
+import DriveCore
+import Foundation
+import os
+import Vision
+
+private let log = Logger(subsystem: "dev.local.ida", category: "road")
+
+/// Loads a Core ML model from a `.mlpackage`/`.mlmodel` (compiled on the fly) or a `.mlmodelc`.
+enum ModelLoader {
+    static func load(_ url: URL) async throws -> MLModel {
+        let compiled = url.pathExtension == "mlmodelc" ? url : try await MLModel.compileModel(at: url)
+        let config = MLModelConfiguration()
+        config.computeUnits = .all
+        return try MLModel(contentsOf: compiled, configuration: config)
+    }
+
+    static func bundled(_ name: String, in bundle: Bundle) -> URL? {
+        bundle.url(forResource: name, withExtension: "mlmodelc") ?? bundle.url(forResource: name, withExtension: "mlpackage")
+    }
+}
+
+/// TwinLiteNet (see `ml/src/ida_ml/lanes.py`): per-pixel lane-line and drivable-area probability
+/// at 640x360. The camera's 16:9 frame is scaled to fill the input, so no pixels are lost.
+public final class LaneSegmenter: @unchecked Sendable {
+    public static let bundledModelName = "IDALaneSegmenter"
+    private var request: CoreMLRequest
+    public let extractor = LaneExtractor()
+
+    public init(modelURL: URL) async throws {
+        var request = CoreMLRequest(model: try CoreMLModelContainer(model: try await ModelLoader.load(modelURL)))
+        request.cropAndScaleAction = .scaleToFill
+        self.request = request
+    }
+
+    public static func bundled(in bundle: Bundle = .main) async throws -> LaneSegmenter? {
+        guard let url = ModelLoader.bundled(bundledModelName, in: bundle) else { return nil }
+        return try await LaneSegmenter(modelURL: url)
+    }
+
+    /// Zebra crossings and stop lines, from the same masks plus a greyscale copy of the frame.
+    public var markingExtractor = MarkingExtractor()
+
+    /// Lane polylines (normalised image coordinates), the drivable share ahead, and zebra
+    /// crossings / stop lines.
+    public func read(_ pixelBuffer: CVPixelBuffer) async throws
+        -> (lanes: [LanePolyline], drivable: Double?, markings: [RoadMarking])
+    {
+        let observations = try await request.perform(on: pixelBuffer, orientation: .up)
+        var maps: [String: ([Float], Int, Int)] = [:]
+        for case let o as CoreMLFeatureValueObservation in observations {
+            if let m = Self.floats(o.featureValue) { maps[o.featureName] = m }
+        }
+        var lanes: [LanePolyline] = []
+        var drivable: Double?
+        if let (v, w, h) = maps["lanes"] {
+            lanes = v.withUnsafeBufferPointer { extractor.extract(probs: $0, width: w, height: h) }
+        }
+        if let (v, w, h) = maps["drivable"] {
+            drivable = v.withUnsafeBufferPointer { LaneExtractor.drivableShare(probs: $0, width: w, height: h) }
+        }
+        var markings: [RoadMarking] = []
+        if let (lv, w, h) = maps["lanes"] {
+            let luma = LumaGrid(pixelBuffer: pixelBuffer, width: w, height: h,
+                                fromRow: Int(markingExtractor.config.topRow * Double(h)))
+            let dv = maps["drivable"].flatMap { $0.1 == w && $0.2 == h ? $0.0 : nil }
+            markings = lv.withUnsafeBufferPointer { lb in
+                guard let dv else { return markingExtractor.extract(lanes: lb, width: w, height: h, luma: luma) }
+                return dv.withUnsafeBufferPointer {
+                    markingExtractor.extract(lanes: lb, width: w, height: h, luma: luma, drivable: $0)
+                }
+            }
+        }
+        return (lanes, drivable, markings)
+    }
+
+    /// The output map as Float, with its width and height ([1, H, W] or [H, W]).
+    static func floats(_ v: MLSendableFeatureValue) -> ([Float], Int, Int)? {
+        if let a = v.shapedArrayValue(of: Float16.self), a.shape.count >= 2 {
+            return (a.scalars.map(Float.init), a.shape[a.shape.count - 1], a.shape[a.shape.count - 2])
+        }
+        if let a = v.shapedArrayValue(of: Float.self), a.shape.count >= 2 {
+            return (a.scalars, a.shape[a.shape.count - 1], a.shape[a.shape.count - 2])
+        }
+        return nil
+    }
+}
+
+/// A small image classifier run on square crops of a frame (traffic-light state, sign type).
+/// Vision crops and scales the region for us (`regionOfInterest`), so no pixel copies are made.
+public final class CropClassifier: @unchecked Sendable {
+    private let base: CoreMLRequest
+    /// Extra border around the box, like the training crops.
+    public let margin: Double
+
+    public init(modelURL: URL, margin: Double) async throws {
+        var request = CoreMLRequest(model: try CoreMLModelContainer(model: try await ModelLoader.load(modelURL)))
+        request.cropAndScaleAction = .scaleToFill
+        base = request
+        self.margin = margin
+    }
+
+    public static func bundled(_ name: String, margin: Double, in bundle: Bundle = .main) async throws -> CropClassifier? {
+        guard let url = ModelLoader.bundled(name, in: bundle) else { return nil }
+        return try await CropClassifier(modelURL: url, margin: margin)
+    }
+
+    /// Top class and confidence for a box (normalised, top-left origin).
+    public func classify(_ pixelBuffer: CVPixelBuffer, x: Double, y: Double, w: Double, h: Double) async throws
+        -> (label: String, p: Double)?
+    {
+        let iw = Double(CVPixelBufferGetWidth(pixelBuffer)), ih = Double(CVPixelBufferGetHeight(pixelBuffer))
+        var request = base
+        request.regionOfInterest = Self.squareRegion(x: x, y: y, w: w, h: h, imageWidth: iw, imageHeight: ih,
+                                                     margin: margin)
+        let observations = try await request.perform(on: pixelBuffer, orientation: .up)
+        let best = observations.compactMap { $0 as? ClassificationObservation }.max { $0.confidence < $1.confidence }
+        return best.map { ($0.identifier, Double($0.confidence)) }
+    }
+
+    /// A square (in pixels) around the box, grown by `margin`, clamped to the image, in Vision's
+    /// normalised lower-left-origin coordinates.
+    static func squareRegion(x: Double, y: Double, w: Double, h: Double, imageWidth iw: Double, imageHeight ih: Double,
+                             margin: Double) -> NormalizedRect {
+        let side = max(w * iw, h * ih) * (1 + margin)
+        let nw = min(1, side / iw), nh = min(1, side / ih)
+        let cx = x + w / 2, cy = y + h / 2
+        let left = min(max(0, cx - nw / 2), 1 - nw)
+        let top = min(max(0, cy - nh / 2), 1 - nh)
+        return NormalizedRect(x: left, y: 1 - top - nh, width: nw, height: nh)
+    }
+}
+
+/// One-class sign detector (YOLO11s fine-tuned on MTSD at 1280 px, see `ml/src/ida_ml/signs.py`).
+public final class SignDetector: @unchecked Sendable {
+    public static let bundledModelName = "IDASignDetector"
+    private var request: CoreMLRequest
+    public var minConfidence = 0.35
+
+    public init(modelURL: URL) async throws {
+        var request = CoreMLRequest(model: try CoreMLModelContainer(model: try await ModelLoader.load(modelURL)))
+        request.cropAndScaleAction = .scaleToFit
+        self.request = request
+    }
+
+    public static func bundled(in bundle: Bundle = .main) async throws -> SignDetector? {
+        guard let url = ModelLoader.bundled(bundledModelName, in: bundle) else { return nil }
+        return try await SignDetector(modelURL: url)
+    }
+
+    /// Boxes (normalised, top-left origin) and confidences.
+    public func detect(_ pixelBuffer: CVPixelBuffer) async throws -> [(p: Double, x: Double, y: Double, w: Double, h: Double)] {
+        let observations = try await request.perform(on: pixelBuffer, orientation: .up)
+        return observations.compactMap { o in
+            guard let obj = o as? RecognizedObjectObservation, let top = obj.labels.first,
+                  Double(top.confidence) >= minConfidence else { return nil }
+            let b = obj.boundingBox
+            return (Double(top.confidence), b.origin.x, 1 - b.origin.y - b.height, b.width, b.height)
+        }
+    }
+}
+
+/// Reads the road from a frame: lane lines (every frame), traffic-light states (crops of the
+/// object detector's lights) and signs (own detector + classifier, a few times a second). Each
+/// part is optional: missing models are skipped, so the app works with whatever is bundled.
+public final class RoadReader: @unchecked Sendable {
+    public struct Options: Sendable {
+        /// Seconds between sign-detector runs (signs stay in view for seconds).
+        public var signInterval = 0.2
+        public var maxLights = 4
+        public var maxSigns = 6
+        /// Lights smaller than this (pixels, longer side) are unreadable.
+        public var minLightPixels = 8.0
+        public var minSignPixels = 12.0
+        public init() {}
+    }
+
+    public let lanes: LaneSegmenter?
+    public let lights: CropClassifier?
+    public let signDetector: SignDetector?
+    public let signClassifier: CropClassifier?
+    public var options: Options
+    private var lastSignRun = -Double.infinity
+    /// Model errors already logged (each kind once, so a failing model doesn't flood the log).
+    private var logged = Set<String>()
+
+    private func report(_ part: String, _ error: Error) {
+        guard logged.insert(part).inserted else { return }
+        log.error("\(part, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+    }
+
+    public static let lightModelName = "IDALightState"
+    public static let signClassifierName = "IDASignClassifier"
+
+    public init(lanes: LaneSegmenter?, lights: CropClassifier?, signDetector: SignDetector?,
+                signClassifier: CropClassifier?, options: Options = Options()) {
+        self.lanes = lanes
+        self.lights = lights
+        self.signDetector = signDetector
+        self.signClassifier = signClassifier
+        self.options = options
+    }
+
+    /// Whatever road models the app bundles; nil when there are none.
+    public static func bundled(in bundle: Bundle = .main) async -> RoadReader? {
+        await load { ModelLoader.bundled($0, in: bundle) }
+    }
+
+    /// The road models in a folder (`IDALaneSegmenter.mlpackage` etc., as in `App/IDA/Models`).
+    public static func load(from folder: URL) async -> RoadReader? {
+        await load { name in
+            let url = folder.appending(path: "\(name).mlpackage")
+            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        }
+    }
+
+    /// Loads each model `locate` finds; nil when there are none.
+    static func load(locate: (String) -> URL?) async -> RoadReader? {
+        func get<T>(_ name: String, _ make: (URL) async throws -> T) async -> T? {
+            guard let url = locate(name) else { return nil }
+            return try? await make(url)
+        }
+        let lanes = await get(LaneSegmenter.bundledModelName) { try await LaneSegmenter(modelURL: $0) }
+        let lights = await get(lightModelName) { try await CropClassifier(modelURL: $0, margin: 0.25) }
+        let signs = await get(SignDetector.bundledModelName) { try await SignDetector(modelURL: $0) }
+        let signCls = await get(signClassifierName) { try await CropClassifier(modelURL: $0, margin: 0.15) }
+        guard lanes != nil || lights != nil || (signs != nil && signCls != nil) else { return nil }
+        return RoadReader(lanes: lanes, lights: lights, signDetector: signs, signClassifier: signCls)
+    }
+
+    /// Which parts are available, for the status line ("lanes · lights · signs").
+    public var summary: String {
+        var parts: [String] = []
+        if lanes != nil { parts.append("lanes") }
+        if lights != nil { parts.append("lights") }
+        if signDetector != nil, signClassifier != nil { parts.append("signs") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Reads one frame. `detections` are the object detector's boxes for the same frame (lights
+    /// are taken from them). Call one at a time (the perception engine guarantees it).
+    public func read(_ pixelBuffer: CVPixelBuffer, t: Double, index: Int?, detections: [Detection]) async -> RoadFrame {
+        let start = HostClock.now()
+        var frame = RoadFrame(t: t, i: index)
+        let iw = Double(CVPixelBufferGetWidth(pixelBuffer)), ih = Double(CVPixelBufferGetHeight(pixelBuffer))
+
+        if let lanes {
+            do {
+                let r = try await lanes.read(pixelBuffer)
+                frame.lanes = r.lanes
+                frame.drivable = r.drivable.map(round4)
+                frame.markings = r.markings.isEmpty ? nil : r.markings
+                if r.drivable == nil { report("lanes output", CocoaError(.coderValueNotFound)) }
+            } catch {
+                report("lanes", error)
+            }
+        }
+
+        if let lights {
+            let boxes = detections.filter { $0.cls == .trafficLight && max($0.w * iw, $0.h * ih) >= options.minLightPixels }
+                .sorted { $0.w * $0.h > $1.w * $1.h }
+                .prefix(options.maxLights)
+            for d in boxes {
+                let r: (label: String, p: Double)?
+                do { r = try await lights.classify(pixelBuffer, x: d.x, y: d.y, w: d.w, h: d.h) } catch {
+                    report("lights", error)
+                    continue
+                }
+                guard let r, let state = LightState(rawValue: r.label) else { continue }
+                frame.lights.append(LightDetection(state: state, p: round4(r.p), x: d.x, y: d.y, w: d.w, h: d.h))
+            }
+        }
+
+        if let signDetector, let signClassifier, t - lastSignRun >= options.signInterval || t < lastSignRun {
+            lastSignRun = t
+            let boxes = ((try? await signDetector.detect(pixelBuffer)) ?? [])
+                .filter { max($0.w * iw, $0.h * ih) >= options.minSignPixels }
+                .sorted { $0.w * $0.h > $1.w * $1.h }
+                .prefix(options.maxSigns)
+            for b in boxes {
+                guard let r = try? await signClassifier.classify(pixelBuffer, x: b.x, y: b.y, w: b.w, h: b.h),
+                      let cls = SignClass(rawValue: r.label) else { continue }
+                frame.signs.append(SignDetection(cls: cls, p: round4(r.p), pd: round4(b.p), x: b.x, y: b.y, w: b.w, h: b.h))
+            }
+        }
+        frame.ms = round4((HostClock.now() - start) * 1000)
+        return frame
+    }
+}

@@ -48,6 +48,17 @@ on earlier ones) and tick them off here.
 - [ ] M2: alert tones and the pt-PT voice are audible over music and ducking ends after the alert;
   alerts appear on the hazard side.
 
+- [ ] M3: lane lines on real Portuguese roads (motorway, national road, town): seen in ≥ 90 % of
+  daylight frames; the AR lines sit on the paint; lane-departure alert on a deliberate drift, none on
+  normal driving. Check the left/right drift sign on the phone.
+- [ ] M3: sign reading on real drives (speed limits, STOP, crossings): limit shown correctly
+  ≥ 95 % of the time; light state on real lights, day and night (BDD100K is US lights).
+- [ ] M3: zebra crossings and stop lines on Portuguese roads (tuned on US BDD100K only): crossing
+  alert before real zebras, AR bars on the paint, few false crossings; town entry/exit panels read
+  and the assumed 50/90 limits switch at the panels.
+- [ ] M3: road models' cost: lanes every frame + lights + signs at 5 Hz must keep detection
+  ≥ 20 fps (`road.jsonl` `ms`, `perf.jsonl`); 3D map panel smooth while driving.
+
 If the M1 speed targets fail, the first fix is a smaller detector (YOLO11n) or a lower input size;
 later milestones should not assume more than ~20 fps of detections.
 
@@ -164,6 +175,27 @@ Tasks 9–10 and the "done when" figures need real drives (see the device test b
 ## M3 — Signs, traffic lights and road markings
 
 **Goal:** understand the road rules around the car.
+
+**Status (Dec 2026):** built and checked on the Mac and in the Simulator: lanes (TwinLiteNet, MIT,
+Core ML), `road.jsonl`, lanes in the world model (ego path from lanes), `RoadTracker` (speed limit,
+confirmed signs, relevant light), risk rules (speeding, red light, STOP, crossing, lane departure),
+HUD limit badge, sign dock and light indicator, AR and 3D lanes, 3D map panel. Synthetic scenarios
+`road-rules` and `lane-drift` pass `ida-replay eval`. Model training (Python, `ml/`), all on the Mac GPU:
+the one-class sign detector is YOLO11s fine-tuned on MTSD (+ BDD100K signs) at 1280 px, 60 epochs
+(val P 0.85, R 0.70, mAP50 0.78, mAP50-95 0.56; recall counts every tiny distant sign); the sign
+classifier uses MTSD crops + GTSRB + rendered Portuguese signs (val accuracy 98.8 %, weakest
+roundabout 94 %); the traffic-light state classifier is trained on BDD100K (val 93 %: green 97 %,
+red 91 %, off 89 %, yellow only 62 % — few yellow examples). With every road model reading the
+synthetic `road-rules` drive, the 40 sign is read and the speeding alert passes; the red light is
+read but warns 2.3 s ahead instead of 3 s, because the drawn light is small at range.
+Town entry/exit and motorway/expressway panels (6 new classifier classes, val 0.81–1.0) set road-type
+default limits (town 50, rural 90, expressway 100, motorway 120), shown as an "assumed" badge and
+capped at Caution; limit raises apply at the sign, not when read. Zebra crossings and stop lines
+(`MarkingExtractor`: transverse lines in the lane mask plus evenly spaced bars in the image; on 400
+BDD100K images crossing recall 0.65, 0.73 for crossings ahead, false positives 1 %) are placed on the
+ground by `MarkingTracker`, drawn in AR and 3D, and feed the crossing alert, the stop-line STOP alert
+and the red-light distance. The synthetic `town` drive passes with recorded and with model-read road.
+Not built yet: arrow lights (waiting for DTLD). Real-road checks are in the device test backlog.
 
 **Tasks**
 1. Sign taxonomy from the Portuguese RST: priority and danger signs, prohibitions, mandatory signs,

@@ -1,3 +1,4 @@
+import CoreLocation
 import AVFoundation
 import Capture
 import DriveCore
@@ -87,9 +88,10 @@ final class RecorderModel {
         startSensors()
         startTimer()
         let active = self.active
-        perception.onResult = { [weak self] frame in
+        perception.onResult = { [weak self] frame, road in
             active.current?.log(frame)
-            self?.runDrivePipeline(frame)
+            if let road { active.current?.log(road) }
+            self?.runDrivePipeline(frame, road: road)
         }
         await perception.start()
 
@@ -135,11 +137,27 @@ final class RecorderModel {
         #endif
     }
 
+    /// The drive so far for the map: a point every 5 m, the last ~10 km.
+    private(set) var trail: [CLLocationCoordinate2D] = []
+
+    private func extendTrail(_ s: LocationSample) {
+        guard s.hAcc >= 0, s.hAcc < 30 else { return }
+        let p = CLLocationCoordinate2D(latitude: s.lat, longitude: s.lon)
+        if let last = trail.last,
+           CLLocation(latitude: last.latitude, longitude: last.longitude)
+               .distance(from: CLLocation(latitude: p.latitude, longitude: p.longitude)) < 5 { return }
+        trail.append(p)
+        if trail.count > 2000 { trail.removeFirst(trail.count - 2000) }
+    }
+
     private func startSensors() {
         let active = self.active
         locationSource.start(clock: clock) { [weak self] sample in
             active.current?.log(sample)
-            Task { @MainActor in self?.location = sample }
+            Task { @MainActor in
+                self?.location = sample
+                self?.extendTrail(sample)
+            }
         }
         let n = QueueCounter()
         let history = motionHistory
@@ -165,11 +183,11 @@ final class RecorderModel {
 
     /// Detections → tracks → world → alerts. Ego speed comes from GPS, yaw rate and pitch from the
     /// last 0.3 s of motion, intrinsics from the camera.
-    private func runDrivePipeline(_ frame: DetectionFrame) {
+    private func runDrivePipeline(_ frame: DetectionFrame, road: RoadFrame?) {
         guard let k = intrinsics ?? camera.cameraInfo.map(RecorderView.fallbackIntrinsics) else { return }
         let ego = EgoEstimator.ego(at: frame.t, location: location, recentMotion: motionHistory.recent(until: frame.t),
                                    fallbackPitch: drive.car.pitch)
-        let out = drive.process(frame, ego: ego, roll: roll, intrinsics: k)
+        let out = drive.process(frame, road: road, ego: ego, roll: roll, intrinsics: k)
         if let recorder = active.current {
             recorder.log(TracksFrame(out.snapshot), stream: SessionLayout.tracks)
             for e in out.events { recorder.log(e, stream: SessionLayout.alerts) }

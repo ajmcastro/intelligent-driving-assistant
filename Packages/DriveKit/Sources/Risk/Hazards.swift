@@ -41,6 +41,16 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
     case shortHeadway = "headway"
     /// The car ahead is slowing sharply.
     case leadBraking = "lead_braking"
+    /// Driving over the last speed limit read from a sign (M3).
+    case speeding
+    /// A red light ahead and the car not slowing enough to stop (M3).
+    case redLight = "red_light"
+    /// A STOP sign ahead, approached fast (M3).
+    case stopAhead = "stop_sign"
+    /// Pedestrian crossing or school sign ahead at speed (M3).
+    case crossingAhead = "crossing"
+    /// Drifting over a lane line without slowing (M3).
+    case laneDeparture = "lane_departure"
 
     /// Short pt-PT text for the alert pill and voice.
     public var text: String {
@@ -49,6 +59,11 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .brakeNow: "Trave!"
         case .shortHeadway: "Distância curta"
         case .leadBraking: "Carro à frente a travar"
+        case .speeding: "Acima do limite"
+        case .redLight: "Sinal vermelho"
+        case .stopAhead: "STOP à frente"
+        case .crossingAhead: "Passadeira"
+        case .laneDeparture: "Saída de faixa"
         }
     }
 
@@ -59,6 +74,11 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .brakeNow: "Brake now"
         case .shortHeadway: "Short following distance"
         case .leadBraking: "Lead vehicle braking"
+        case .speeding: "Over the speed limit"
+        case .redLight: "Red light ahead"
+        case .stopAhead: "Stop sign ahead"
+        case .crossingAhead: "Pedestrian crossing ahead"
+        case .laneDeparture: "Lane departure"
         }
     }
 }

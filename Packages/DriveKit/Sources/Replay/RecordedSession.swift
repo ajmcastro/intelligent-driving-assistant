@@ -12,6 +12,8 @@ public struct RecordedSession: Sendable {
     public let devices: [DeviceSample]
     /// Detections made live while recording (M1+); empty for older sessions.
     public let detections: [DetectionFrame]
+    /// Lanes, lights and signs seen live (M3); empty for older sessions.
+    public let road: [RoadFrame]
 
     public init(folder: URL) throws {
         self.folder = folder
@@ -25,6 +27,13 @@ public struct RecordedSession: Sendable {
         devices = try JSONLines.readIfPresent(DeviceSample.self, from: url(SessionLayout.device))
         detections = try JSONLines.readIfPresent(DetectionFrame.self, from: url(SessionLayout.detections))
             .sorted { $0.t < $1.t }
+        road = try JSONLines.readIfPresent(RoadFrame.self, from: url(SessionLayout.road)).sorted { $0.t < $1.t }
+    }
+
+    /// The road frame analysed together with the detection frame at `t` (same timestamp), if any.
+    public func road(exactlyAt t: Double) -> RoadFrame? {
+        let i = Self.firstIndex(road, atOrAfter: t - 1e-6, time: \.t)
+        return i < road.count && abs(road[i].t - t) < 1e-6 ? road[i] : nil
     }
 
     public var videoURL: URL { folder.appending(path: SessionLayout.video) }

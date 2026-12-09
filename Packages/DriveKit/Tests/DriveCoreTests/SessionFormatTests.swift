@@ -61,3 +61,31 @@ import Testing
         #expect(c.wallTime(fromHost: 50) == 150)
     }
 }
+
+@Suite struct RoadFormatTests {
+    @Test func roadFrameUsesShortKeysAndRoundTrips() throws {
+        let f = RoadFrame(t: 1.5, i: 3, ms: 4.2,
+                          signs: [SignDetection(cls: .speedLimit50, p: 0.9, pd: 0.7, x: 0.6, y: 0.2, w: 0.03, h: 0.05)],
+                          lights: [LightDetection(state: .red, p: 0.8, x: 0.5, y: 0.1, w: 0.01, h: 0.03)],
+                          lanes: [LanePolyline(pts: [[0.2, 0.9], [0.4, 0.6]], p: 0.7)], drivable: 0.95)
+        let json = String(decoding: try JSONEncoder().encode(f), as: UTF8.self)
+        #expect(json.contains("\"c\":\"speed_limit_50\""))
+        #expect(json.contains("\"s\":\"red\""))
+        #expect(try JSONDecoder().decode(RoadFrame.self, from: Data(json.utf8)) == f)
+        #expect(SignClass.speedLimit120.speedLimit == 120)
+        #expect(SignClass.stop.speedLimit == nil)
+    }
+
+    @Test func markingsAreOptionalAndRoundTrip() throws {
+        let old = #"{"t":1,"signs":[],"lights":[],"lanes":[]}"#
+        #expect(try JSONDecoder().decode(RoadFrame.self, from: Data(old.utf8)).markings == nil)
+        let f = RoadFrame(t: 2, markings: [
+            RoadMarking(kind: .crossing, p: 0.8, near: [[0.2, 0.7], [0.8, 0.7]], far: [[0.25, 0.64], [0.75, 0.64]]),
+            RoadMarking(kind: .stopLine, p: 0.7, near: [[0.4, 0.8], [0.6, 0.8]]),
+        ])
+        let json = String(decoding: try JSONEncoder().encode(f), as: UTF8.self)
+        #expect(json.contains(#""c":"stop_line""#))
+        #expect(try JSONDecoder().decode(RoadFrame.self, from: Data(json.utf8)) == f)
+        #expect(!RoadFrame(t: 0).isEmpty == false)
+    }
+}

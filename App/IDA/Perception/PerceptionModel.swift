@@ -45,16 +45,23 @@ final class PerceptionModel {
     private(set) var status: Status = .loading
     /// Latest detections and the host time they arrived.
     private(set) var latest: DetectionFrame?
+    /// Latest lanes, lights and signs (M3), when road models are bundled.
+    private(set) var latestRoad: RoadFrame?
+    /// Which road models are loaded ("lanes · lights · signs"), empty when none.
+    private(set) var roadModels = ""
     private(set) var latestArrival: Double = 0
     private(set) var perf = PerfMeter.Snapshot()
     var enabled = true {
         didSet {
             inlet.set(enabled: enabled)
-            if !enabled { latest = nil }
+            if !enabled {
+                latest = nil
+                latestRoad = nil
+            }
         }
     }
     /// Called on the main actor with every result, e.g. to log it while recording.
-    var onResult: ((DetectionFrame) -> Void)?
+    var onResult: ((DetectionFrame, RoadFrame?) -> Void)?
 
     /// Thread-safe entry point for frames (see `PerceptionInlet`).
     let inlet = PerceptionInlet()
@@ -72,7 +79,9 @@ final class PerceptionModel {
                 status = .noModel
                 return
             }
-            let engine = PerceptionEngine(detector: detector) { [weak self] result, latencyMs in
+            let road = await Self.sharedRoadReader()
+            roadModels = road?.summary ?? ""
+            let engine = PerceptionEngine(detector: detector, road: road) { [weak self] result, latencyMs in
                 Task { @MainActor in self?.handle(result, latencyMs: latencyMs) }
             }
             inlet.set(engine: engine)
@@ -85,12 +94,14 @@ final class PerceptionModel {
     func stop() {
         inlet.set(engine: nil)
         latest = nil
+        latestRoad = nil
     }
 
     /// Forget the current result (after a seek in replay).
     func reset() {
         inlet.clearPending()
         latest = nil
+        latestRoad = nil
     }
 
     /// Recomputes the performance figures (call about once a second).
@@ -98,16 +109,27 @@ final class PerceptionModel {
         perf = meter.snapshot(now: HostClock.now())
     }
 
-    private func handle(_ result: DetectionFrame, latencyMs: Double) {
+    private func handle(_ result: PerceptionResult, latencyMs: Double) {
         guard enabled else { return }
         let now = HostClock.now()
-        latest = result
+        latest = result.detections
+        latestRoad = result.road
         latestArrival = now
-        meter.add(resultTime: now, inferMs: result.ms ?? 0, latencyMs: latencyMs)
-        onResult?(result)
+        meter.add(resultTime: now, inferMs: (result.detections.ms ?? 0) + (result.road?.ms ?? 0), latencyMs: latencyMs)
+        onResult?(result.detections, result.road)
     }
 
-    // MARK: - Shared model
+    // MARK: - Shared models
+
+    private static var roadTask: Task<RoadReader?, Never>?
+
+    /// Lane, light and sign models, loaded once. Missing ones are skipped (see `RoadReader`).
+    private static func sharedRoadReader() async -> RoadReader? {
+        if let task = roadTask { return await task.value }
+        let task = Task.detached(priority: .userInitiated) { await RoadReader.bundled() }
+        roadTask = task
+        return await task.value
+    }
 
     private static var detectorTask: Task<Detector?, Error>?
 

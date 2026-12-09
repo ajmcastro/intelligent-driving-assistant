@@ -78,17 +78,33 @@ public struct WorldModel: Sendable {
     }
 
     public var config: Config
+    /// Lane lines in metres (M3).
+    public var lanes = LaneTracker()
+    /// Crossings and stop lines in metres (M3).
+    public var markings = MarkingTracker()
     private var states: [Int: TrackState] = [:]
 
     public init(config: Config) {
         self.config = config
     }
 
-    public mutating func reset() { states = [:] }
+    public mutating func reset() {
+        states = [:]
+        lanes.reset()
+        markings.reset()
+    }
 
-    /// Places `tracks` (all at time `ego.t`) in the car's frame.
-    public mutating func update(tracks: [Track], ego: EgoState, intrinsics k: CameraIntrinsics) -> WorldSnapshot {
-        let path = EgoPath.from(ego: ego, car: config.car)
+    /// Places `tracks` (all at time `ego.t`) in the car's frame. `road` (lane lines, M3) bends the
+    /// ego path along the lane when the lines are seen far enough.
+    public mutating func update(tracks: [Track], ego: EgoState, intrinsics k: CameraIntrinsics,
+                                road: RoadFrame? = nil) -> WorldSnapshot {
+        let laneGeometry = lanes.update(road, t: ego.t, cameraHeight: config.car.cameraHeight, pitch: ego.pitch,
+                                        intrinsics: k)
+        var path = EgoPath.from(ego: ego, car: config.car)
+        if let k = laneGeometry?.curvature, (ego.speed ?? 0) > 5 {
+            // Lanes show the bend ahead; the yaw rate only the current turn. Trust lanes more.
+            path.curvature = 0.7 * max(-0.05, min(0.05, k)) + 0.3 * path.curvature
+        }
         var objects: [WorldObject] = []
         let alive = Set(tracks.map(\.id))
         states = states.filter { alive.contains($0.key) }
@@ -99,7 +115,10 @@ public struct WorldModel: Sendable {
         }
         objects.sort { $0.distance < $1.distance }
         let lead = objects.first { $0.inPath && $0.isVehicle && $0.distance > 0 }
-        return WorldSnapshot(t: ego.t, ego: ego, path: path, objects: objects, leadID: lead?.id)
+        let ground = markings.update(road, t: ego.t, speed: ego.speed, cameraHeight: config.car.cameraHeight,
+                                     pitch: ego.pitch, intrinsics: k)
+        return WorldSnapshot(t: ego.t, ego: ego, path: path, objects: objects, leadID: lead?.id, lanes: laneGeometry,
+                             markings: ground)
     }
 
     // MARK: - One object

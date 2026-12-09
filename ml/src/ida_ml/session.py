@@ -31,6 +31,7 @@ STREAMS = (
     "perf",
     "tracks",
     "alerts",
+    "road",
 )
 # Columns of the one-row-per-object detections table.
 DETECTION_COLUMNS = ["t", "i", "ms", "c", "p", "x", "y", "w", "h"]
@@ -79,6 +80,8 @@ class Session:
             return detections_table(rows)
         if name == "tracks":
             return tracks_table(rows)
+        if name == "road":
+            return road_table(rows)
         df = pd.json_normalize(rows) if name == "frames" else pd.DataFrame(rows)
         if "t" not in df:
             return df
@@ -124,6 +127,23 @@ class Session:
     def alerts(self) -> pd.DataFrame:
         """Alert events: ``event`` start/escalate/end, ``kind``, ``level``, ``obj``, ``d``, ``ttc``."""
         return self.stream("alerts")
+
+    @cached_property
+    def road(self) -> pd.DataFrame:
+        """Signs and traffic lights read from the road (M3), one row per object (see :func:`road_table`)."""
+        return self.stream("road")
+
+    @cached_property
+    def lanes(self) -> pd.DataFrame:
+        """Lane-line polylines and the drivable share, one row per line (see :func:`lanes_table`)."""
+        rows = read_jsonl(self.path / "road.jsonl")
+        return lanes_table(rows) if rows else pd.DataFrame()
+
+    @cached_property
+    def markings(self) -> pd.DataFrame:
+        """Zebra crossings and stop lines read from the road, one row each (see :func:`markings_table`)."""
+        rows = read_jsonl(self.path / "road.jsonl")
+        return markings_table(rows) if rows else pd.DataFrame(columns=MARKING_COLUMNS)
 
     @property
     def start_time(self) -> float | None:
@@ -243,6 +263,63 @@ def tracks_table(rows: list[dict]) -> pd.DataFrame:
             row.update(bx=b.get("x"), by=b.get("y"), bw=b.get("w"), bh=b.get("h"))
             out.append({**base, **row, "lead": o.get("id") == r.get("lead")})
     df = pd.DataFrame(out, columns=TRACK_COLUMNS)
+    return df.sort_values("t", kind="stable").reset_index(drop=True)
+
+
+ROAD_COLUMNS = ["t", "i", "ms", "kind", "c", "p", "pd", "x", "y", "w", "h"]
+LANE_COLUMNS = ["t", "i", "drivable", "line", "p", "pts"]
+MARKING_COLUMNS = ["t", "i", "c", "p", "near", "far"]
+
+
+def road_table(rows: list[dict]) -> pd.DataFrame:
+    """One row per sign or traffic light from ``road.jsonl`` rows.
+
+    ``kind`` is ``sign`` or ``light``; ``c`` is the sign class (``speed_limit_50``, ``stop``…) or
+    the light state (red/yellow/green/off); ``p`` the classifier confidence, ``pd`` the sign
+    detector's (NaN for lights). Boxes are normalised, top-left origin. Frames with nothing read
+    are kept as one row with ``kind`` missing, so ``ms`` covers every analysed frame.
+    """
+    out = []
+    for r in rows:
+        base = {"t": float(r["t"]), "i": r.get("i"), "ms": r.get("ms")}
+        objs = [("sign", o, o.get("c")) for o in r.get("signs") or []]
+        objs += [("light", o, o.get("s")) for o in r.get("lights") or []]
+        if not objs:
+            out.append(base)
+        for kind, o, c in objs:
+            box = {k: o.get(k) for k in ("p", "pd", "x", "y", "w", "h")}
+            out.append({**base, "kind": kind, "c": c, **box})
+    df = pd.DataFrame(out, columns=ROAD_COLUMNS)
+    return df.sort_values("t", kind="stable").reset_index(drop=True)
+
+
+def lanes_table(rows: list[dict]) -> pd.DataFrame:
+    """One row per lane-line polyline from ``road.jsonl`` rows: ``line`` (index in the frame),
+    ``p`` (mean probability), ``pts`` (list of normalised ``[x, y]``, near to far), plus the frame's
+    ``drivable`` share. Frames without lines are kept with ``line`` missing."""
+    out = []
+    for r in rows:
+        base = {"t": float(r["t"]), "i": r.get("i"), "drivable": r.get("drivable")}
+        lanes = r.get("lanes") or []
+        if not lanes:
+            out.append(base)
+        for k, lane in enumerate(lanes):
+            out.append({**base, "line": k, "p": lane.get("p"), "pts": lane.get("pts")})
+    df = pd.DataFrame(out, columns=LANE_COLUMNS)
+    return df.sort_values("t", kind="stable").reset_index(drop=True)
+
+
+def markings_table(rows: list[dict]) -> pd.DataFrame:
+    """One row per road marking from ``road.jsonl`` rows: ``c`` (``crossing`` or ``stop_line``),
+    ``p``, ``near`` and ``far`` edges (two normalised ``[x, y]`` points, left first; ``far`` only for
+    crossings). Frames without markings (or written before markings existed) add no rows."""
+    out = [
+        {"t": float(r["t"]), "i": r.get("i"), "c": m.get("c"), "p": m.get("p"),
+         "near": m.get("near"), "far": m.get("far")}
+        for r in rows
+        for m in r.get("markings") or []
+    ]  # fmt: skip
+    df = pd.DataFrame(out, columns=MARKING_COLUMNS)
     return df.sort_values("t", kind="stable").reset_index(drop=True)
 
 

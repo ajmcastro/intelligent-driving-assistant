@@ -1,3 +1,4 @@
+import CoreGraphics
 import DriveCore
 import Foundation
 
@@ -40,7 +41,87 @@ public struct RoadScene: Sendable, Equatable {
         }
     }
 
+    /// A lane line in metres: x(z) = c0 + c1·z + c2·z² for zMin…zMax.
+    public struct Lane: Sendable, Equatable {
+        public enum Kind: Sendable, Equatable { case left, right, other }
+        public var c0: Double, c1: Double, c2: Double
+        public var zMin: Double, zMax: Double
+        public var kind: Kind
+        /// Set when the car is drifting over this line.
+        public var severity: Severity?
+
+        public init(c0: Double, c1: Double, c2: Double, zMin: Double, zMax: Double, kind: Kind, severity: Severity? = nil) {
+            self.c0 = c0
+            self.c1 = c1
+            self.c2 = c2
+            self.zMin = zMin
+            self.zMax = zMax
+            self.kind = kind
+            self.severity = severity
+        }
+
+        public func x(at z: Double) -> Double { c0 + c1 * z + c2 * z * z }
+    }
+
+    /// A traffic sign read recently.
+    public struct Sign: Sendable, Equatable, Identifiable {
+        public var id: Int
+        public var cls: SignClass
+        public var distance: Double?
+        /// Box in the latest image (normalised, top-left origin), nil once out of view.
+        public var box: CGRect?
+
+        public init(id: Int, cls: SignClass, distance: Double? = nil, box: CGRect? = nil) {
+            self.id = id
+            self.cls = cls
+            self.distance = distance
+            self.box = box
+        }
+    }
+
+    /// A crossing or stop line on the road ahead (m from the camera).
+    public struct Marking: Sendable, Equatable, Identifiable {
+        public var id: Int
+        public var kind: MarkingKind
+        /// Near edge and, for crossings, far edge (forward distance, m).
+        public var near: Double
+        public var far: Double?
+        /// Lateral extent (m, right positive).
+        public var left: Double
+        public var right: Double
+        /// Set when an alert is about it (STOP line approached fast, crossing ahead).
+        public var severity: Severity?
+
+        public init(id: Int, kind: MarkingKind, near: Double, far: Double? = nil, left: Double, right: Double,
+                    severity: Severity? = nil) {
+            self.id = id
+            self.kind = kind
+            self.near = near
+            self.far = far
+            self.left = left
+            self.right = right
+            self.severity = severity
+        }
+
+        /// Depth along the road (m): a crossing's width, a stop line's paint (~40 cm).
+        public var depth: Double { far.map { max(0.4, $0 - near) } ?? 0.4 }
+    }
+
     public var objects: [Object]
+    /// Crossings and stop lines (M3), nearest first.
+    public var markings: [Marking] = []
+    /// Lane lines (M3), ego lane first.
+    public var lanes: [Lane] = []
+    /// Signs read in the last few seconds, newest first.
+    public var signs: [Sign] = []
+    /// Current speed limit (km/h) and whether the car is over it.
+    public var speedLimit: Int?
+    /// The limit is the road type's default (town 50, motorway 120…), not a sign that was read.
+    public var speedLimitAssumed = false
+    public var speeding: Severity?
+    /// The traffic light ahead, if one applies.
+    public var light: LightState?
+    public var lightDistance: Double?
     /// Ego path: curvature (1/m, positive right) and half width (m).
     public var pathCurvature: Double
     public var pathHalfWidth: Double
@@ -67,6 +148,14 @@ public struct RoadScene: Sendable, Equatable {
 
     public var lead: Object? { objects.first(where: \.isLead) }
 
+    /// The ego lane's centre at z when both lines are seen.
+    public func laneCentre(at z: Double) -> Double? {
+        guard let l = lanes.first(where: { $0.kind == .left }), let r = lanes.first(where: { $0.kind == .right }) else {
+            return nil
+        }
+        return (l.x(at: z) + r.x(at: z)) / 2
+    }
+
     /// Lateral position of the path centre at forward distance z.
     public func pathCentre(at z: Double) -> Double { pathCurvature * z * z / 2 }
 
@@ -78,6 +167,25 @@ public struct RoadScene: Sendable, Equatable {
         Object(id: 3, cls: .person, distance: 14, lateral: 4.2, halfWidth: 0.3),
         Object(id: 4, cls: .car, distance: 55, lateral: 0.3, halfWidth: 0.9),
     ], pathCurvature: 0.002, pathSeverity: .caution, egoSpeed: 13.9, cameraHeight: 1.35, pitch: 0.03)
+        .with { s in
+            s.lanes = [Lane(c0: -1.75, c1: 0, c2: 0.0008, zMin: 4, zMax: 45, kind: .left),
+                       Lane(c0: 1.72, c1: 0, c2: 0.0008, zMin: 4, zMax: 45, kind: .right),
+                       Lane(c0: -5.2, c1: 0, c2: 0.0008, zMin: 6, zMax: 35, kind: .other)]
+            s.signs = [Sign(id: 1, cls: .speedLimit50, distance: 31, box: CGRect(x: 0.74, y: 0.3, width: 0.025, height: 0.044)),
+                       Sign(id: 2, cls: .pedestrianCrossing)]
+            s.speedLimit = 50
+            s.markings = [Marking(id: 1, kind: .crossing, near: 26, far: 30, left: -5.4, right: 1.9),
+                          Marking(id: 2, kind: .stopLine, near: 24.5, left: -1.75, right: 1.7)]
+            s.light = .red
+            s.lightDistance = 60
+        }
+
+    /// A modified copy.
+    public func with(_ change: (inout RoadScene) -> Void) -> RoadScene {
+        var copy = self
+        change(&copy)
+        return copy
+    }
 }
 
 extension DriveTheme {

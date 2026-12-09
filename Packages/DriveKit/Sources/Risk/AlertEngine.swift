@@ -15,6 +15,8 @@ public struct ActiveAlert: Sendable, Equatable, Identifiable, Codable {
     public var started: Double
     /// Last time the hazard was seen.
     public var updated: Double
+    /// The rule's figure (TTC, headway, km/h over the limit, ...).
+    public var value: Double?
 
     public var text: String { kind.text }
 }
@@ -58,6 +60,10 @@ public struct AlertEngine: Sendable {
         public var headwayPersist = 3.0
         /// A braking lead car is time-critical: alert quickly.
         public var leadBrakingPersist = 0.2
+        /// Overtaking or a short spell over the limit is normal: speeding must last.
+        public var speedingPersist = 3.0
+        /// Seconds before the same road alert (speeding, stop, crossing, lane) may repeat.
+        public var roadCooldown = 15.0
         public var minDisplay = 1.5
         public var release = 0.7
         public var cooldown = 4.0
@@ -119,6 +125,7 @@ public struct AlertEngine: Sendable {
                 a.distance = h.distance
                 a.ttc = h.ttc
                 a.side = h.side
+                a.value = h.value
                 if h.level > a.level {
                     a.level = h.level
                     events.append(event(.escalate, a, h, t))
@@ -129,6 +136,9 @@ public struct AlertEngine: Sendable {
             let needed = switch h.kind {
             case .shortHeadway: config.headwayPersist
             case .leadBraking: config.leadBrakingPersist
+            case .speeding: config.speedingPersist
+            case .laneDeparture: 0.3
+            case .redLight, .stopAhead, .crossingAhead: 0.25
             default: config.persist[h.level] ?? 0.2
             }
             let sustained = t - pending[key]!.since >= needed
@@ -136,7 +146,8 @@ public struct AlertEngine: Sendable {
             let outranked = h.objectID.map { (strongest[$0] ?? .info) > h.level } ?? false
             if sustained, !cooling || h.level == .critical, !outranked {
                 let a = ActiveAlert(id: nextID, kind: h.kind, level: h.level, objectID: h.objectID, cls: h.cls,
-                                    distance: h.distance, ttc: h.ttc, side: h.side, started: t, updated: t)
+                                    distance: h.distance, ttc: h.ttc, side: h.side, started: t, updated: t,
+                                    value: h.value)
                 nextID += 1
                 active[key] = a
                 events.append(event(.start, a, h, t))
@@ -153,7 +164,12 @@ public struct AlertEngine: Sendable {
             let gone = t - a.updated >= config.release && t - a.started >= config.minDisplay
             if replaced || gone {
                 active[key] = nil
-                cooldownUntil[key] = t + (key.kind == .shortHeadway ? config.headwayCooldown : config.cooldown)
+                let cooldown = switch key.kind {
+                case .shortHeadway: config.headwayCooldown
+                case .speeding, .stopAhead, .crossingAhead, .laneDeparture: config.roadCooldown
+                default: config.cooldown
+                }
+                cooldownUntil[key] = t + cooldown
                 events.append(AlertEvent(t: t, event: .end, id: a.id, kind: a.kind, level: a.level, obj: a.objectID,
                                          d: a.distance, ttc: a.ttc, value: nil))
             }

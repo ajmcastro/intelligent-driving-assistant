@@ -18,18 +18,24 @@ let usage = """
       ida-replay brakes <session> [--threshold g]    Strong braking moments, to check video/sensor sync
       ida-replay demo   [--out <folder>] [--duration s] [--car cx5|cx60|mx5]
                         [--scenario <name>|all]      Generate synthetic demo session(s); scenarios:
-                                                     following, stopped-traffic, lead-braking, steady
+                                                     following, stopped-traffic, lead-braking, steady,
+                                                     road-rules, lane-drift, town
       ida-replay detect <session> [options]          Run the object detector on every frame
           --model <path>    Core ML detector (default models/detector/yolo11s-coco.mlpackage)
           --out <folder>    output (default data/detections/<session name>)
           --confidence <p>  lowest confidence kept (default 0.35)
           --no-video        skip the annotated video
+          --road [folder]   also read lanes, lights and signs → road.jsonl (models from App/IDA/Models)
                                                      Writes detections.jsonl and annotated.mov, and
                                                      compares with the live detections if present
       ida-replay risk   <session> [options]          Tracking, distance, hazards and alerts
           --detections <path>  detections.jsonl or its folder (default: live, else data/detections/<name>)
+          --road <path>        road.jsonl or its folder (default: the session's, from recording)
           --out <folder>       output (default data/risk/<session name>)
                                                      Writes tracks.jsonl and alerts.jsonl; checks labels.json
+      ida-replay markings <image-folder> [options]   Crossing / stop-line finder on still images (JSON lines)
+          --models <folder> lane model folder (default App/IDA/Models)
+          --min-run, --max-gap, --contrast, --band-bars, --band-rows   tuning overrides
       ida-replay eval   [<folder>]                   Run `risk` on every labelled session (default data/sessions)
                                                      and report warning times and false alerts
     """
@@ -154,6 +160,9 @@ func run(_ args: [String]) async throws {
 
     case "eval":
         try runEval(args)
+
+    case "markings":
+        try await runMarkings(args)
 
     case "help", "-h", "--help":
         print(usage)

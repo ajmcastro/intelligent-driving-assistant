@@ -2,6 +2,7 @@ import DriveCore
 import DriveUI
 import Perception
 import Scene3D
+import MapKit
 import SwiftUI
 
 /// Full-screen recorder for the windshield mount.
@@ -13,6 +14,8 @@ struct RecorderView: View {
     @State private var muted = false
     /// The 3D road scene fills the screen and the camera goes to the small panel.
     @State private var main3D = false
+    /// The 3D map panel under the picture-in-picture.
+    @State private var showMap = true
 
     /// Day or night, from the camera's exposure; passed down so every HUD component follows it.
     private var theme: DriveTheme { model.isDay ? .day : .night }
@@ -105,6 +108,17 @@ struct RecorderView: View {
         .accessibilityLabel(main3D ? "Show camera full screen" : "Show 3D view full screen")
     }
 
+    /// Heading-up 3D map with the drive's trail.
+    private var mapPanel: some View {
+        DriveMapView(position: model.location.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) },
+                     heading: model.location.flatMap { $0.course >= 0 && $0.speed > 2 ? $0.course : nil },
+                     trail: model.trail, distance: 450)
+            .frame(width: 280, height: 158)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.hairline))
+            .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
+    }
+
     private var isFresh: Bool { HostClock.now() - model.drive.lastTime < 1.5 }
 
     /// The current alert, if any, while results are fresh.
@@ -165,8 +179,11 @@ struct RecorderView: View {
             .opacity(model.isRecording ? 0.4 : 1)
             .accessibilityLabel("Back")
 
+            VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 18) {
-                SpeedReadout(metersPerSecond: model.location?.speed, size: 40)
+                SpeedReadout(metersPerSecond: model.location?.speed, limitKmh: model.drive.road.speedLimit, size: 40)
+                SpeedLimitBadge(limit: model.drive.road.speedLimit, speeding: liveScene?.speeding,
+                                assumed: model.drive.road.limitAssumed, size: 44)
                 Divider().frame(height: 34).overlay(theme.hairline)
                 HeadingReadout(degrees: model.headingDegrees ?? model.location.flatMap { $0.course >= 0 ? $0.course : nil })
                 Divider().frame(height: 34).overlay(theme.hairline)
@@ -188,6 +205,8 @@ struct RecorderView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
             .drivePanel(cornerRadius: 24)
+                RoadStrip(scene: liveScene)
+            }
 
             Spacer()
 
@@ -198,6 +217,7 @@ struct RecorderView: View {
                     }
                 }
                 if model.cameraAvailable { miniPanel }
+                if showMap, model.location != nil { mapPanel }
             }
         }
     }
@@ -234,6 +254,15 @@ struct RecorderView: View {
             Spacer(minLength: 16)
 
             VStack(spacing: 10) {
+                Button {
+                    withAnimation(.snappy) { showMap.toggle() }
+                } label: {
+                    Image(systemName: showMap ? "map.fill" : "map")
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel(showMap ? "Hide map" : "Show map")
+
                 if model.cameraAvailable {
                     Button {
                         withAnimation(.snappy) { showGuides.toggle() }
