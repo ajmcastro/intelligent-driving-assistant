@@ -41,7 +41,7 @@ App (thin SwiftUI shell over DriveKit). Run from `App/`:
 xcodebuild -project IDA.xcodeproj -scheme IDA -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' -derivedDataPath ../.build/DerivedData build
 ```
 
-Also used: `iPad Pro 11-inch (M5)`. Install/launch with `xcrun simctl install <udid> ../.build/DerivedData/Build/Products/Debug-iphonesimulator/IDA.app` and `xcrun simctl launch --terminate-running-process <udid> dev.local.ida` (bundle id is `$(IDA_BUNDLE_PREFIX).ida`). The Simulator has no camera and no motion: use Sessions → "Demo drive" (pick a scenario) to exercise replay; the synthetic video has no real objects, so choose Detections → "Recorded" to see tracking, alerts and the 3D view.
+Also used: `iPad Pro 11-inch (M5)`. Install/launch with `xcrun simctl install <udid> ../.build/DerivedData/Build/Products/Debug-iphonesimulator/IDA.app` and `xcrun simctl launch --terminate-running-process <udid> dev.local.ida` (bundle id is `$(IDA_BUNDLE_PREFIX).ida`, so it differs once `Signing.local.xcconfig` exists: launching `dev.local.ida` then opens an old build). Add `-fake-camera` to the launch to see the recorder as on a phone (no picture; recording shows a sample alert) and check its layout. The Simulator has no camera and no motion: use Sessions → "Demo drive" (pick a scenario) to exercise replay; the synthetic video has no real objects, so choose Detections → "Recorded" to see tracking, alerts and the 3D view.
 
 Python (`ml/`, uv, Python 3.12):
 

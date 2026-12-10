@@ -75,6 +75,11 @@ final class RecorderModel {
     private let daylight = OSAllocatedUnfairLock(initialState: DaylightEstimator(isDay: false))
     private let motionHistory = MotionHistory()
 
+    #if targetEnvironment(simulator)
+    /// Launch argument that shows the recorder as on a phone (no picture), to check its layout.
+    static let fakeCamera = ProcessInfo.processInfo.arguments.contains("-fake-camera")
+    #endif
+
     var isRecording: Bool { phase == .recording }
     var cameraAvailable: Bool { cameraReady }
 
@@ -96,6 +101,19 @@ final class RecorderModel {
         await perception.start()
 
         #if targetEnvironment(simulator)
+        if Self.fakeCamera {
+            cameraReady = true
+            phase = .ready
+            // The tilt moves all the time on a real phone, and redraws the HUD.
+            Task { [weak self] in
+                while let self, self.cameraReady, !Task.isCancelled {
+                    self.pitch = 0.02 * sin(HostClock.now())
+                    self.hasMotion = true
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+            return
+        }
         phase = .unavailable("The Simulator has no camera. Generate a demo drive in Sessions to try replay.")
         return
         #else
@@ -118,9 +136,14 @@ final class RecorderModel {
             // never blocks recording.
             inlet.submit(FrameInput(pixelBuffer: frame.pixelBuffer, t: frame.hostTime))
             if let recorder = active.current {
-                _ = try? recorder.appendFrame(frame.pixelBuffer, presentationTime: frame.presentationTime,
-                                              hostTime: frame.hostTime, exposure: frame.exposure, iso: frame.iso,
-                                              intrinsics: frame.intrinsics)
+                do {
+                    try recorder.appendFrame(frame.pixelBuffer, presentationTime: frame.presentationTime,
+                                             hostTime: frame.hostTime, exposure: frame.exposure, iso: frame.iso,
+                                             intrinsics: frame.intrinsics)
+                } catch {
+                    // The video can't go on (disk full, encoder lost): save what there is and say so.
+                    Task { @MainActor in await self?.stopRecording() }
+                }
             }
             let n = frameCount.next()
             if n % 30 == 1, let k = frame.intrinsics {
@@ -192,12 +215,6 @@ final class RecorderModel {
             recorder.log(TracksFrame(out.snapshot), stream: SessionLayout.tracks)
             for e in out.events { recorder.log(e, stream: SessionLayout.alerts) }
         }
-    }
-
-    /// Detection on/off also clears the tracks, so nothing stale is shown when it comes back.
-    func setDetection(enabled: Bool) {
-        perception.enabled = enabled
-        if !enabled { drive.reset() }
     }
 
     private func startTimer() {
@@ -272,6 +289,20 @@ final class RecorderModel {
             phase = .failed("Saving the session failed: \(error.localizedDescription)")
         }
         recordingStart = nil
+    }
+
+    /// The app left the screen: iOS stops the camera and may close the app, so save the recording now.
+    /// A background task asks iOS for a few more seconds to finish the file.
+    func saveBeforeBackground() async {
+        guard isRecording else { return }
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        id = app.beginBackgroundTask(withName: "Save drive") {
+            app.endBackgroundTask(id)
+            id = .invalid
+        }
+        await stopRecording()
+        if id != .invalid { app.endBackgroundTask(id) }
     }
 
     /// Stops everything (leaving the screen). Finishes a running recording first.

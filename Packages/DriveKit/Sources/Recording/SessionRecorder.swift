@@ -16,6 +16,10 @@ public final class SessionRecorder: @unchecked Sendable {
     private let logQueue = DispatchQueue(label: "ida.recorder.logs", qos: .utility)
     private var writers: [String: JSONLinesWriter] = [:]  // logQueue only
     private var logErrors = 0  // logQueue only
+    private var lastFlush = HostClock.now()  // logQueue only
+    /// Logs reach the disk at least this often (s), so a crash loses little. Slow streams such as GPS
+    /// would otherwise sit in memory for minutes.
+    private let flushInterval = 2.0
 
     // Camera queue only.
     private var frameIndex = 0
@@ -84,6 +88,11 @@ public final class SessionRecorder: @unchecked Sendable {
         logQueue.async {
             do {
                 try self.writers[stream]?.append(value)
+                let now = HostClock.now()
+                if now - self.lastFlush >= self.flushInterval {
+                    self.lastFlush = now
+                    for w in self.writers.values { try w.flush() }
+                }
             } catch {
                 self.logErrors += 1
             }
@@ -96,13 +105,14 @@ public final class SessionRecorder: @unchecked Sendable {
     }
 
     /// Closes all files and writes the final `meta.json`. Call after the camera has stopped
-    /// delivering frames.
+    /// delivering frames. If the video fails, the logs are still saved before the error is thrown.
     @discardableResult
     public func finish() async throws -> SessionMeta {
-        try await video.finish()
+        var videoError: (any Error)?
+        do { try await video.finish() } catch { videoError = error }
         let duration: Double? = if let a = firstFrameTime, let b = lastFrameTime { b - a } else { nil }
         let folder = self.folder
-        return try logQueue.sync {
+        let saved = try logQueue.sync {
             for (_, w) in writers { try w.close() }
             writers.removeAll()
             meta.duration = duration
@@ -113,5 +123,7 @@ public final class SessionRecorder: @unchecked Sendable {
             try meta.write(to: folder)
             return meta
         }
+        if let videoError { throw videoError }
+        return saved
     }
 }

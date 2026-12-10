@@ -40,16 +40,7 @@ struct SessionsView: View {
         }
         .navigationDestination(for: SessionSummary.self) { SessionReplayView(summary: $0) }
         .onAppear { app.refreshSessions() }
-        .confirmationDialog(
-            "Delete this session permanently?", isPresented: .init(
-                get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-            titleVisibility: .visible, presenting: pendingDelete
-        ) { session in
-            Button("Delete \(session.meta.sessionId)", role: .destructive) { app.delete(session) }
-        } message: { session in
-            Text("The video and all sensor logs (\(DriveFormat.bytes(session.sizeBytes))) are removed from this "
-                 + "iPhone. This cannot be undone.")
-        }
+        .confirmDelete($pendingDelete) { app.delete($0) }
     }
 
     private var list: some View {
@@ -60,11 +51,20 @@ struct SessionsView: View {
                         SessionCard(session: session)
                     }
                     .buttonStyle(.plain)
-                    .contextMenu {
-                        ShareLink(item: session.url) { Label("Share folder", systemImage: "square.and.arrow.up") }
-                        Button(role: .destructive) { pendingDelete = session } label: {
-                            Label("Delete…", systemImage: "trash")
+                    .contextMenu { SessionActions(session: session) { pendingDelete = session } }
+                    // On top of the link, not inside it, so a tap here doesn't open the drive.
+                    .overlay(alignment: .bottomTrailing) {
+                        Menu {
+                            SessionActions(session: session) { pendingDelete = session }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(theme.accent)
+                                .frame(width: 52, height: 48)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Share or delete")
                     }
                 }
             }

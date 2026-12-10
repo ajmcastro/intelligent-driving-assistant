@@ -208,12 +208,80 @@ final class ReplayModel {
     var device: DeviceSample? { hostTime.flatMap { session?.device(at: $0) } }
 }
 
+/// Playback of one drive: the toolbar and dialogs around `ReplayStage`.
+///
+/// SwiftUI note: a view is redrawn when a value its own `body` reads changes. The moving values (time,
+/// scene, alerts) are read only in `ReplayStage`; if this body read them, the toolbar would be rebuilt
+/// many times a second and an open menu would lose taps.
 struct SessionReplayView: View {
-    @Environment(\.driveTheme) private var theme
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     var summary: SessionSummary
     @State private var model = ReplayModel()
+    @State private var pendingDelete: SessionSummary?
     @State private var showGuides = true
     @State private var muted = false
+
+    var body: some View {
+        ReplayStage(summary: summary, model: model, showGuides: showGuides)
+        .navigationTitle(summary.meta.created.formatted(date: .abbreviated, time: .shortened))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbar }
+        .confirmDelete($pendingDelete) { session in
+            model.stop()
+            model.player.replaceCurrentItem(with: nil)  // let go of the file so its space is freed
+            app.delete(session)
+            dismiss()
+        }
+        .task { await model.load(summary.url) }
+        .onDisappear { model.stop() }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Picker("Detections", selection: $model.detectionSource) {
+                    ForEach(ReplayModel.DetectionSource.allCases, id: \.self) { source in
+                        Text(source.rawValue).tag(source)
+                    }
+                }
+            } label: {
+                Image(systemName: model.detectionSource == .off ? "eye.slash" : "viewfinder")
+            }
+            .accessibilityLabel("Detections")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                muted.toggle()
+                model.drive.sounder.muted = muted
+            } label: {
+                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            }
+            .accessibilityLabel(muted ? "Turn alert sounds on" : "Mute alert sounds")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { showGuides.toggle() } label: {
+                Image(systemName: showGuides ? "ruler.fill" : "ruler")
+            }
+            .accessibilityLabel(showGuides ? "Hide guides" : "Show guides")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                SessionActions(session: summary) { pendingDelete = summary }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel("Share or delete")
+        }
+    }
+}
+
+/// The video or 3D scene with everything that moves with it.
+private struct ReplayStage: View {
+    @Environment(\.driveTheme) private var theme
+    var summary: SessionSummary
+    var model: ReplayModel
+    var showGuides: Bool
     /// The 3D road scene fills the screen and the video goes to the small panel.
     @State private var main3D = false
 
@@ -263,11 +331,6 @@ struct SessionReplayView: View {
                 Text(error).padding().drivePanel()
             }
         }
-        .navigationTitle(summary.meta.created.formatted(date: .abbreviated, time: .shortened))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbar }
-        .task { await model.load(summary.url) }
-        .onDisappear { model.stop() }
     }
 
     /// Video with the horizon guide and the AR world overlay.
@@ -309,35 +372,6 @@ struct SessionReplayView: View {
         .onTapGesture { withAnimation(.snappy) { main3D.toggle() } }
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(main3D ? "Show video full screen" : "Show 3D view full screen")
-    }
-
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Picker("Detections", selection: $model.detectionSource) {
-                    ForEach(ReplayModel.DetectionSource.allCases, id: \.self) { source in
-                        Text(source.rawValue).tag(source)
-                    }
-                }
-            } label: {
-                Image(systemName: model.detectionSource == .off ? "eye.slash" : "viewfinder")
-            }
-            .accessibilityLabel("Detections")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                muted.toggle()
-                model.drive.sounder.muted = muted
-            } label: {
-                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-            }
-            .accessibilityLabel(muted ? "Turn alert sounds on" : "Mute alert sounds")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button { showGuides.toggle() } label: {
-                Image(systemName: showGuides ? "ruler.fill" : "ruler")
-            }
-        }
     }
 
     private var hud: some View {

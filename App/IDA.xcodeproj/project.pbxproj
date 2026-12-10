@@ -231,6 +231,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "IDA records the road ahead through the windshield to detect road users, signs and hazards.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "IDA logs position, speed and heading with each drive.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "IDA uses the motion sensors to measure the camera tilt and the car's braking and acceleration.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "IDA saves a drive video to Photos when you choose Save Video.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIFileSharingEnabled = YES;
@@ -265,6 +266,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "IDA records the road ahead through the windshield to detect road users, signs and hazards.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "IDA logs position, speed and heading with each drive.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "IDA uses the motion sensors to measure the camera tilt and the car's braking and acceleration.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "IDA saves a drive video to Photos when you choose Save Video.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIFileSharingEnabled = YES;

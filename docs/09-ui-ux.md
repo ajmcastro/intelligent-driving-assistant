@@ -76,6 +76,11 @@ This view is often *easier* than video: it removes clutter and shows only what m
 └─────────────────────────────────────────────────────────┘
 ```
 
+Recorder rules (from the first run on a real iPhone, where a landscape screen is only ~440 pt high):
+panels are independent layers pinned to the edges, never one tall stack; the right edge is reserved for
+sound, record and options, always on screen; the phone shows one small panel (3D view or map); while
+recording, the aiming guides are hidden and only status that needs attention is shown.
+
 **iPad Pro 11" (M5 milestone)**
 ```
 ┌─────────────────────────────────────────────────────────────┐

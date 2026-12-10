@@ -9,13 +9,19 @@ import SwiftUI
 struct RecorderView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = RecorderModel()
     @State private var showGuides = true
     @State private var muted = false
     /// The 3D road scene fills the screen and the camera goes to the small panel.
     @State private var main3D = false
-    /// The 3D map panel under the picture-in-picture.
-    @State private var showMap = true
+    /// What the small panel shows on a phone (an iPad has room for both).
+    @State private var panel = SmallPanel.scene
+    @State private var confirmLeave = false
+
+    enum SmallPanel: String, CaseIterable {
+        case scene = "3D view", map = "Map", none = "No panel"
+    }
 
     /// Day or night, from the camera's exposure; passed down so every HUD component follows it.
     private var theme: DriveTheme { model.isDay ? .day : .night }
@@ -25,19 +31,25 @@ struct RecorderView: View {
             theme.background.ignoresSafeArea()
             cameraLayer
             alertGlow
-            VStack(spacing: 0) {
-                topBar
-                Spacer()
-                bottomBar
-            }
-            .padding(DriveMetrics.gutter)
+            hud
         }
         .environment(\.driveTheme, theme)
         .animation(.easeInOut(duration: 0.8), value: model.isDay)
         .animation(.snappy(duration: 0.25), value: currentAlert)
+        .animation(.snappy, value: model.isRecording)
+        .onChange(of: model.isRecording) { _, recording in
+            showGuides = !recording  // the guides are for aiming the phone; keep the road clear after that
+        }
+        .alert("Stop recording?", isPresented: $confirmLeave) {
+            Button("Stop, save and leave") { dismiss() }  // onDisappear finishes the recording
+            Button("Keep recording", role: .cancel) {}
+        }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task { await model.prepare(car: app.selectedCar) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { Task { await model.saveBeforeBackground() } }
+        }
         .onDisappear {
             let model = self.model
             Task { await model.shutdown(); app.refreshSessions() }
@@ -91,7 +103,7 @@ struct RecorderView: View {
                 }
             }
         }
-        .frame(width: 280, height: 158)
+        .frame(width: panelSize.width, height: panelSize.height)
         .background(theme.background)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.hairline))
@@ -113,7 +125,7 @@ struct RecorderView: View {
         DriveMapView(position: model.location.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) },
                      heading: model.location.flatMap { $0.course >= 0 && $0.speed > 2 ? $0.course : nil },
                      trail: model.trail, distance: 450)
-            .frame(width: 280, height: 158)
+            .frame(width: panelSize.width, height: panelSize.height)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.hairline))
             .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
@@ -123,6 +135,12 @@ struct RecorderView: View {
 
     /// The current alert, if any, while results are fresh.
     private var currentAlert: AlertPresentation? {
+        #if targetEnvironment(simulator)
+        if RecorderModel.fakeCamera, model.isRecording {
+            return AlertPresentation(id: 1, title: "Sinal vermelho", detail: "31 m", severity: .warning,
+                                     systemImage: "hand.raised.fill", side: .centre)
+        }
+        #endif
         guard model.perception.enabled, isFresh else { return nil }
         return model.drive.alert
     }
@@ -166,141 +184,189 @@ struct RecorderView: View {
         }
     }
 
-    // MARK: - Bars
+    // MARK: - HUD
 
-    private var topBar: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.glass)
-            .disabled(model.isRecording)
-            .opacity(model.isRecording ? 0.4 : 1)
-            .accessibilityLabel("Back")
+    private let panelSize = CGSize(width: 240, height: 135)
 
-            VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 18) {
-                SpeedReadout(metersPerSecond: model.location?.speed, limitKmh: model.drive.road.speedLimit, size: 40)
-                SpeedLimitBadge(limit: model.drive.road.speedLimit, speeding: liveScene?.speeding,
-                                assumed: model.drive.road.limitAssumed, size: 44)
-                Divider().frame(height: 34).overlay(theme.hairline)
-                HeadingReadout(degrees: model.headingDegrees ?? model.location.flatMap { $0.course >= 0 ? $0.course : nil })
-                Divider().frame(height: 34).overlay(theme.hairline)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(app.selectedCar.name)
-                        TimelineView(.everyMinute) { ctx in
-                            Text(ctx.date, format: .dateTime.hour().minute())
-                                .foregroundStyle(theme.textSecondary)
-                        }
-                    }
-                    .font(DriveFont.label(12)).monospacedDigit().foregroundStyle(theme.textPrimary)
-                    Text(model.hasMotion
-                         ? "Pitch \(DriveFormat.degrees(model.pitch)) · Roll \(DriveFormat.degrees(model.roll))"
-                         : "No motion data")
-                        .font(DriveFont.label(11)).monospacedDigit().foregroundStyle(theme.textSecondary)
+    /// The HUD is built from independent layers pinned to the screen's edges, so no panel can push
+    /// another one (or the controls) off the screen. A phone in landscape is only ~440 pt high.
+    ///
+    /// SwiftUI note: in a `ZStack`, each child gets the whole area and is placed by its own frame
+    /// alignment; in one `VStack`, children share the height and overflow when they don't fit.
+    private var hud: some View {
+        GeometryReader { geo in
+            let roomy = geo.size.height > 600  // iPad
+            HStack(spacing: DriveMetrics.spacing) {
+                ZStack {
+                    topLeft.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    sidePanels(both: roomy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    status.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    alertPill.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
+                controls(choosePanel: !roomy)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .drivePanel(cornerRadius: 24)
+            .padding(.vertical, DriveMetrics.spacing)
+            .padding(.horizontal, 4)
+        }
+    }
+
+    private var topLeft: some View {
+        HStack(alignment: .top, spacing: DriveMetrics.spacing) {
+            roundButton("chevron.left", label: "Back") {
+                if model.isRecording { confirmLeave = true } else { dismiss() }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 16) {
+                    SpeedReadout(metersPerSecond: model.location?.speed, limitKmh: model.drive.road.speedLimit, size: 40)
+                    SpeedLimitBadge(limit: model.drive.road.speedLimit, speeding: liveScene?.speeding,
+                                    assumed: model.drive.road.limitAssumed, size: 44)
+                    Divider().frame(height: 34).overlay(theme.hairline)
+                    HeadingReadout(degrees: model.headingDegrees
+                                   ?? model.location.flatMap { $0.course >= 0 ? $0.course : nil })
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .drivePanel(cornerRadius: 24)
                 RoadStrip(scene: liveScene)
             }
+            .fixedSize()
+        }
+    }
 
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 10) {
-                if let start = model.recordingStart {
-                    TimelineView(.periodic(from: start, by: 1)) { ctx in
-                        RecordingBadge(elapsed: ctx.date.timeIntervalSince(start))
+    @ViewBuilder private func sidePanels(both: Bool) -> some View {
+        VStack(alignment: .trailing, spacing: 10) {
+            if both {
+                if model.cameraAvailable { miniPanel }
+                if model.location != nil { mapPanel }
+            } else if panel == .map {
+                Group {
+                    if model.location != nil {
+                        mapPanel
+                    } else {
+                        Text("Waiting for GPS").font(DriveFont.label(13)).foregroundStyle(theme.textSecondary)
+                            .frame(width: panelSize.width, height: panelSize.height)
+                            .drivePanel()
                     }
                 }
-                if model.cameraAvailable { miniPanel }
-                if showMap, model.location != nil { mapPanel }
+                .overlay(alignment: .bottomTrailing) { panelSwitch("cube", to: .scene) }
+            } else if panel == .scene, model.cameraAvailable {
+                miniPanel.overlay(alignment: .bottomTrailing) { panelSwitch("map", to: .map) }
             }
         }
     }
 
-    private var bottomBar: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
+    /// Small button in the panel's corner that flips it between the 3D view and the map.
+    private func panelSwitch(_ symbol: String, to other: SmallPanel) -> some View {
+        Button {
+            withAnimation(.snappy) { panel = other }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(.black.opacity(0.55), in: Circle())
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(other == .map ? "Show map" : "Show 3D view")
+    }
+
+    /// Bottom left. Before recording: everything needed to check the setup. While recording: the
+    /// elapsed time and only what needs attention.
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let start = model.recordingStart {
                 HStack(spacing: 8) {
-                    StatusChip(gpsText, systemImage: "location.fill", severity: gpsSeverity)
-                    StatusChip(model.thermal.rawValue.capitalized, systemImage: "thermometer.medium",
-                               severity: thermalSeverity)
-                }
-                HStack(spacing: 8) {
-                    StatusChip(DriveFormat.bytes(model.freeBytes), systemImage: "internaldrive",
-                               severity: model.freeBytes >= 0 && model.freeBytes < 5_000_000_000 ? .warning : .neutral)
-                    StatusChip(String(format: "%.0f fps", model.fps), systemImage: "camera.aperture",
-                               severity: model.cameraAvailable && model.fps < 25 ? .caution : .neutral)
-                    StatusChip(detectText, systemImage: "viewfinder", severity: detectSeverity)
-                    if model.framesDropped > 0 {
-                        StatusChip("\(model.framesDropped) dropped", systemImage: "exclamationmark.triangle",
-                                   severity: .caution)
+                    TimelineView(.periodic(from: start, by: 1)) { ctx in
+                        RecordingBadge(elapsed: ctx.date.timeIntervalSince(start))
                     }
+                    chips(checks.filter { $0.severity >= .caution })
                 }
-            }
-            .padding(10)
-            .drivePanel(cornerRadius: 22)
-
-            Spacer(minLength: 16)
-            if let a = currentAlert {
-                AlertPill(a)
-                    .id(a.id)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-            }
-            Spacer(minLength: 16)
-
-            VStack(spacing: 10) {
-                Button {
-                    withAnimation(.snappy) { showMap.toggle() }
-                } label: {
-                    Image(systemName: showMap ? "map.fill" : "map")
-                        .frame(width: 44, height: 44)
+            } else {
+                if case .failed(let why) = model.phase, model.cameraAvailable {
+                    StatusChip(why, systemImage: "exclamationmark.triangle", severity: .critical)
                 }
-                .buttonStyle(.glass)
-                .accessibilityLabel(showMap ? "Hide map" : "Show map")
-
-                if model.cameraAvailable {
-                    Button {
-                        withAnimation(.snappy) { showGuides.toggle() }
-                    } label: {
-                        Image(systemName: showGuides ? "ruler.fill" : "ruler")
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel(showGuides ? "Hide guides" : "Show guides")
-
-                    if model.perception.isReady {
-                        Button {
-                            muted.toggle()
-                            model.drive.sounder.muted = muted
-                        } label: {
-                            Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.glass)
-                        .accessibilityLabel(muted ? "Turn alert sounds on" : "Mute alert sounds")
-
-                        Button {
-                            withAnimation(.snappy) { model.setDetection(enabled: !model.perception.enabled) }
-                        } label: {
-                            Image(systemName: model.perception.enabled ? "eye.fill" : "eye.slash")
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.glass)
-                        .accessibilityLabel(model.perception.enabled ? "Turn detection off" : "Turn detection on")
-                    }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { chips(Array(checks.prefix(3))) }
+                    HStack(spacing: 8) { chips(Array(checks.dropFirst(3))) }
                 }
-                RecordButton(isRecording: model.isRecording) {
-                    Task { await model.toggleRecording(root: app.sessionsRoot, car: app.selectedCar) }
-                }
-                .disabled(!(model.phase == .ready || model.phase == .recording))
-                .opacity(model.phase == .ready || model.phase == .recording ? 1 : 0.35)
+                .padding(10)
+                .drivePanel(cornerRadius: 22)
             }
         }
+        .fixedSize()
+    }
+
+    private struct Check: Identifiable {
+        var text: String
+        var symbol: String
+        var severity: Severity
+        var id: String { symbol }
+    }
+
+    private var checks: [Check] {
+        var list = [
+            Check(text: gpsText, symbol: "location.fill", severity: gpsSeverity),
+            Check(text: model.thermal.rawValue.capitalized, symbol: "thermometer.medium", severity: thermalSeverity),
+            Check(text: model.hasMotion ? "Tilt \(DriveFormat.degrees(model.pitch)) · Roll \(DriveFormat.degrees(model.roll))"
+                  : "No motion", symbol: "level", severity: model.hasMotion ? .neutral : .caution),
+            Check(text: DriveFormat.bytes(model.freeBytes), symbol: "internaldrive",
+                  severity: model.freeBytes >= 0 && model.freeBytes < 5_000_000_000 ? .warning : .neutral),
+            Check(text: String(format: "%.0f fps", model.fps), symbol: "camera.aperture",
+                  severity: model.cameraAvailable && model.fps < 25 ? .caution : .neutral),
+            Check(text: detectText, symbol: "viewfinder", severity: detectSeverity),
+        ]
+        if model.framesDropped > 0 {
+            list.append(Check(text: "\(model.framesDropped) dropped", symbol: "exclamationmark.triangle", severity: .caution))
+        }
+        return list
+    }
+
+    private func chips(_ list: [Check]) -> some View {
+        ForEach(list) { StatusChip($0.text, systemImage: $0.symbol, severity: $0.severity) }
+    }
+
+    /// Above the status row, so the two never overlap.
+    @ViewBuilder private var alertPill: some View {
+        if let a = currentAlert {
+            AlertPill(a)
+                .id(a.id)
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                .padding(.bottom, model.isRecording ? 48 : 100)
+                .allowsHitTesting(false)
+        }
+    }
+
+    // MARK: - Controls
+
+    /// Right edge, always fully on screen: record in the middle, sound and options below it.
+    private func controls(choosePanel: Bool) -> some View {
+        let canRecord = model.phase == .ready || model.phase == .recording
+        return RecordButton(isRecording: model.isRecording, size: 76) {
+            Task { await model.toggleRecording(root: app.sessionsRoot, car: app.selectedCar) }
+        }
+        .disabled(!canRecord)
+        .opacity(canRecord ? 1 : 0.35)
+        .frame(maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            roundButton(muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                        label: muted ? "Turn alert sounds on" : "Mute alert sounds") {
+                muted.toggle()
+                model.drive.sounder.muted = muted
+            }
+        }
+        .overlay(alignment: .bottom) {
+            RecorderOptions(perception: model.perception, drive: model.drive, choosePanel: choosePanel,
+                            panel: $panel, showGuides: $showGuides)
+        }
+        .frame(width: 84)
+    }
+
+    private func roundButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { RoundIcon(symbol: symbol) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
     }
 
     // MARK: - Status helpers
@@ -355,5 +421,51 @@ struct RecorderView: View {
     /// Until intrinsics arrive with the first frame, estimate them from the field of view.
     static func fallbackIntrinsics(_ info: CameraInfo) -> CameraIntrinsics {
         CameraIntrinsics.fromHorizontalFOV(degrees: info.fieldOfView ?? 70, width: info.width, height: info.height)
+    }
+}
+
+/// 56 pt round glass button face: easy to hit at arm's length on the mount.
+private struct RoundIcon: View {
+    @Environment(\.driveTheme) private var theme
+    var symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundStyle(theme.textPrimary)
+            .frame(width: 56, height: 56)
+            .drivePanel(cornerRadius: 28, interactive: true)
+            .contentShape(Circle())
+    }
+}
+
+/// The options menu is its own view so that it isn't rebuilt with the HUD (the tilt alone changes 10
+/// times a second): an open menu that is rebuilt loses taps.
+private struct RecorderOptions: View {
+    var perception: PerceptionModel
+    var drive: DriveModel
+    var choosePanel: Bool
+    @Binding var panel: RecorderView.SmallPanel
+    @Binding var showGuides: Bool
+
+    var body: some View {
+        Menu {
+            if choosePanel {
+                Picker("Small panel", selection: $panel.animation(.snappy)) {
+                    ForEach(RecorderView.SmallPanel.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }
+            Toggle("Aiming guides", systemImage: "ruler", isOn: $showGuides.animation(.snappy))
+            Toggle("Detection and alerts", systemImage: "eye", isOn: Binding(
+                get: { perception.enabled },
+                set: { on in
+                    perception.enabled = on
+                    if !on { drive.reset() }  // nothing stale when it comes back
+                }))
+        } label: {
+            RoundIcon(symbol: "ellipsis")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Options")
     }
 }

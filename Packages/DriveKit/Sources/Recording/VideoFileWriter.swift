@@ -11,6 +11,9 @@ public struct VideoSettings: Sendable, Equatable {
     /// Average bit rate in bits per second.
     public var bitRate: Int
     public var expectsRealTime: Bool
+    /// The file's index is saved this often (s), so after a crash only the last few seconds are lost.
+    /// Without it, a `.mov` that was never finished can't be opened at all.
+    public var fragmentInterval = 5.0
 
     public init(width: Int, height: Int, codec: AVVideoCodecType = .hevc, bitRate: Int = 10_000_000,
                 expectsRealTime: Bool = true) {
@@ -52,6 +55,7 @@ public final class VideoFileWriter: @unchecked Sendable {
         expectsRealTime = settings.expectsRealTime
         try? FileManager.default.removeItem(at: url)
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        writer.movieFragmentInterval = CMTime(seconds: settings.fragmentInterval, preferredTimescale: 600)
         let output: [String: Any] = [
             AVVideoCodecKey: settings.codec,
             AVVideoWidthKey: settings.width,
