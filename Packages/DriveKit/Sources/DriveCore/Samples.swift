@@ -47,11 +47,14 @@ public struct FrameRecord: Codable, Sendable, Equatable {
     /// Exposure duration in seconds, if known.
     public var exposureS: Double?
     public var iso: Double?
+    /// Lens position, 0 (near) to 1 (far); nil in older recordings.
+    public var lens: Double?
     /// Only present when the intrinsics changed since the previous frame (e.g. refocus).
     public var intrinsics: CameraIntrinsics?
 
-    public init(i: Int, t: Double, exposureS: Double? = nil, iso: Double? = nil,
+    public init(i: Int, t: Double, exposureS: Double? = nil, iso: Double? = nil, lens: Double? = nil,
                 intrinsics: CameraIntrinsics? = nil) {
+        self.lens = lens
         self.i = i
         self.t = t
         self.exposureS = exposureS

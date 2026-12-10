@@ -10,8 +10,11 @@ public struct EgoState: Sendable, Codable, Equatable {
     public var yawRate: Double
     /// Camera pitch in rad (positive = looking down), from gravity or calibration.
     public var pitch: Double
+    /// Forward acceleration in m/s² (negative = braking) from the accelerometer, nil when unknown.
+    public var accel: Double?
 
-    public init(t: Double, speed: Double?, yawRate: Double = 0, pitch: Double) {
+    public init(t: Double, speed: Double?, yawRate: Double = 0, pitch: Double, accel: Double? = nil) {
+        self.accel = accel
         self.t = t
         self.speed = speed
         self.yawRate = yawRate
@@ -22,7 +25,7 @@ public struct EgoState: Sendable, Codable, Equatable {
     /// windshield mount (camera y = −device x, see `Geometry`). Turning right is a positive rotation
     /// about the camera's +y (down) axis, so yaw = −rx.
     ///
-    /// Not yet confirmed on a real drive (like the brake sign); the device test backlog checks it.
+    /// Confirmed on the first real drives (10 Dec 2026) against the GPS course.
     public static func yawRate(deviceRotation r: Vector3) -> Double { -r.x }
 }
 
@@ -35,6 +38,8 @@ public struct EgoPath: Sendable, Codable, Equatable {
     public var halfWidth: Double
     /// How far ahead the corridor is meaningful.
     public var length: Double
+    /// Middle of the car relative to the camera (m, positive right), see `MountEstimator`.
+    public var offset = 0.0
 
     public init(curvature: Double, halfWidth: Double, length: Double = 80) {
         self.curvature = curvature
@@ -46,10 +51,10 @@ public struct EgoPath: Sendable, Codable, Equatable {
     /// meaningful (division by a tiny speed), so the path is straight.
     public static func from(ego: EgoState, car: CarProfile, margin: Double = 0.25) -> EgoPath {
         let v = ego.speed ?? 0
-        let k = v > 3 ? max(-0.05, min(0.05, ego.yawRate / v)) : 0
+        let k = v > 2 ? max(-0.15, min(0.15, ego.yawRate / v)) : 0
         return EgoPath(curvature: k, halfWidth: car.width / 2 + margin)
     }
 
     /// Lateral position (m, positive right) of the path centre at forward distance z (arc ≈ z²·k/2).
-    public func centre(at z: Double) -> Double { curvature * z * z / 2 }
+    public func centre(at z: Double) -> Double { offset + curvature * z * z / 2 }
 }

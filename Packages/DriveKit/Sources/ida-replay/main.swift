@@ -32,6 +32,8 @@ let usage = """
           --detections <path>  detections.jsonl or its folder (default: live, else data/detections/<name>)
           --road <path>        road.jsonl or its folder (default: the session's, from recording)
           --out <folder>       output (default data/risk/<session name>)
+          --heat <level>       only the frames the live app would analyse when the phone is nominal,
+                               fair, serious or critical (also for eval)
                                                      Writes tracks.jsonl and alerts.jsonl; checks labels.json
       ida-replay markings <image-folder> [options]   Crossing / stop-line finder on still images (JSON lines)
           --models <folder> lane model folder (default App/IDA/Models)

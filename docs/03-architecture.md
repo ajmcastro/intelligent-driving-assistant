@@ -107,7 +107,7 @@ One folder per drive:
 ├── meta.json         # app version, device model, car, camera format, intrinsics, mount calibration,
 │                     # clock offsets, anonymization status
 ├── video.mov         # HEVC 1920×1080 @ 30 fps (wide camera); optional video_uw.mov (ultra-wide)
-├── frames.jsonl      # per frame: index, host time, exposure, ISO, intrinsics if changed
+├── frames.jsonl      # per frame: index, host time, exposure, ISO, lens position, intrinsics if changed
 ├── location.jsonl    # lat, lon, altitude, speed, course, accuracies
 ├── motion.jsonl      # 100 Hz: attitude, gravity, user acceleration, rotation rate
 ├── heading.jsonl     # compass heading
@@ -118,8 +118,8 @@ One folder per drive:
 │                     #     tracked object: distance ± std and source, lateral, range rate/accel, TTC
 ├── alerts.jsonl      # M2: alert start / escalate / end with level, object and the figures behind it
 ├── road.jsonl        # M3: per analysed frame, lane-line polylines (`lanes`), drivable share, signs
-│                     #     (class `c`, classifier `p`, detector `pd`) and lights (state `s`, optional arrow `a` with
-│                     #     confidence `pa`), image space
+│                     #     (class `c`, classifier `p`, detector `pd`) and lights (state `s`, detector `pd`, optional arrow
+│                     #     `a` with confidence `pa`), image space
 │                     #     and `markings` (optional: `c` crossing/stop_line, `near`/`far` edges as two
 │                     #     normalised points, left first; `far` only for crossings)
 ├── labels.json       # optional: expected alerts (synthetic scenarios, labelled event clips)
@@ -128,6 +128,18 @@ One folder per drive:
 
 JSON Lines keeps the format readable from Python (`pandas.read_json(lines=True)`) and Swift. If size
 becomes a problem, motion can move to a binary format later. Roughly 4–5 GB per hour of driving.
+
+How often models run live depends on heat (`AnalysisRates`), per second:
+
+| Phone | Detector | Lanes | Signs |
+|---|---|---|---|
+| nominal | 20 | 10 | 4 |
+| fair | 20 | 7.5 | 3 |
+| serious (3D view and map paused) | 15 | 5 | 2 |
+| critical | 10 | 3 | 1 |
+| standing still | ≤ 10 | ≤ 2 | 1 |
+
+Frames the lane model skipped have `lanes_read: false` in `road.jsonl`.
 
 ## 3.5 Mount calibration and geometry
 
@@ -155,6 +167,10 @@ TTC = Δt / (s - 1)        # valid when s > 1 (object approaching)
 
 Pitch is updated continuously from motion data to handle braking dive and road slope.
 
+Gravity doesn't show where the phone points sideways. `MountEstimator` measures it while driving
+straight: the average slope of the lane lines is the phone's angle, and the average lane centre is the
+middle of the car. Until it has enough lane lines, the phone is assumed to point straight ahead.
+
 ## 3.6 Risk engine
 
 Each rule reads the world model and produces a `Hazard` (type, object ID, severity, confidence,
@@ -172,6 +188,12 @@ time-to-event). First rules and starting thresholds (tuned on recordings):
 | Speeding | Speed > current limit + margin, held for a few seconds |
 | Lane departure | Crossing lane line at speed without matching steering cue |
 | Animal on road | Animal in or near ego path |
+
+Added after the first real drives (`RiskRules.Config`): collision alerts also need a track older than
+0.4 s, enough deceleration still required after a reaction time (2.5 m/s² to warn, 5 to say brake),
+and a driver who isn't already braking enough. Vehicles don't alert in tight turns (over 0.2 rad/s),
+and oncoming ones only when squarely in a straight path. A red light needs detector confidence ≥ 0.5,
+must hang above the horizon and must not be something the sign model reads as a sign.
 
 "Ego path corridor": the projected area in front of the car, from lane lines when visible, else a
 fixed-width corridor bent by the current yaw rate (from the gyroscope).

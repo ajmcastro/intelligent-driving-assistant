@@ -78,3 +78,13 @@ public enum Geometry {
         return dt / (scale - 1)
     }
 }
+
+extension CameraIntrinsics {
+    /// The same camera with "straight ahead" moved sideways by `heading` (slope, positive = right
+    /// of the image centre), for a phone that doesn't point exactly along the car.
+    public func turned(by heading: Double) -> CameraIntrinsics {
+        var k = self
+        k.cx += heading * k.fx
+        return k
+    }
+}

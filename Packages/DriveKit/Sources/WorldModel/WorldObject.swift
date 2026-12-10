@@ -43,16 +43,20 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     public var inPath: Bool
     /// True when the object's box was predicted rather than detected this frame.
     public var coasting: Bool
+    /// How long the object has been tracked (s): speeds of brand-new tracks are guesses.
+    public var age: Double?
 
     enum CodingKeys: String, CodingKey {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
-             coasting = "pred"
+             coasting = "pred", age
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
                 source: DistanceSource, lateral: Double, halfWidth: Double, rangeRate: Double, rangeAccel: Double,
-                rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool) {
+                rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool,
+                age: Double? = nil) {
+        self.age = age
         self.id = id
         self.cls = cls
         self.box = box
@@ -101,9 +105,12 @@ public struct WorldSnapshot: Sendable, Codable, Equatable {
     public var lanes: LaneGeometry?
     /// Crossings and stop lines ahead (M3), nearest first.
     public var markings: [GroundMarking]
+    /// Sideways angle of the phone (slope), already taken out of all lateral positions.
+    public var heading: Double
 
     public init(t: Double, ego: EgoState, path: EgoPath, objects: [WorldObject], leadID: Int?,
-                lanes: LaneGeometry? = nil, markings: [GroundMarking] = []) {
+                lanes: LaneGeometry? = nil, markings: [GroundMarking] = [], heading: Double = 0) {
+        self.heading = heading
         self.t = t
         self.ego = ego
         self.path = path

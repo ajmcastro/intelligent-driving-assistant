@@ -63,10 +63,16 @@ struct HomeView: View {
 
     private var hero: some View {
         ZStack(alignment: .topLeading) {
-            CarSceneView(profile: app.selectedCar, viewpoint: .hero, showPhone: false, autoRotate: true)
-                .ignoresSafeArea()
-                .id(app.selectedCar.id)
-                .transition(.opacity)
+            // SwiftUI keeps this screen alive under a full-screen cover or a pushed page, and
+            // RealityKit would go on drawing the hidden car: heat for nothing during a drive.
+            if showRecorder || !path.isEmpty {
+                Color.clear
+            } else {
+                CarSceneView(profile: app.selectedCar, viewpoint: .hero, showPhone: false, autoRotate: true)
+                    .ignoresSafeArea()
+                    .id(app.selectedCar.id)
+                    .transition(.opacity)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text("IDA")
                     .font(DriveFont.title(40))

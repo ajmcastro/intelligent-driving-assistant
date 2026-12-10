@@ -59,7 +59,7 @@ struct RecorderView: View {
     // MARK: - Layers
 
     @ViewBuilder private var cameraLayer: some View {
-        if model.cameraAvailable && main3D {
+        if model.cameraAvailable && show3D {
             RoadSceneView(scene: liveScene, profile: app.selectedCar)
                 .ignoresSafeArea()
         } else if model.cameraAvailable {
@@ -89,6 +89,8 @@ struct RecorderView: View {
             }
         }
     }
+
+    private var show3D: Bool { main3D && !model.savesPower }
 
     private var liveScene: RoadScene? { model.perception.enabled && isFresh ? model.drive.scene : nil }
 
@@ -235,7 +237,11 @@ struct RecorderView: View {
 
     @ViewBuilder private func sidePanels(both: Bool) -> some View {
         VStack(alignment: .trailing, spacing: 10) {
-            if both {
+            if model.savesPower {
+                if both || panel != .none {
+                    StatusChip("3D and map paused: phone is hot", systemImage: "thermometer.high", severity: .caution)
+                }
+            } else if both {
                 if model.cameraAvailable { miniPanel }
                 if model.location != nil { mapPanel }
             } else if panel == .map {
@@ -394,7 +400,7 @@ struct RecorderView: View {
         }
     }
 
-    /// M1 targets: at least 20 analysed frames a second and under 150 ms from capture to result.
+    /// Analysed frames close to the wanted rate (20 a second, fewer when hot or standing still) and under 150 ms from capture to result.
     private var detectSeverity: Severity {
         let p = model.perception
         switch p.status {
@@ -403,8 +409,8 @@ struct RecorderView: View {
         case .failed: return .critical
         case .ready:
             guard p.enabled, model.cameraAvailable, p.perf.detectFps > 0 else { return .neutral }
-            if p.perf.latencyMsP95 > 250 || p.perf.detectFps < 10 { return .warning }
-            if p.perf.latencyMsP50 > 150 || p.perf.detectFps < 20 { return .caution }
+            if p.perf.latencyMsP95 > 250 || p.perf.detectFps < 8 { return .warning }
+            if p.perf.latencyMsP50 > 150 || p.perf.detectFps < 0.8 * min(p.rates.detect, 20) { return .caution }
             return .ok
         }
     }

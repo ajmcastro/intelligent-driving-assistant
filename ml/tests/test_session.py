@@ -159,13 +159,15 @@ def test_road_signs_lights_and_lanes(tmp_path: Path) -> None:
     folder = write_session(tmp_path)
     rows = [
         {"t": 100.0, "i": 0, "ms": 9.5, "signs": [], "lights": [], "lanes": []},
+        {"t": 100.02, "i": 9, "signs": [], "lights": [], "lanes": [], "lanes_read": False},
         {
             "t": 100.05, "i": 1, "ms": 12.0, "drivable": 0.93,
             "signs": [
                 {"c": "speed_limit_50", "p": 0.97, "pd": 0.8, "x": 0.8, "y": 0.3, "w": 0.03, "h": 0.05}
             ],
             "lights": [
-                {"s": "red", "p": 0.9, "x": 0.5, "y": 0.2, "w": 0.01, "h": 0.03, "a": "left", "pa": 0.8}
+                {"s": "red", "p": 0.9, "x": 0.5, "y": 0.2, "w": 0.01, "h": 0.03, "a": "left", "pa": 0.8},
+                {"s": "green", "p": 0.9, "pd": 0.7, "x": 0.6, "y": 0.2, "w": 0.01, "h": 0.03},
             ],
             "lanes": [
                 {"pts": [[0.3, 0.95], [0.4, 0.7]], "p": 0.8},
@@ -183,11 +185,11 @@ def test_road_signs_lights_and_lanes(tmp_path: Path) -> None:
     s = load_session(folder)
     road = s.road
     assert list(road.columns) == ROAD_COLUMNS
-    assert len(road) == 3 and pd.isna(road["kind"].iloc[0])
-    assert road["kind"].tolist()[1:] == ["sign", "light"]
-    assert road["c"].tolist()[1:] == ["speed_limit_50", "red"]
-    assert pd.isna(road["pd"].iloc[2])
-    assert pd.isna(road["a"].iloc[1]) and road["a"].iloc[2] == "left" and road["pa"].iloc[2] == 0.8
+    assert len(road) == 5 and road["kind"].iloc[:2].isna().all()
+    assert road["kind"].tolist()[2:] == ["sign", "light", "light"]
+    assert road["c"].tolist()[2:] == ["speed_limit_50", "red", "green"]
+    assert pd.isna(road["pd"].iloc[3]) and road["pd"].iloc[4] == 0.7
+    assert pd.isna(road["a"].iloc[2]) and road["a"].iloc[3] == "left" and road["pa"].iloc[3] == 0.8
     lanes = s.lanes
     assert list(lanes.columns) == LANE_COLUMNS
     assert len(lanes) == 3 and lanes["drivable"].iloc[1] == 0.93

@@ -58,12 +58,14 @@ public final class Detector: @unchecked Sendable {
     {
         let observations = try await request.perform(on: pixelBuffer, orientation: orientation)
         var result: [Detection] = []
+        // The model's score is `obj.confidence`. Vision rescales `labels` so they sum to 1: the top
+        // label is about 0.99 even for a 0.25 guess, so it only tells which class it is.
         for case let obj as RecognizedObjectObservation in observations {
             guard let top = obj.labels.first, let cls = ObjectClass(cocoLabel: top.identifier),
-                  options.classes.contains(cls), Double(top.confidence) >= options.minConfidence else { continue }
+                  options.classes.contains(cls), Double(obj.confidence) >= options.minConfidence else { continue }
             // Vision boxes are normalised with the origin at the bottom-left; ours at the top-left.
             let b = obj.boundingBox
-            result.append(Detection(cls: cls, p: Double(top.confidence), x: b.origin.x,
+            result.append(Detection(cls: cls, p: Double(obj.confidence), x: b.origin.x,
                                     y: 1 - b.origin.y - b.height, w: b.width, h: b.height))
         }
         return result

@@ -1,6 +1,7 @@
 import CoreVideo
 import DriveCore
 import Foundation
+import os
 
 /// A frame handed to perception: the image plus its host capture time.
 public struct FrameInput: @unchecked Sendable {
@@ -34,6 +35,8 @@ public final class PerceptionEngine: Sendable {
     public let detector: Detector
     public let road: RoadReader?
     private let runner: LatestOnlyRunner<FrameInput, PerceptionResult>
+    /// Set by the app (main actor), used on the camera queue, hence the lock.
+    private let pace = OSAllocatedUnfairLock(initialState: (rates: AnalysisRates.full, pacer: Pacer()))
 
     /// - Parameter onResult: called on a background task with each frame's results and the
     ///   latency in ms (arrival → result).
@@ -41,19 +44,31 @@ public final class PerceptionEngine: Sendable {
                 onResult: @escaping @Sendable (PerceptionResult, Double) -> Void) {
         self.detector = detector
         self.road = road
+        let pace = self.pace
         runner = LatestOnlyRunner(work: { frame in
             let start = HostClock.now()
             let det = (try? await detector.detect(frame.pixelBuffer)) ?? []
             let detections = DetectionFrame(t: frame.t, i: frame.index, ms: (HostClock.now() - start) * 1000, det: det)
-            let roadFrame = await road?.read(frame.pixelBuffer, t: frame.t, index: frame.index, detections: det)
+            let roadFrame = await road?.read(frame.pixelBuffer, t: frame.t, index: frame.index, detections: det,
+                                             rates: pace.withLock { $0.rates })
             return PerceptionResult(detections: detections, road: roadFrame)
         }, deliver: { frame, result in
             onResult(result, (HostClock.now() - frame.arrival) * 1000)
         })
     }
 
-    /// Hands in a frame; returns immediately. Call from any thread.
-    public func submit(_ frame: FrameInput) { runner.submit(frame) }
+    /// How often to analyse frames; `.full` (every frame) until set.
+    public var rates: AnalysisRates {
+        get { pace.withLock { $0.rates } }
+        set { pace.withLock { $0.rates = newValue } }
+    }
+
+    /// Hands in a frame; returns immediately. Frames beyond the wanted rate are ignored. Call from
+    /// any thread.
+    public func submit(_ frame: FrameInput) {
+        guard pace.withLock({ $0.pacer.due(frame.t, rate: $0.rates.detect) }) else { return }
+        runner.submit(frame)
+    }
 
     /// Drops a frame waiting to be analysed (e.g. after a seek).
     public func clearPending() { runner.clearPending() }

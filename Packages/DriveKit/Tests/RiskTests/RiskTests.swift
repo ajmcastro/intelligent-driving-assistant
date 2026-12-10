@@ -104,7 +104,7 @@ struct ScenarioRun {
         #expect(outcome.passed, "\(outcome)  events: \(run.events.map { "\($0.event) \($0.kind) \($0.t)" })")
     }
 
-    @Test(arguments: [1, 2, 3, 4, 5] as [UInt64])
+    @Test(arguments: Array(1...30) as [UInt64])
     func leadBrakingWarns(seed: UInt64) throws {
         let b = DemoSessionBuilder.scenario(.leadBraking)
         let run = ScenarioRun(b, seed: seed)

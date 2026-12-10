@@ -131,9 +131,11 @@ final class DriveModel {
         let pathSeverity = out.alerts.active
             .filter { a in a.objectID.map { id in s.objects.first { $0.id == id }?.inPath ?? false } ?? false }
             .map { severity($0.level) }.max()
-        var scene = RoadScene(objects: objects, pathCurvature: s.path.curvature, pathHalfWidth: s.path.halfWidth,
+        var scene = RoadScene(objects: objects, pathCurvature: max(-0.05, min(0.05, s.path.curvature)), pathHalfWidth: s.path.halfWidth,
                               pathSeverity: pathSeverity, egoSpeed: s.ego.speed, cameraHeight: car.cameraHeight,
                               pitch: s.ego.pitch, roll: roll)
+        scene.pathOffset = s.path.offset
+        scene.heading = s.heading
 
         // M3: lanes (the one being crossed in the alert colour), signs, limit, light.
         let departure = out.alerts.active.first { $0.kind == .laneDeparture }

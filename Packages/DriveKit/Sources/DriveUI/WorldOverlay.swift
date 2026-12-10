@@ -28,8 +28,9 @@ public struct WorldOverlay: View {
             let fit = ImageFit(imageWidth: k.width, imageHeight: k.height, in: size, fill: fill)
             ctx.clip(to: Path(fit.imageRect))
             let s = scene
+            let ahead = k.turned(by: s.heading)
             func project(_ x: Double, _ y: Double, _ z: Double) -> CGPoint? {
-                Geometry.project(x: x, y: y, z: z, pitch: s.pitch, roll: s.roll, intrinsics: k).map { fit.point($0.x, $0.y) }
+                Geometry.project(x: x, y: y, z: z, pitch: s.pitch, roll: s.roll, intrinsics: ahead).map { fit.point($0.x, $0.y) }
             }
 
             drawLanes(&ctx, project: project)

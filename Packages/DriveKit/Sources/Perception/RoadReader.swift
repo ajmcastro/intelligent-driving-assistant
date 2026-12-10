@@ -153,21 +153,20 @@ public final class SignDetector: @unchecked Sendable {
     public func detect(_ pixelBuffer: CVPixelBuffer) async throws -> [(p: Double, x: Double, y: Double, w: Double, h: Double)] {
         let observations = try await request.perform(on: pixelBuffer, orientation: .up)
         return observations.compactMap { o in
-            guard let obj = o as? RecognizedObjectObservation, let top = obj.labels.first,
-                  Double(top.confidence) >= minConfidence else { return nil }
+            // Not `labels`: with one class Vision always reports 1.0 there (see `Detector`).
+            guard let obj = o as? RecognizedObjectObservation,
+                  Double(obj.confidence) >= minConfidence else { return nil }
             let b = obj.boundingBox
-            return (Double(top.confidence), b.origin.x, 1 - b.origin.y - b.height, b.width, b.height)
+            return (Double(obj.confidence), b.origin.x, 1 - b.origin.y - b.height, b.width, b.height)
         }
     }
 }
 
-/// Reads the road from a frame: lane lines (every frame), traffic-light states (crops of the
+/// Reads the road from a frame: lane lines (as often as `AnalysisRates` says), traffic-light states (crops of the
 /// object detector's lights) and signs (own detector + classifier, a few times a second). Each
 /// part is optional: missing models are skipped, so the app works with whatever is bundled.
 public final class RoadReader: @unchecked Sendable {
     public struct Options: Sendable {
-        /// Seconds between sign-detector runs (signs stay in view for seconds).
-        public var signInterval = 0.2
         public var maxLights = 4
         public var maxSigns = 6
         /// Lights smaller than this (pixels, longer side) are unreadable.
@@ -184,7 +183,8 @@ public final class RoadReader: @unchecked Sendable {
     public let signDetector: SignDetector?
     public let signClassifier: CropClassifier?
     public var options: Options
-    private var lastSignRun = -Double.infinity
+    private var lanePacer = Pacer()
+    private var signPacer = Pacer()
     /// Model errors already logged (each kind once, so a failing model doesn't flood the log).
     private var logged = Set<String>()
 
@@ -246,12 +246,15 @@ public final class RoadReader: @unchecked Sendable {
 
     /// Reads one frame. `detections` are the object detector's boxes for the same frame (lights
     /// are taken from them). Call one at a time (the perception engine guarantees it).
-    public func read(_ pixelBuffer: CVPixelBuffer, t: Double, index: Int?, detections: [Detection]) async -> RoadFrame {
+    public func read(_ pixelBuffer: CVPixelBuffer, t: Double, index: Int?, detections: [Detection],
+                     rates: AnalysisRates = .full) async -> RoadFrame {
         let start = HostClock.now()
         var frame = RoadFrame(t: t, i: index)
         let iw = Double(CVPixelBufferGetWidth(pixelBuffer)), ih = Double(CVPixelBufferGetHeight(pixelBuffer))
 
-        if let lanes {
+        if lanes != nil, !lanePacer.due(t, rate: rates.lanes) {
+            frame.lanesRead = false
+        } else if let lanes {
             do {
                 let r = try await lanes.read(pixelBuffer)
                 frame.lanes = r.lanes
@@ -274,7 +277,7 @@ public final class RoadReader: @unchecked Sendable {
                     continue
                 }
                 guard let r, let state = LightState(rawValue: r.label) else { continue }
-                var light = LightDetection(state: state, p: round4(r.p), x: d.x, y: d.y, w: d.w, h: d.h)
+                var light = LightDetection(state: state, p: round4(r.p), x: d.x, y: d.y, w: d.w, h: d.h, pd: round4(d.p))
                 if let arrows, state != .off, max(d.w * iw, d.h * ih) >= options.minArrowPixels {
                     do {
                         if let a = try await arrows.classify(pixelBuffer, x: d.x, y: d.y, w: d.w, h: d.h),
@@ -287,8 +290,7 @@ public final class RoadReader: @unchecked Sendable {
             }
         }
 
-        if let signDetector, let signClassifier, t - lastSignRun >= options.signInterval || t < lastSignRun {
-            lastSignRun = t
+        if let signDetector, let signClassifier, signPacer.due(t, rate: rates.signs) {
             let boxes = ((try? await signDetector.detect(pixelBuffer)) ?? [])
                 .filter { max($0.w * iw, $0.h * ih) >= options.minSignPixels }
                 .sorted { $0.w * $0.h > $1.w * $1.h }

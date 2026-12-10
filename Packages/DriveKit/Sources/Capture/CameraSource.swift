@@ -14,6 +14,8 @@ public struct CameraFrame: @unchecked Sendable {
     public let hostTime: Double
     public let exposure: Double?
     public let iso: Double?
+    /// Lens position, 0 (near) to 1 (far).
+    public let lens: Double?
     public let intrinsics: CameraIntrinsics?
 }
 
@@ -26,7 +28,7 @@ public struct CameraConfiguration: Sendable {
 }
 
 /// Back wide camera configured for recording road geometry:
-/// 1080p at 30 fps, video stabilisation off (it warps geometry), focus biased to far, intrinsics on.
+/// 1080p at 30 fps, video stabilisation off (it warps geometry), focus locked far (`FarFocus`), intrinsics on.
 public final class CameraSource: NSObject, @unchecked Sendable {
     public enum CameraError: Error, LocalizedError {
         case noCamera
@@ -59,6 +61,8 @@ public final class CameraSource: NSObject, @unchecked Sendable {
     private var windowStart = 0.0
     private var windowCount = 0
     private var currentFPS = 0.0
+    /// The running focus sweep, if any; touched only on `queue`.
+    private var focus: FarFocus?
 
     public private(set) var cameraInfo: CameraInfo?
 
@@ -155,6 +159,34 @@ public final class CameraSource: NSObject, @unchecked Sendable {
         queue.async { [session] in if session.isRunning { session.stopRunning() } }
     }
 
+    /// Finds and locks the sharpest far focus (about 2 s). Autofocus stays on if the lens can't be
+    /// set by hand.
+    public func focusFar() {
+        queue.async { [weak self] in
+            guard let self, self.device?.isLockingFocusWithCustomLensPositionSupported == true else { return }
+            self.focus = FarFocus()
+        }
+    }
+
+    private func stepFocus(_ pixelBuffer: CVPixelBuffer) {
+        guard focus != nil, let device else { return }
+        let position: Double
+        switch focus!.next(sharpness: FarFocus.sharpness(pixelBuffer) ?? 0) {
+        case .wait: return
+        case .move(let p): position = p
+        case .done(let p):
+            position = p
+            focus = nil
+        }
+        // iOS lets one client at a time change the camera, hence the lock.
+        guard (try? device.lockForConfiguration()) != nil else {
+            focus = nil
+            return
+        }
+        device.setFocusModeLocked(lensPosition: Float(position))
+        device.unlockForConfiguration()
+    }
+
     /// Statistics snapshot (reads on the camera queue).
     public func stats() -> (fps: Double, delivered: Int, dropped: Int) {
         queue.sync { (currentFPS, delivered, dropped) }
@@ -177,8 +209,10 @@ public final class CameraSource: NSObject, @unchecked Sendable {
         }
         let (exposure, iso) = Self.exif(sampleBuffer)
         let intrinsics = Self.intrinsics(sampleBuffer, pixelBuffer: pixelBuffer)
+        stepFocus(pixelBuffer)
         onFrame?(CameraFrame(sampleBuffer: sampleBuffer, pixelBuffer: pixelBuffer, presentationTime: pts,
-                             hostTime: host, exposure: exposure, iso: iso, intrinsics: intrinsics))
+                             hostTime: host, exposure: exposure, iso: iso,
+                             lens: (device?.lensPosition).map(Double.init), intrinsics: intrinsics))
     }
 
     fileprivate func handleDrop() { dropped += 1 }

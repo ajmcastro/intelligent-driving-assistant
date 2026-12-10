@@ -116,7 +116,9 @@ enum RoadSceneBuilder {
     // MARK: - Update
 
     static func apply(_ scene: RoadScene, to world: Entity, profile: CarProfile, theme: DriveTheme) {
-        let phone = StylisedCar.phonePosition(profile)
+        var phone = StylisedCar.phonePosition(profile)
+        // Measured while driving: puts the car in the middle of its path.
+        if scene.pathOffset != 0 { phone.x = -Float(scene.pathOffset) }
         if let lanes = world.findEntity(named: lanesName) {
             lanes.components.set(LaneScrollComponent(speed: Float(scene.egoSpeed ?? 0)))
         }
@@ -230,7 +232,7 @@ enum RoadSceneBuilder {
                            theme: DriveTheme) {
         let start = Float(profile.cameraBehindBumper) + 0.2
         let end = Float(min(scene.lead?.distance ?? 45, 45))
-        let key = "\(Int((scene.pathCurvature * 20000).rounded()))|\(Int(end * 2))|\(scene.pathSeverity?.rawValue ?? -1)"
+        let key = "\(Int((scene.pathCurvature * 20000).rounded()))|\(Int(scene.pathOffset * 20))|\(Int(end * 2))|\(scene.pathSeverity?.rawValue ?? -1)"
         if path.components[PathKeyComponent.self]?.key == key { return }
         path.components.set(PathKeyComponent(key: key))
         path.children.removeAll()

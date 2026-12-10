@@ -100,6 +100,8 @@ public struct RoadTracker: Sendable {
         /// Confirmed signs stay in `RoadState.signs` this long after last seen (s).
         public var showFor = 6.0
         public var minLightP = 0.6
+        /// Detector confidence that it is a traffic light at all (signs and tail lights score low).
+        public var minLightDetector = 0.5
         /// Lights must be in this horizontal band of the image to apply to us.
         public var lightBand = 0.22...0.78
         public var lightHold = 1.0
@@ -148,6 +150,8 @@ public struct RoadTracker: Sendable {
     /// has driven the sign's distance.
     private var pending: (cls: SignClass, remaining: Double)?
     private var lastUpdate: Double?
+    /// Signs from the latest run of the sign models (a few times a second).
+    private var recentSigns: (t: Double, signs: [SignDetection]) = (-.infinity, [])
 
     public init(config: Config = Config()) {
         self.config = config
@@ -165,6 +169,7 @@ public struct RoadTracker: Sendable {
         arrowReadings = []
         pending = nil
         lastUpdate = nil
+        recentSigns = (-.infinity, [])
     }
 
     /// Full reset, including the limit (new drive).
@@ -173,10 +178,12 @@ public struct RoadTracker: Sendable {
         state = RoadState()
     }
 
-    /// - Parameter speed: ego speed (m/s), to apply limit raises where the sign stands; without
-    ///   it they apply when read.
+    /// - Parameters:
+    ///   - speed: ego speed (m/s), to apply limit raises where the sign stands; without it they
+    ///     apply when read.
+    ///   - horizon: image row of the horizon (normalised), to tell lights from tail lights.
     public mutating func update(_ road: RoadFrame?, t: Double, intrinsics k: CameraIntrinsics,
-                                speed: Double? = nil) -> RoadState {
+                                speed: Double? = nil, horizon: Double? = nil) -> RoadState {
         let c = config
         if let p = pending, let last = lastUpdate, t > last {
             let left = p.remaining - max(0, speed ?? 0) * (t - last)
@@ -230,7 +237,10 @@ public struct RoadTracker: Sendable {
             if let m = match { candidates[m] = cand } else { candidates.append(cand) }
         }
 
-        if let l = relevantLight(road?.lights ?? [], t: t, intrinsics: k, speed: speed) {
+        if let signs = road?.signs, !signs.isEmpty { recentSigns = (t, signs) }
+        if t - recentSigns.t > 0.5 || t < recentSigns.t { recentSigns.signs = [] }
+        let lights = (road?.lights ?? []).filter { isTrafficLight($0, horizon: horizon, intrinsics: k) }
+        if let l = relevantLight(lights, t: t, intrinsics: k, speed: speed) {
             if let last = lastLight, last.state == l.state, t - last.t <= 0.5 {
                 let since = state.light?.state == l.state ? state.light!.since : t
                 state.light = RelevantLight(state: l.state, distance: l.distance(intrinsics: k), since: since,
@@ -242,6 +252,22 @@ public struct RoadTracker: Sendable {
             lastLight = nil
         }
         return state
+    }
+
+    /// Rejects what the detector takes for a light: weak detections, road signs, and lamps too low
+    /// to be a traffic light (tail lights, reflections).
+    func isTrafficLight(_ l: LightDetection, horizon: Double?, intrinsics k: CameraIntrinsics) -> Bool {
+        if let pd = l.pd, pd < config.minLightDetector { return false }
+        let cx = l.x + l.w / 2, cy = l.y + l.h / 2
+        // The sign model knows signs better: it wins unless the detector is clearly surer.
+        if recentSigns.signs.contains(where: { s in
+            s.pd + 0.1 > (l.pd ?? 0) && abs(s.x + s.w / 2 - cx) < (s.w + l.w) / 2 && abs(s.y + s.h / 2 - cy) < (s.h + l.h) / 2
+        }) { return false }
+        guard let horizon, let d = l.distance(intrinsics: k) else { return true }
+        // Lights hang at least 2 m above the road, so their bottom edge is well above the camera
+        // (and the horizon). The allowance for slopes grows with distance.
+        let above = (horizon - (l.y + l.h)) * Double(k.height) * d / k.fy
+        return above > 0.4 - 0.02 * d
     }
 
     /// The light's arrow, if it was read with enough confidence.
@@ -353,6 +379,8 @@ public struct RoadRules: Sendable {
         public var redLightDecel = 1.5
         public var redLightMinSpeed = 20 / 3.6
         public var redLightMaxDistance = 80.0
+        /// Needing more than this (m/s²) means the line is already under the car: too late to warn.
+        public var redLightTooLate = 9.0
         /// STOP and crossing signs: approach speed that warrants a reminder (m/s).
         public var stopSpeed = 30 / 3.6
         public var stopMaxDistance = 60.0
@@ -405,7 +433,9 @@ public struct RoadRules: Sendable {
             let line = (lines + crossings).first { $0.near < d + 5 && $0.near > d - 30 }
             let gap = max(1, (line.map { $0.near - car.cameraBehindBumper }) ?? (d - car.cameraBehindBumper - 3))
             let needed = v * v / (2 * gap)
-            if needed >= c.redLightDecel {
+            // Already braking hard enough to stop: the driver has seen it.
+            let stopping = w.ego.accel.map { -$0 > 1 && -$0 > needed } ?? false
+            if needed >= c.redLightDecel, needed < c.redLightTooLate, !stopping {
                 out.append(hazard(.redLight, needed > 5 ? .critical : .warning, distance: gap, needed))
             }
         }
@@ -441,13 +471,13 @@ public struct RoadRules: Sendable {
         }
 
         if let lanes = w.lanes, v >= c.laneMinSpeed {
-            let half = car.width / 2
+            let half = car.width / 2, middle = w.path.offset
             // Distance from each side of the car to its line, near the front wheels.
-            if let l = lanes.left, -l.x(at: 2) - half < c.laneMargin, lanes.lateralSpeed < -c.laneDrift {
-                out.append(hazard(.laneDeparture, .caution, side: .left, -l.x(at: 2) - half))
+            if let l = lanes.left, middle - half - l.x(at: 2) < c.laneMargin, lanes.lateralSpeed < -c.laneDrift {
+                out.append(hazard(.laneDeparture, .caution, side: .left, middle - half - l.x(at: 2)))
             }
-            if let r = lanes.right, r.x(at: 2) - half < c.laneMargin, lanes.lateralSpeed > c.laneDrift {
-                out.append(hazard(.laneDeparture, .caution, side: .right, r.x(at: 2) - half))
+            if let r = lanes.right, r.x(at: 2) - middle - half < c.laneMargin, lanes.lateralSpeed > c.laneDrift {
+                out.append(hazard(.laneDeparture, .caution, side: .right, r.x(at: 2) - middle - half))
             }
         }
         return out

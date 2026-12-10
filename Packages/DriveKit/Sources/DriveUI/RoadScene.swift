@@ -126,6 +126,10 @@ public struct RoadScene: Sendable, Equatable {
     /// Ego path: curvature (1/m, positive right) and half width (m).
     public var pathCurvature: Double
     public var pathHalfWidth: Double
+    /// Middle of the car relative to the camera (m, positive right).
+    public var pathOffset = 0.0
+    /// Sideways angle of the phone (slope): the car's forward direction in the image.
+    public var heading = 0.0
     /// Highest alert severity, for colouring the path.
     public var pathSeverity: Severity?
     /// Ego speed (m/s), nil when unknown.
@@ -158,7 +162,7 @@ public struct RoadScene: Sendable, Equatable {
     }
 
     /// Lateral position of the path centre at forward distance z.
-    public func pathCentre(at z: Double) -> Double { pathCurvature * z * z / 2 }
+    public func pathCentre(at z: Double) -> Double { pathOffset + pathCurvature * z * z / 2 }
 
     /// A sample scene for previews.
     public static let preview = RoadScene(objects: [

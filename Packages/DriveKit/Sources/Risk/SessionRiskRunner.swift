@@ -22,8 +22,9 @@ public enum SessionRiskRunner {
     ///   - detections: frames to use; default the live detections saved in the session.
     ///   - road: road frames (lanes, lights, signs) matched to detections by time; default the
     ///     session's `road.jsonl`.
+    ///   - heat: analyse only the frames the live app would at this heat (`AnalysisRates`); nil = all.
     public static func run(_ session: RecordedSession, detections: [DetectionFrame]? = nil, road: [RoadFrame]? = nil,
-                           car: CarProfile? = nil) -> Result {
+                           car: CarProfile? = nil, heat: ThermalLevel? = nil) -> Result {
         let car = car ?? session.meta.car ?? .cx5
         let k = session.meta.camera?.intrinsics ?? CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1920, height: 1080)
         var pipeline = DrivePipeline(car: car)
@@ -32,11 +33,26 @@ public enum SessionRiskRunner {
         var limits: [(t: Double, limit: Int?)] = []
         var laneFrames = (left: 0, right: 0)
         let roadByTime = Dictionary((road ?? session.road).map { ($0.t, $0) }) { a, _ in a }
+        var pacer = (detect: Pacer(), lanes: Pacer(), signs: Pacer()), standstill = StandstillDetector()
         for frame in (detections ?? session.detections).sorted(by: { $0.t < $1.t }) {
+            var road = roadByTime[frame.t]
+            if let heat {
+                let standing = standstill.update(session.location(at: frame.t), at: frame.t)
+                let rates = AnalysisRates.live(thermal: heat, standing: standing)
+                guard pacer.detect.due(frame.t, rate: rates.detect) else { continue }
+                if !pacer.lanes.due(frame.t, rate: rates.lanes) {
+                    road?.lanes = []
+                    road?.markings = nil
+                    road?.drivable = nil
+                    road?.lanesRead = false
+                }
+                // The recording itself holds sign readings five times a second.
+                if !(road?.signs ?? []).isEmpty, !pacer.signs.due(frame.t, rate: rates.signs) { road?.signs = [] }
+            }
             let ego = EgoEstimator.ego(at: frame.t, location: session.location(at: frame.t),
                                        recentMotion: Array(session.motions(from: frame.t - 0.3, to: frame.t)),
                                        fallbackPitch: car.pitch)
-            let out = pipeline.process(frame, road: roadByTime[frame.t], ego: ego, intrinsics: k)
+            let out = pipeline.process(frame, road: road, ego: ego, intrinsics: k)
             tracks.append(TracksFrame(out.snapshot))
             if out.snapshot.lanes?.left != nil { laneFrames.left += 1 }
             if out.snapshot.lanes?.right != nil { laneFrames.right += 1 }

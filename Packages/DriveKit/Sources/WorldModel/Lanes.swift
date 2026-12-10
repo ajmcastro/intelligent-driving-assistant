@@ -126,8 +126,10 @@ public struct LaneTracker: Sendable {
         /// Where the ego's own lines are looked for (m from the camera, at z = 6 m).
         public var nearestLine = 0.3
         public var farthestLine = 3.2
-        /// Smoothing of coefficients per frame (0…1, higher follows faster).
+        /// Smoothing of coefficients and drift per reading (0…1, higher follows faster) at 20
+        /// readings a second; slower readings count for more, so the delay stays the same.
         public var alpha = 0.35
+        public var speedAlpha = 0.25
         /// A side is dropped when not seen for this long (s).
         public var hold = 0.6
         /// A jump this large at z = 6 m means a new line (lane change), not noise.
@@ -142,6 +144,7 @@ public struct LaneTracker: Sendable {
     private var right: (line: LaneBoundary, t: Double)?
     private var lastOffset: (value: Double, t: Double)?
     private var lateralSpeed = 0.0
+    private var lastRead: (geometry: LaneGeometry?, t: Double)?
 
     public init(config: Config = Config()) {
         self.config = config
@@ -152,6 +155,7 @@ public struct LaneTracker: Sendable {
         right = nil
         lastOffset = nil
         lateralSpeed = 0
+        lastRead = nil
     }
 
     /// Ground points of an image polyline (normalised coordinates).
@@ -168,7 +172,23 @@ public struct LaneTracker: Sendable {
 
     public mutating func update(_ road: RoadFrame?, t: Double, cameraHeight: Double, pitch: Double,
                                 intrinsics k: CameraIntrinsics) -> LaneGeometry? {
-        let c = config
+        // The lane model didn't look at this frame: keep the last reading for a moment.
+        if road?.lanesRead == false {
+            guard let r = lastRead, t >= r.t, t - r.t <= config.hold else { return nil }
+            return r.geometry
+        }
+        let dt = lastRead.flatMap { t > $0.t ? t - $0.t : nil } ?? 0.05
+        var c = config
+        func timed(_ a: Double) -> Double { 1 - pow(1 - a, min(dt, 0.5) * 20) }
+        c.alpha = timed(c.alpha)
+        let geometry = read(road, t: t, config: c, speedAlpha: timed(c.speedAlpha), cameraHeight: cameraHeight, pitch: pitch,
+                            intrinsics: k)
+        lastRead = (geometry, t)
+        return geometry
+    }
+
+    private mutating func read(_ road: RoadFrame?, t: Double, config c: Config, speedAlpha: Double, cameraHeight: Double,
+                               pitch: Double, intrinsics k: CameraIntrinsics) -> LaneGeometry? {
         let fits = (road?.lanes ?? []).compactMap { line in
             LaneBoundary.fit(groundPoints(line, cameraHeight: cameraHeight, pitch: pitch, intrinsics: k), p: line.p)
         }
@@ -193,7 +213,7 @@ public struct LaneTracker: Sendable {
             else if let l = left?.line { -l.c0 } else if let r = right?.line { -r.c0 } else { nil }
         if let o = offset, let last = lastOffset, t > last.t, t - last.t < 0.5, abs(o - last.value) < 0.5 {
             let v = (o - last.value) / (t - last.t)
-            lateralSpeed += 0.25 * (v - lateralSpeed)
+            lateralSpeed += speedAlpha * (v - lateralSpeed)
         } else if offset == nil {
             lateralSpeed = 0
         }

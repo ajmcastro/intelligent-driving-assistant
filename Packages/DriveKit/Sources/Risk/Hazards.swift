@@ -130,6 +130,23 @@ public struct RiskRules: Sendable {
         public var leadClosingHeadway = 1.5
         /// Distance uncertainty above this share of the distance makes the object too uncertain.
         public var maxRelStd = 0.35
+        /// Time an object must have been tracked (s) before its closing speed is believed.
+        public var minAge = 0.4
+        /// An object closing this much faster (m/s) than we drive is coming towards us.
+        public var oncomingMargin = 2.0
+        /// Turning faster than this (rad/s) is a junction or a roundabout: where the path goes next
+        /// is unknown, so vehicles don't alert (people still do).
+        public var maxTurnRate = 0.2
+        /// Closing acceleration beyond this (m/s²) is box jitter, not a braking car.
+        public var maxRealAccel = 12.0
+        /// Deceleration we would need, after reacting, for a braking lead car to matter (m/s²).
+        public var leadNeeded = 1.5
+        /// Deceleration (m/s²) the driver would need, after reacting, for each alert. A low time
+        /// to collision at low speed (queues, parking) needs little braking and is normal.
+        public var fcwNeeded = 2.5
+        public var brakeNeeded = 5.0
+        public var fcwReaction = 1.0
+        public var brakeReaction = 0.5
 
         public init() {}
     }
@@ -140,13 +157,29 @@ public struct RiskRules: Sendable {
         self.config = config
     }
 
+    /// Can this object's closing speed be believed? Seen in this frame, tracked for a while, and
+    /// moving in a way that makes sense. Something closing faster than we drive is either coming
+    /// towards us, normally in its own lane, or a measuring error: it only counts when it is
+    /// squarely in a straight path.
+    func reliable(_ o: WorldObject, _ w: WorldSnapshot) -> Bool {
+        guard !o.coasting, (o.age ?? .infinity) >= config.minAge else { return false }
+        if o.isVehicle, abs(w.ego.yawRate) > config.maxTurnRate { return false }
+        let v = w.ego.speed ?? 0, closing = -o.rangeRate
+        // On a bend, what stands or comes towards us is usually beside the road. It counts once
+        // it is close enough for the bend not to matter.
+        if closing > 0.75 * v, abs(w.path.curvature) * o.distance * o.distance / 2 > 1 { return false }
+        guard closing > v + config.oncomingMargin else { return true }
+        return (o.age ?? .infinity) >= 2 * config.minAge && abs(w.path.curvature) < 0.005
+            && abs(o.lateral - w.path.centre(at: o.distance)) < 0.6
+    }
+
     public func evaluate(_ w: WorldSnapshot, car: CarProfile) -> [Hazard] {
         let c = config
         var out: [Hazard] = []
         let speed = w.ego.speed ?? 0
         guard speed >= c.minSpeed else { return out }
 
-        for o in w.objects where o.inPath && o.distanceStd / o.distance < c.maxRelStd {
+        for o in w.objects where o.inPath && o.distanceStd / o.distance < c.maxRelStd && reliable(o, w) {
             let closing = -o.rangeRate
             let gap = max(0.1, o.distance - car.cameraBehindBumper)
             func hazard(_ kind: HazardKind, _ level: AlertLevel, _ value: Double) -> Hazard {
@@ -156,14 +189,20 @@ public struct RiskRules: Sendable {
             guard closing > c.minClosing, let ttc = o.ttc else { continue }
             // Deceleration needed to match the object's speed before reaching it: v² / 2s.
             let needed = closing * closing / (2 * gap)
-            if ttc < c.brakeTTC || needed > c.brakeDecel {
+            // Already braking hard enough to stop short: the driver has seen it.
+            if let a = w.ego.accel, -a > 1, -a > needed { continue }
+            func after(_ reaction: Double) -> Double {
+                let room = gap - closing * reaction
+                return room > 0.1 ? closing * closing / (2 * room) : .infinity
+            }
+            if (ttc < c.brakeTTC && after(c.brakeReaction) > c.brakeNeeded) || (needed > c.brakeDecel && ttc < c.fcwTTC) {
                 out.append(hazard(.brakeNow, .critical, ttc))
-            } else if ttc < c.fcwTTC {
+            } else if ttc < c.fcwTTC, after(c.fcwReaction) > c.fcwNeeded {
                 out.append(hazard(.forwardCollision, .warning, ttc))
             }
         }
 
-        if let lead = w.lead {
+        if let lead = w.lead, reliable(lead, w) {
             let gap = max(0.1, lead.distance - car.cameraBehindBumper)
             if let hw = lead.headway, speed >= c.headwayMinSpeed, hw < c.headway, lead.rangeRate > -c.minClosing {
                 out.append(Hazard(kind: .shortHeadway, level: .caution, objectID: lead.id, cls: lead.cls,
@@ -172,9 +211,21 @@ public struct RiskRules: Sendable {
             // A braking lead car shows first as fast closing while following closely: range noise
             // hides acceleration for about a second, closing speed much less (brake lights, M4, will
             // add an earlier cue). Clearly significant deceleration also counts.
+            let closing = -lead.rangeRate
+            // Where we will be after one second of reaction time, if it keeps braking as measured
+            // (beyond what brakes can do, the figure is box jitter and is left out).
+            let braking = lead.rangeAccel > -c.maxRealAccel ? max(0, -lead.rangeAccel) : 0
+            let later = closing + braking, room = gap - closing - braking / 2
+            let matters = room < 0.1 || later * later / (2 * room) > c.leadNeeded
+            // It must still be driving (a standing car is the forward warning's job), and we must
+            // not be braking enough already.
+            let driving = speed - closing > 2
+            let handled = w.ego.accel.map { -$0 > 1 && -$0 > closing * closing / (2 * gap) } ?? false
             let closingFast = -lead.rangeRate > c.leadClosingSpeed && (lead.headway ?? 99) < c.leadClosingHeadway
             let decelerating = lead.significantClosingAccel < c.leadBrakeAccel && lead.rangeRate < -1.5
-            if closingFast || decelerating, lead.distance < c.leadBrakeMaxDistance, !lead.coasting {
+                && lead.rangeAccel > -c.maxRealAccel && (lead.age ?? .infinity) >= 1
+            if closingFast || decelerating, matters, driving, !handled, lead.ttc != nil,
+               lead.distance < c.leadBrakeMaxDistance {
                 // Close behind a braking car there is little time: Warning (with tone), else Caution.
                 let close = (lead.headway ?? 99) < 2 || (lead.ttc ?? 99) < 4
                 out.append(Hazard(kind: .leadBraking, level: close ? .warning : .caution, objectID: lead.id, cls: lead.cls,

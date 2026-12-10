@@ -10,14 +10,26 @@ import Perception
 /// `@Observable` model below lives on the main actor, so the camera talks to this small, lock-
 /// protected box instead.
 final class PerceptionInlet: Sendable {
-    private let state = OSAllocatedUnfairLock<(engine: PerceptionEngine?, enabled: Bool)>(initialState: (nil, true))
+    private let state = OSAllocatedUnfairLock<(engine: PerceptionEngine?, enabled: Bool, rates: AnalysisRates)>(
+        initialState: (nil, true, .full))
 
     func submit(_ frame: FrameInput) {
         let engine = state.withLock { $0.enabled ? $0.engine : nil }
         engine?.submit(frame)
     }
 
-    func set(engine: PerceptionEngine?) { state.withLock { $0.engine = engine } }
+    func set(engine: PerceptionEngine?) {
+        state.withLock {
+            $0.engine = engine
+            engine?.rates = $0.rates
+        }
+    }
+    func set(rates: AnalysisRates) {
+        state.withLock {
+            $0.rates = rates
+            $0.engine?.rates = rates
+        }
+    }
     func set(enabled: Bool) {
         let engine: PerceptionEngine? = state.withLock {
             $0.enabled = enabled
@@ -59,6 +71,10 @@ final class PerceptionModel {
                 latestRoad = nil
             }
         }
+    }
+    /// How often each model runs. Replay analyses every frame; the recorder lowers this with heat.
+    var rates = AnalysisRates.full {
+        didSet { if rates != oldValue { inlet.set(rates: rates) } }
     }
     /// Called on the main actor with every result, e.g. to log it while recording.
     var onResult: ((DetectionFrame, RoadFrame?) -> Void)?

@@ -275,10 +275,11 @@ def road_table(rows: list[dict]) -> pd.DataFrame:
     """One row per sign or traffic light from ``road.jsonl`` rows.
 
     ``kind`` is ``sign`` or ``light``; ``c`` is the sign class (``speed_limit_50``, ``stop``…) or
-    the light state (red/yellow/green/off); ``p`` the classifier confidence, ``pd`` the sign
-    detector's (NaN for lights); ``a`` and ``pa`` a light's arrow (circle/left/straight…) and its
-    confidence, missing when it was too small to read. Boxes are normalised, top-left origin. Frames
-    with nothing read are kept as one row with ``kind`` missing, so ``ms`` covers every analysed frame.
+    the light state (red/yellow/green/off); ``p`` the classifier confidence, ``pd`` the detector's
+    (NaN for lights in older recordings); ``a`` and ``pa`` a light's arrow (circle/left/straight…)
+    and its confidence, missing when it was too small to read. Boxes are normalised, top-left
+    origin. Frames with nothing read are kept as one row with ``kind`` missing, so ``ms`` covers
+    every analysed frame.
     """
     out = []
     for r in rows:
@@ -297,9 +298,12 @@ def road_table(rows: list[dict]) -> pd.DataFrame:
 def lanes_table(rows: list[dict]) -> pd.DataFrame:
     """One row per lane-line polyline from ``road.jsonl`` rows: ``line`` (index in the frame),
     ``p`` (mean probability), ``pts`` (list of normalised ``[x, y]``, near to far), plus the frame's
-    ``drivable`` share. Frames without lines are kept with ``line`` missing."""
+    ``drivable`` share. Frames without lines are kept with ``line`` missing; frames the lane model
+    skipped to save power (``lanes_read`` false) are left out."""
     out = []
     for r in rows:
+        if r.get("lanes_read") is False:
+            continue
         base = {"t": float(r["t"]), "i": r.get("i"), "drivable": r.get("drivable")}
         lanes = r.get("lanes") or []
         if not lanes:

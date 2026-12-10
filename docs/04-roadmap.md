@@ -23,20 +23,36 @@ Device checks still to run are listed in the [device test backlog](#device-test-
 
 ## Device test backlog
 
-No iPhone/iPad testing is possible for now (Dec 2026), so milestones go ahead on the Simulator and
-the Mac, and these "done when" checks wait for a device. Run them in this order (later ones depend
-on earlier ones) and tick them off here.
+iPhone tests started on 10 Dec 2026 (two CX-5 drives, day 17 min and night 21 min); the iPad is not
+tested yet. Run the checks in this order (later ones depend on earlier ones) and tick them off here.
+
+First drives: far too many alerts (538 collision and lead-braking alerts and 62 red lights in 38 min;
+26 and 6 when the recordings are replayed with the fixes). Causes fixed:
+wrong Vision confidence field, own bonnet seen as a car, parked and oncoming cars counted as in the path, phone turned sideways by 2.6°, signs and tail lights read as red lights.
+Neither drive has braking above 0.25 g, so real dangers are only covered by the synthetic scenarios.
+
+- [ ] Check on the next drive: few false alerts, real ones still given.
+- [ ] Check the far-focus sweep on the phone: the night drive was focused on the windshield more than
+  half the time (`lens` and intrinsics in `frames.jsonl`).
+- [ ] Red lights at night with sharp video: the stricter detector threshold (0.5) misses a real red in the
+  blurred night recording (835 s, confidence at most 0.41). Re-check the threshold once focus works.
+- [ ] Heat: "serious" after about 10 min on both drives. Now models run less often (`AnalysisRates`, about
+  half the model time when cool, a quarter when hot), the 3D view and map pause when hot, and the home
+  screen's 3D car no longer renders behind the recorder. Check on a
+  30-minute drive: `thermal` in `device.jsonl`, `detect_fps` vs `target_fps` in `perf.jsonl`.
 
 - [ ] M0: 30-minute drive records with no dropped frames and no thermal shutdown (`ida-replay check`).
+  17 and 21 min: no drops, but thermal state "serious" from about 10 min.
 - [ ] M0: camera and motion align within one frame (sharp brake: motion spike vs video, `ida-replay brakes`).
 - [ ] M0: anonymiser sample check (faces and plates on 200 frames).
 - [ ] M1: ≥ 20 fps detection for 30 minutes, never below 15 fps (detection chip, `perf.jsonl`).
+  First drives: median 25 fps, lowest 12.6, below 15 fps for 8–9 s per drive. Not met.
 - [ ] M1: glass-to-overlay latency < 150 ms (film a stopwatch through the app).
 - [ ] M1: replay matches live (`ida-replay detect <session>`, review notebook).
 - [ ] M1: day/night switch thresholds feel right (dusk, tunnel), overlay readable in sun.
 
-- [ ] M2: yaw-rate sign (`EgoState.yawRate = −rotationRate.x`): on a left bend the ego path ribbon
-  must curve left. Also the brake sign (`BrakeEventFinder`).
+- [x] M2: yaw-rate sign (`EgoState.yawRate = −rotationRate.x`) and brake sign (`BrakeEventFinder`):
+  both confirmed against GPS course and speed on the first drives.
 - [ ] M2: distance validation, task 9 (parked cars at measured 10/20/30/40 m; error < 15 %). In the
   AR view a box that doesn't sit on its car means the distance is off.
 - [ ] M2: event-clip set, task 10 (30–50 real clips with `labels.json`; `ida-replay eval <folder>`).
@@ -282,7 +298,7 @@ recorded and with model-read road. DTLD could still be added to the training dat
 **Goal:** reliable enough for everyday use.
 
 **Tasks**
-1. Thermal-aware scheduler: reduce model frequency / resolution and 3D quality (frame rate, shadows,
+1. Thermal-aware scheduler (model frequency and pausing 3D done early, after the first drives): reduce model frequency / resolution and 3D quality (frame rate, shadows,
    object count) by thermal state; summer test drive.
 2. Model optimisation: 8-bit palettisation, input sizes, compare Neural Engine time in Xcode's Core ML
    performance report.

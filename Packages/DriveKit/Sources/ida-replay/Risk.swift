@@ -41,7 +41,7 @@ func runRisk(_ args: [String]) throws {
         if roadURL.hasDirectoryPath || !path.hasSuffix(".jsonl") { roadURL = roadURL.appending(path: SessionLayout.road) }
         road = try JSONLines.readIfPresent(RoadFrame.self, from: roadURL)
     }
-    let result = SessionRiskRunner.run(session, detections: frames, road: road)
+    let result = SessionRiskRunner.run(session, detections: frames, road: road, heat: try heatOption(args))
     for (name, write) in [(SessionLayout.tracks, { (w: JSONLinesWriter) in for t in result.tracks { try w.append(t) } }),
                           (SessionLayout.alerts, { (w: JSONLinesWriter) in for e in result.events { try w.append(e) } })] {
         let file = out.appending(path: name)
@@ -82,6 +82,15 @@ func runRisk(_ args: [String]) throws {
     print("Written:     \(out.path)")
 }
 
+/// `--heat nominal|fair|serious|critical`: only the frames the live app would analyse at that heat.
+func heatOption(_ args: [String]) throws -> ThermalLevel? {
+    guard let name = option("--heat", in: args) else { return nil }
+    guard let level = ThermalLevel(rawValue: name) else {
+        throw CLIError(description: "--heat takes \(ThermalLevel.allCases.map(\.rawValue).joined(separator: ", ")).")
+    }
+    return level
+}
+
 /// `ida-replay eval`: every session with labels.json in a folder; a pass/fail table and the
 /// false-alert rate (M2 "done when").
 func runEval(_ args: [String]) throws {
@@ -100,7 +109,7 @@ func runEval(_ args: [String]) throws {
             print("\(url.lastPathComponent)  skipped (no detections)")
             continue
         }
-        let result = SessionRiskRunner.run(session, detections: frames)
+        let result = SessionRiskRunner.run(session, detections: frames, heat: try heatOption(args))
         for o in LabelEvaluator.evaluate(labels, events: result.events, videoStart: result.videoStart) {
             print("\(url.lastPathComponent)  \(labels.scenario ?? "")  \(o)")
             if o.expectation.shouldWarn {

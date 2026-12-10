@@ -59,12 +59,12 @@ public final class SessionRecorder: @unchecked Sendable {
     ///   - intrinsics: current intrinsics; only written to `frames.jsonl` when they change.
     @discardableResult
     public func appendFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, hostTime: Double,
-                            exposure: Double? = nil, iso: Double? = nil,
+                            exposure: Double? = nil, iso: Double? = nil, lens: Double? = nil,
                             intrinsics: CameraIntrinsics? = nil) throws -> Bool {
         guard try video.append(pixelBuffer, presentationTime: presentationTime) else { return false }
         let changed = intrinsics != nil && intrinsics != lastIntrinsics
         if changed { lastIntrinsics = intrinsics }
-        let record = FrameRecord(i: frameIndex, t: hostTime, exposureS: exposure, iso: iso,
+        let record = FrameRecord(i: frameIndex, t: hostTime, exposureS: exposure, iso: iso, lens: lens,
                                  intrinsics: changed ? intrinsics : nil)
         frameIndex += 1
         if firstFrameTime == nil { firstFrameTime = hostTime }

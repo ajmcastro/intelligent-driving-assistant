@@ -162,11 +162,14 @@ public struct LightDetection: Codable, Sendable, Equatable {
     /// is no arrow model.
     public var arrow: LightArrow?
     public var arrowP: Double?
+    /// Detector confidence that this is a traffic light at all; nil in older recordings.
+    public var pd: Double?
 
-    enum CodingKeys: String, CodingKey { case state = "s", p, x, y, w, h, arrow = "a", arrowP = "pa" }
+    enum CodingKeys: String, CodingKey { case state = "s", p, x, y, w, h, arrow = "a", arrowP = "pa", pd }
 
     public init(state: LightState, p: Double, x: Double, y: Double, w: Double, h: Double,
-                arrow: LightArrow? = nil, arrowP: Double? = nil) {
+                arrow: LightArrow? = nil, arrowP: Double? = nil, pd: Double? = nil) {
+        self.pd = pd
         self.arrow = arrow
         self.arrowP = arrowP
         self.state = state
@@ -242,6 +245,9 @@ public struct RoadFrame: Codable, Sendable, Equatable {
     public var drivable: Double?
     /// Zebra crossings and stop lines; nil when there are none (older sessions have no key).
     public var markings: [RoadMarking]?
+    /// False when the lane model was skipped for this frame (it runs less often than the detector):
+    /// no lanes then means "not looked", not "none there". Nil when it ran.
+    public var lanesRead: Bool?
 
     public init(t: Double, i: Int? = nil, ms: Double? = nil, signs: [SignDetection] = [], lights: [LightDetection] = [],
                 lanes: [LanePolyline] = [], drivable: Double? = nil, markings: [RoadMarking]? = nil) {

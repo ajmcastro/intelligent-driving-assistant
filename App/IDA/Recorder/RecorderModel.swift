@@ -74,10 +74,16 @@ final class RecorderModel {
     private var cameraReady = false
     private let daylight = OSAllocatedUnfairLock(initialState: DaylightEstimator(isDay: false))
     private let motionHistory = MotionHistory()
+    private var standstill = StandstillDetector()
+    /// The phone is hot: the 3D view and the map (both drawn by the graphics chip all the time) are
+    /// put away until it has cooled down. Recording, detection and alerts go on.
+    private(set) var savesPower = false
 
     #if targetEnvironment(simulator)
     /// Launch argument that shows the recorder as on a phone (no picture), to check its layout.
     static let fakeCamera = ProcessInfo.processInfo.arguments.contains("-fake-camera")
+    /// Launch argument that pretends the phone is hot, to check what the screen shows then.
+    static let fakeHot = ProcessInfo.processInfo.arguments.contains("-fake-hot")
     #endif
 
     var isRecording: Bool { phase == .recording }
@@ -98,6 +104,7 @@ final class RecorderModel {
             if let road { active.current?.log(road) }
             self?.runDrivePipeline(frame, road: road)
         }
+        perception.rates = .live(thermal: DeviceStatus.thermal, standing: false)
         await perception.start()
 
         #if targetEnvironment(simulator)
@@ -139,7 +146,7 @@ final class RecorderModel {
                 do {
                     try recorder.appendFrame(frame.pixelBuffer, presentationTime: frame.presentationTime,
                                              hostTime: frame.hostTime, exposure: frame.exposure, iso: frame.iso,
-                                             intrinsics: frame.intrinsics)
+                                             lens: frame.lens, intrinsics: frame.intrinsics)
                 } catch {
                     // The video can't go on (disk full, encoder lost): save what there is and say so.
                     Task { @MainActor in await self?.stopRecording() }
@@ -155,6 +162,7 @@ final class RecorderModel {
             }
         }
         camera.start()
+        camera.focusFar()
         cameraReady = true
         phase = .ready
         #endif
@@ -173,12 +181,21 @@ final class RecorderModel {
         if trail.count > 2000 { trail.removeFirst(trail.count - 2000) }
     }
 
+    /// The first focus may have been set on a garage wall: do it once more on the open road.
+    private var focusedOnTheRoad = false
+    private func refocusOnTheRoad(speed: Double) {
+        guard !focusedOnTheRoad, cameraReady, speed > 20 / 3.6 else { return }
+        focusedOnTheRoad = true
+        camera.focusFar()
+    }
+
     private func startSensors() {
         let active = self.active
         locationSource.start(clock: clock) { [weak self] sample in
             active.current?.log(sample)
             Task { @MainActor in
                 self?.location = sample
+                self?.refocusOnTheRoad(speed: sample.speed)
                 self?.extendTrail(sample)
             }
         }
@@ -226,6 +243,12 @@ final class RecorderModel {
 
     private func tick() {
         thermal = DeviceStatus.thermal
+        #if targetEnvironment(simulator)
+        if Self.fakeHot { thermal = .serious }
+        #endif
+        // Off at "serious", back on only at "nominal", so the panel doesn't come and go.
+        if thermal >= .serious { savesPower = true } else if thermal == .nominal { savesPower = false }
+        perception.rates = .live(thermal: thermal, standing: standstill.update(location, at: HostClock.now()))
         battery = DeviceStatus.battery
         freeBytes = DiskSpace.free()
         if cameraReady {
@@ -240,7 +263,8 @@ final class RecorderModel {
                 recorder.log(PerfSample(t: HostClock.now(), cameraFps: fps, detectFps: p.detectFps,
                                         inferMsP50: p.inferMsP50, inferMsP95: p.inferMsP95,
                                         latencyMsP50: p.latencyMsP50, latencyMsP95: p.latencyMsP95,
-                                        skipped: perception.skipped, thermal: thermal))
+                                        skipped: perception.skipped, thermal: thermal,
+                                        targetFps: perception.rates.detect))
             }
             framesWritten = recorder.framesWritten
             recorder.log(DeviceSample(t: HostClock.now(), thermal: thermal, battery: battery.level,

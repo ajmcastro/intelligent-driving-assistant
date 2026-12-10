@@ -82,6 +82,8 @@ public struct WorldModel: Sendable {
     public var lanes = LaneTracker()
     /// Crossings and stop lines in metres (M3).
     public var markings = MarkingTracker()
+    /// Where the phone points sideways; kept by `reset` (the mount doesn't move).
+    public private(set) var mount = MountEstimator()
     private var states: [Int: TrackState] = [:]
 
     public init(config: Config) {
@@ -98,9 +100,18 @@ public struct WorldModel: Sendable {
     /// ego path along the lane when the lines are seen far enough.
     public mutating func update(tracks: [Track], ego: EgoState, intrinsics k: CameraIntrinsics,
                                 road: RoadFrame? = nil) -> WorldSnapshot {
+        if let lines = road?.lanes, !lines.isEmpty {
+            mount.update(lines.compactMap {
+                LaneBoundary.fit(lanes.groundPoints($0, cameraHeight: config.car.cameraHeight, pitch: ego.pitch, intrinsics: k),
+                                 p: $0.p)
+            }, ego: ego)
+        }
+        // Measure sideways from the car's forward direction instead of the image centre.
+        let k = k.turned(by: mount.heading)
         let laneGeometry = lanes.update(road, t: ego.t, cameraHeight: config.car.cameraHeight, pitch: ego.pitch,
                                         intrinsics: k)
         var path = EgoPath.from(ego: ego, car: config.car)
+        path.offset = mount.offset
         if let k = laneGeometry?.curvature, (ego.speed ?? 0) > 5 {
             // Lanes show the bend ahead; the yaw rate only the current turn. Trust lanes more.
             path.curvature = 0.7 * max(-0.05, min(0.05, k)) + 0.3 * path.curvature
@@ -118,7 +129,7 @@ public struct WorldModel: Sendable {
         let ground = markings.update(road, t: ego.t, speed: ego.speed, cameraHeight: config.car.cameraHeight,
                                      pitch: ego.pitch, intrinsics: k)
         return WorldSnapshot(t: ego.t, ego: ego, path: path, objects: objects, leadID: lead?.id, lanes: laneGeometry,
-                             markings: ground)
+                             markings: ground, heading: mount.heading)
     }
 
     // MARK: - One object
@@ -170,7 +181,7 @@ public struct WorldModel: Sendable {
 
         // Learn the object's real size while the ground cue is precise (< 4 %).
         if let g = groundCue, g.std / g.d < 0.06, let prior = Self.prior(track.cls), let raw = track.lastObservation?.box,
-           !Self.truncated(raw) {
+           !Self.truncated(raw), !Self.showsSide(raw, track.cls, k: k) {
             let px = prior.useHeight ? raw.h * H : raw.w * W
             let measured = g.d * px / (prior.useHeight ? k.fy : k.fx)
             let rel = max(0.03, g.std / g.d)
@@ -193,20 +204,27 @@ public struct WorldModel: Sendable {
         let lateral = (box.x + box.w / 2 - k.cx / W) * W * d / k.fx
         let halfWidth = box.w * W * d / k.fx / 2
         let bumper = max(0.1, d - car.cameraBehindBumper)
-        let scaleTTC = Self.scaleTTC(track, window: config.scaleWindow, width: W)
+        let growth = Self.growthRate(track, window: config.scaleWindow, k: k)
+        let scaleTTC = growth.flatMap { $0 > 0.02 ? 1 / $0 : nil }
+        let age = track.lastSeen - track.firstSeen
         let rangeTTC: Double? = st.range.v < -0.3 ? bumper / -st.range.v : nil
         var ttc: Double? = {
             switch (scaleTTC, rangeTTC) {
-            case let (s?, r?): return 0.6 * s * bumper / d + 0.4 * r
+            case let (s?, r?):
+                // Two independent measurements: when they disagree a lot, one is wrong. Believe
+                // the calmer one.
+                let s = s * bumper / d
+                return max(s, r) > 2 * min(s, r) ? max(s, r) : 0.6 * s + 0.4 * r
             case let (s?, nil): return st.range.v < 0.5 ? s * bumper / d : nil  // range says not closing
-            case let (nil, r?): return r
+            case let (nil, r?): return growth == nil ? r : nil  // measured, and not growing
             default: return nil
             }
         }()
         // When the gap is closing faster and faster (lead car braking), constant-speed TTC is too
         // optimistic: solve gap + v·t + a·t²/2 = 0 instead.
-        if st.range.a < -1.5, st.range.a + 2 * st.range.accStd < 0, st.range.v < 0 {
-            let a = st.range.a, v = st.range.v
+        if age >= 1, ttc != nil, st.range.a < -1.5, st.range.a + 2 * st.range.accStd < 0, st.range.v < 0 {
+            // No car brakes harder than about 9 m/s²; more is box jitter.
+            let a = max(st.range.a, -9), v = st.range.v
             let disc = v * v - 2 * a * bumper
             if disc >= 0 {
                 let tA = (-v - sqrt(disc)) / a
@@ -216,9 +234,8 @@ public struct WorldModel: Sendable {
         let speed = ego.speed ?? 0
         let headway: Double? = speed > 1 ? bumper / speed : nil
 
-        let centre = path.centre(at: d)
-        let inPath = d < path.length && lateral + halfWidth > centre - path.halfWidth
-            && lateral - halfWidth < centre + path.halfWidth
+        let inPath = d < path.length && Self.overlaps(track.cls, box: box, distance: d, left: lateral - halfWidth,
+                                                      right: lateral + halfWidth, path: path)
 
         let source: WorldObject.DistanceSource =
             !track.isUpdated ? .predicted : cues.count == 2 ? .fused : (groundCue != nil ? .ground : .size)
@@ -226,7 +243,31 @@ public struct WorldModel: Sendable {
                            distanceStd: sqrt(st.range.posStd * st.range.posStd + st.bias * st.bias),
                            source: source, lateral: lateral, halfWidth: halfWidth, rangeRate: st.range.v,
                            rangeAccel: st.range.a, rangeAccelStd: st.range.accStd, ttc: ttc.map { min($0, 99) }, headway: headway, inPath: inPath,
-                           coasting: !track.isUpdated)
+                           coasting: !track.isUpdated, age: age)
+    }
+
+    /// Is the object in the corridor? A box beside the path also shows the vehicle's side: its
+    /// inner edge is then the *far* corner, which looks closer to the middle than the car is. So
+    /// that edge is placed a vehicle length further away (a car parked at the kerb is not ahead).
+    static func overlaps(_ cls: ObjectClass, box: Detection, distance d: Double, left: Double, right: Double,
+                         path: EgoPath) -> Bool {
+        let centre = path.centre(at: d)
+        // In a tight turn the path never gets this far ahead.
+        if abs(path.curvature) * d > 0.8 { return false }
+        if left <= centre, right >= centre { return true }
+        // Cut off by the image's side and not across our path: we are passing it.
+        if box.x < 0.005 || box.x + box.w > 0.995 { return false }
+        let length: Double = switch cls {
+        case .car: 4
+        case .truck, .bus, .train: 8
+        default: 0
+        }
+        let edge = left > centre ? left : right
+        // Only a vehicle entirely to one side of the camera shows us the side facing the path.
+        guard (left > centre && left > 0) || (right < centre && right < 0) else {
+            return abs(edge - centre) < path.halfWidth
+        }
+        return abs(edge * (d + length) / d - path.centre(at: d + length)) < path.halfWidth
     }
 
     static func newFilter(_ f: (d: Double, std: Double)) -> KalmanCA {
@@ -238,6 +279,12 @@ public struct WorldModel: Sendable {
     /// Box touching an image edge: its size is cut off and its bottom may not be on the road.
     static func truncated(_ b: Detection) -> Bool {
         b.x < 0.005 || b.x + b.w > 0.995 || b.y < 0.005 || b.y + b.h > 0.995
+    }
+
+    /// A car seen from the side or at an angle: its box is much wider than a car's rear (about 1.2
+    /// times its height), so the width must not be read as 1.8 m.
+    static func showsSide(_ b: Detection, _ cls: ObjectClass, k: CameraIntrinsics) -> Bool {
+        cls == .car && b.w * Double(k.width) > 1.5 * b.h * Double(k.height)
     }
 
     static func groundCue(_ b: Detection, cameraHeight h: Double, pitch: Double, pitchStd: Double,
@@ -260,6 +307,13 @@ public struct WorldModel: Sendable {
 
     func sizeCue(_ b: Detection, track cls: ObjectClass, learned: TrackState?, k: CameraIntrinsics) -> Cue? {
         guard let prior = Self.prior(cls), !Self.truncated(b) else { return nil }
+        if Self.showsSide(b, cls, k: k) {
+            // Width says nothing here; a car's height is the same from every side.
+            let px = b.h * Double(k.height)
+            guard px > 4 else { return nil }
+            let d = k.fy * 1.5 / px, jitter = d * (1.0 + 0.01 * px) / px, bias = d * 0.12
+            return Cue(d: d, std: sqrt(bias * bias + jitter * jitter), jitter: jitter)
+        }
         let px = prior.useHeight ? b.h * Double(k.height) : b.w * Double(k.width)
         guard px > 4 else { return nil }
         let size = learned?.learnedSize ?? prior.size
@@ -271,13 +325,16 @@ public struct WorldModel: Sendable {
         return Cue(d: d, std: sqrt(bias * bias + jitter * jitter), jitter: jitter)
     }
 
-    /// TTC from box growth: fits ln(width) over time; TTC = 1 / slope when growing.
-    static func scaleTTC(_ track: Track, window: Double, width W: Double) -> Double? {
+    /// Relative growth of the box per second: the slope of ln(width) over time. TTC = 1 / growth.
+    /// Nil when there are too few good boxes to tell.
+    static func growthRate(_ track: Track, window: Double, k: CameraIntrinsics) -> Double? {
         guard let last = track.observations.last else { return nil }
         let obs = track.observations.filter { last.t - $0.t <= window && !truncated($0.box) }
-        guard obs.count >= 5, let first = obs.first, last.t - first.t >= 0.3, last.box.w * W >= 20 else { return nil }
+        guard obs.count >= 5, let first = obs.first, last.t - first.t >= 0.3, last.box.w * Double(k.width) >= 20 else { return nil }
+        // A turning car gets wider without getting closer: use its height then.
+        let side = obs.contains { showsSide($0.box, track.cls, k: k) }
         let ts = obs.map { $0.t - first.t }
-        let ys = obs.map { log(max($0.box.w, 1e-6)) }
+        let ys = obs.map { log(max(side ? $0.box.h : $0.box.w, 1e-6)) }
         let n = Double(obs.count)
         let mt = ts.reduce(0, +) / n, my = ys.reduce(0, +) / n
         var sxy = 0.0, sxx = 0.0
@@ -286,7 +343,6 @@ public struct WorldModel: Sendable {
             sxx += (t - mt) * (t - mt)
         }
         guard sxx > 0 else { return nil }
-        let slope = sxy / sxx
-        return slope > 0.02 ? 1 / slope : nil
+        return sxy / sxx
     }
 }

@@ -143,9 +143,13 @@ public struct PerfSample: Codable, Sendable, Equatable {
     /// Frames skipped because the detector was busy (latest-frame-only), since the start.
     public var skipped: Int
     public var thermal: ThermalLevel
+    /// Analysed frames per second aimed for (`AnalysisRates`), nil in older recordings.
+    public var targetFps: Double?
 
     public init(t: Double, cameraFps: Double, detectFps: Double, inferMsP50: Double, inferMsP95: Double,
-                latencyMsP50: Double, latencyMsP95: Double, skipped: Int, thermal: ThermalLevel) {
+                latencyMsP50: Double, latencyMsP95: Double, skipped: Int, thermal: ThermalLevel,
+                targetFps: Double? = nil) {
+        self.targetFps = targetFps
         self.t = t
         self.cameraFps = cameraFps
         self.detectFps = detectFps

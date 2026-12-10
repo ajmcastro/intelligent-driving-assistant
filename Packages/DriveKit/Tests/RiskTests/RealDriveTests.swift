@@ -1,0 +1,145 @@
+import DriveCore
+import Foundation
+import Testing
+@testable import Risk
+@testable import WorldModel
+
+/// The causes of false alerts found on the first real drives (10 Dec 2026), each with the real
+/// danger next to it that must still warn.
+@Suite struct RealDriveTests {
+    let k = CameraIntrinsics.fromHorizontalFOV(degrees: 73, width: 1920, height: 1080)
+    let straight = EgoPath(curvature: 0, halfWidth: 1.2)
+
+    func object(distance: Double = 15, closing: Double = 12, lateral: Double = 0, age: Double = 3, coasting: Bool = false,
+                cls: ObjectClass = .car) -> WorldObject {
+        WorldObject(id: 1, cls: cls, box: Detection(cls: cls, p: 0.9, x: 0.45, y: 0.4, w: 0.1, h: 0.12),
+                    distance: distance, distanceStd: 0.5, source: .fused, lateral: lateral, halfWidth: 0.9,
+                    rangeRate: -closing, rangeAccel: 0, rangeAccelStd: 1, ttc: (distance - 1.9) / closing, headway: 1.2,
+                    inPath: true, coasting: coasting, age: age)
+    }
+
+    func kinds(_ o: WorldObject, speed: Double = 13, yaw: Double = 0, accel: Double? = 0, curvature: Double = 0)
+        -> [HazardKind] {
+        let w = WorldSnapshot(t: 0, ego: EgoState(t: 0, speed: speed, yawRate: yaw, pitch: 0.03, accel: accel),
+                              path: EgoPath(curvature: curvature, halfWidth: 1.2), objects: [o], leadID: o.id)
+        return RiskRules().evaluate(w, car: .cx5).map(\.kind)
+    }
+
+    @Test func standingCarInThePathStillSaysBrake() {
+        #expect(kinds(object()).contains(.brakeNow))
+        #expect(kinds(object(), accel: nil).contains(.brakeNow))  // no motion data
+    }
+
+    @Test func newOrPredictedTracksDoNotAlert() {
+        #expect(kinds(object(age: 0.2)).isEmpty)
+        #expect(kinds(object(coasting: true)).isEmpty)
+    }
+
+    @Test func driverAlreadyBrakingEnoughIsNotTold() {
+        // 12 m/s over 23.1 m needs 3.1 m/s².
+        let o = object(distance: 25)
+        #expect(!kinds(o).isEmpty)
+        #expect(!kinds(o, accel: -2).isEmpty)  // braking, but not enough
+        #expect(kinds(o, accel: -4).isEmpty)
+    }
+
+    @Test func oncomingCarOnlyCountsSquarelyInAStraightPath() {
+        #expect(kinds(object(distance: 30, closing: 25, lateral: -1)).isEmpty)
+        #expect(kinds(object(distance: 30, closing: 25, lateral: 0.2)).contains(.brakeNow))
+    }
+
+    @Test func turningSilencesVehiclesButNotPeople() {
+        #expect(kinds(object(distance: 7, closing: 5), speed: 5, yaw: 0.35).isEmpty)
+        #expect(!kinds(object(distance: 5, closing: 5, cls: .person), speed: 5, yaw: 0.35).isEmpty)
+    }
+
+    @Test func ownBonnetIsRemovedButACarRightInFrontIsNot() {
+        func own(_ cls: ObjectClass, y: Double, w: Double) -> Bool {
+            DrivePipeline.isOwnCar(Detection(cls: cls, p: 0.5, x: 0, y: y, w: w, h: 0.98 - y), horizon: 0.42)
+        }
+        #expect(own(.car, y: 0.65, w: 0.99))
+        #expect(own(.train, y: 0.6, w: 0.8))
+        #expect(own(.car, y: 0.38, w: 1))  // 234 s of the first trip: road and bonnet as one "car"
+        #expect(!own(.car, y: 0.3, w: 0.8))
+        #expect(!own(.truck, y: 0.05, w: 1))
+        #expect(!own(.person, y: 0.65, w: 0.6))
+    }
+
+    @Test func parkedCarAtTheKerbIsNotInThePath() {
+        func inPath(_ left: Double, _ right: Double, at d: Double = 12) -> Bool {
+            WorldModel.overlaps(.car, box: Detection(cls: .car, p: 0.9, x: 0.6, y: 0.4, w: 0.1, h: 0.1), distance: d,
+                                left: left, right: right, path: straight)
+        }
+        #expect(!inPath(1.0, 3.2))  // its inner edge is the far corner: 1.33 m from our middle
+        #expect(inPath(0.6, 2.6))
+        #expect(inPath(-0.9, 0.9))
+    }
+
+    @Test func sidewaysPhoneIsMeasuredFromTheLaneLines() {
+        func line(_ x: Double, slope: Double) -> LaneBoundary {
+            LaneBoundary(c0: x, c1: slope, c2: 0, zMin: 5, zMax: 25, p: 0.9)
+        }
+        var m = MountEstimator()
+        let lines = [line(-1.5, slope: -0.045), line(1.9, slope: -0.045)]
+        for i in 0..<100 { m.update(lines, ego: EgoState(t: Double(i), speed: 3, pitch: 0.03)) }
+        #expect(m.heading == 0)  // too slow to learn from
+        for i in 0..<100 { m.update(lines, ego: EgoState(t: Double(i), speed: 14, yawRate: 0.1, pitch: 0.03)) }
+        #expect(m.heading == 0)  // turning
+        for i in 0..<100 { m.update(lines, ego: EgoState(t: Double(i), speed: 14, pitch: 0.03)) }
+        #expect(abs(m.heading + 0.045) < 1e-6)
+        #expect(abs(m.offset - 0.2) < 1e-6)
+        // A point on the car's axis, seen left of the image centre, comes out straight ahead.
+        let x = k.cx - 0.045 * k.fx
+        #expect(abs(Geometry.lateralOffset(imageColumn: x, distance: 20, intrinsics: k.turned(by: m.heading))) < 1e-6)
+    }
+
+    @Test func lanesAreKeptBetweenReadingsButNotForLong() {
+        var lanes = LaneTracker()
+        // Straight lines 1.7 m either side, drawn with the camera's own geometry.
+        func polyline(_ x: Double) -> LanePolyline {
+            LanePolyline(pts: stride(from: 5.0, through: 25, by: 2).compactMap { z in
+                Geometry.project(x: x, y: 1.3, z: z, pitch: 0.05, intrinsics: k)
+                    .map { [$0.x / Double(k.width), $0.y / Double(k.height)] }
+            }, p: 0.9)
+        }
+        func update(_ f: RoadFrame) -> LaneGeometry? {
+            lanes.update(f, t: f.t, cameraHeight: 1.3, pitch: 0.05, intrinsics: k)
+        }
+        func skipped(_ t: Double) -> RoadFrame {
+            var f = RoadFrame(t: t)
+            f.lanesRead = false
+            return f
+        }
+        let seen = update(RoadFrame(t: 0, lanes: [polyline(-1.7), polyline(1.7)]))
+        #expect(abs((seen?.width ?? 0) - 3.4) < 0.1)
+        #expect(update(skipped(0.2)) == seen)
+        #expect(update(skipped(1)) == nil)
+    }
+
+    // MARK: - Red lights
+
+    func light(pd: Double?, y: Double = 0.2) -> LightDetection {
+        var l = LightDetection(state: .red, p: 0.95, x: 0.49, y: y, w: 0.012, h: 0.035)
+        l.pd = pd
+        return l
+    }
+
+    func red(_ l: LightDetection, signs: [SignDetection] = []) -> Bool {
+        var tracker = RoadTracker()
+        var s = RoadState()
+        for t in [0.0, 0.1, 0.2] {
+            s = tracker.update(RoadFrame(t: t, signs: signs, lights: [l]), t: t, intrinsics: k, speed: 10, horizon: 0.42)
+        }
+        return s.light?.state == .red
+    }
+
+    @Test func onlyRealLightsCountAsRed() {
+        #expect(red(light(pd: 0.7)))
+        #expect(red(light(pd: nil)))  // older recordings
+        #expect(!red(light(pd: 0.33)))  // a guess
+        #expect(!red(light(pd: 0.7, y: 0.45)))  // tail lights, below the horizon
+        let sign = SignDetection(cls: .speedLimit50, p: 0.9, pd: 0.8, x: 0.485, y: 0.2, w: 0.02, h: 0.035)
+        #expect(!red(light(pd: 0.6), signs: [sign]))  // the sign model says it is a sign
+        #expect(red(light(pd: 0.95), signs: [sign]))
+    }
+}
