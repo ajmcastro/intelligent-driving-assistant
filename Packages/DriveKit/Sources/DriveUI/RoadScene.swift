@@ -122,6 +122,7 @@ public struct RoadScene: Sendable, Equatable {
     /// The traffic light ahead, if one applies.
     public var light: LightState?
     public var lightDistance: Double?
+    public var lightArrow: LightArrow?
     /// Ego path: curvature (1/m, positive right) and half width (m).
     public var pathCurvature: Double
     public var pathHalfWidth: Double
@@ -178,6 +179,7 @@ public struct RoadScene: Sendable, Equatable {
                           Marking(id: 2, kind: .stopLine, near: 24.5, left: -1.75, right: 1.7)]
             s.light = .red
             s.lightDistance = 60
+            s.lightArrow = .straight
         }
 
     /// A modified copy.

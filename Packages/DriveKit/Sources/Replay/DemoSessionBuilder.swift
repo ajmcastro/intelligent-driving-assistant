@@ -39,6 +39,9 @@ public struct DemoSessionBuilder: Sendable {
         /// Enter a town at 70 km/h (default limit 50), slow down over a zebra crossing, leave the
         /// town (default 90).
         case town
+        /// Two junctions with arrow lights: first a red left arrow beside a green straight arrow
+        /// (no alert), then a plain red beside a green right arrow (alert).
+        case arrowLights = "arrow-lights"
 
         /// Menu title.
         public var title: String {
@@ -50,6 +53,7 @@ public struct DemoSessionBuilder: Sendable {
             case .roadRules: "Speed limit and red light (alerts)"
             case .laneDrift: "Drift over the lane line (alert)"
             case .town: "Town entry, zebra crossing, town exit"
+            case .arrowLights: "Arrow traffic lights (alert at the second)"
             }
         }
     }
@@ -79,8 +83,8 @@ public struct DemoSessionBuilder: Sendable {
     public var hasLead = true
     /// Signs by the road: type, position along the road (m from the start), lateral position (m).
     public var signs: [(cls: SignClass, s: Double, x: Double)] = []
-    /// Traffic lights: position along the road (m), lateral position (m), state.
-    public var lights: [(s: Double, x: Double, state: LightState)] = []
+    /// Traffic lights: position along the road (m), lateral position (m), state, arrow.
+    public var lights: [(s: Double, x: Double, state: LightState, arrow: LightArrow)] = []
     /// Zebra crossings across the whole road: position of the near edge (m) and depth (m).
     public var crossings: [(s: Double, depth: Double)] = []
     /// Stop lines across the ego lane (m along the road).
@@ -132,7 +136,7 @@ public struct DemoSessionBuilder: Sendable {
             b.hasLead = false
             b.egoSpeed = 15.3  // 55 km/h
             b.signs = [(.speedLimit40, 70, 3.0)]
-            b.lights = [(235, 2.6, .red)]
+            b.lights = [(235, 2.6, .red, .circle)]
             b.stopLines = [232]
             b.brakeStart = 11.5
             b.brakeDuration = 10
@@ -152,6 +156,18 @@ public struct DemoSessionBuilder: Sendable {
             b.brakeStart = 6
             b.brakeDuration = 4
             b.brakeDecel = 1.5  // to 48 km/h
+        case .arrowLights:
+            b.duration = 24
+            b.hasLead = false
+            // The camera's resolution: arrows are only a few pixels wide.
+            (b.width, b.height) = (1920, 1080)
+            // The light that doesn't apply is the nearer (bigger) one at both junctions.
+            b.lights = [(138, -2.0, .red, .left), (140, 2.6, .green, .straight),
+                        (290, 2.6, .red, .circle), (288, 3.4, .green, .right)]
+            b.stopLines = [134, 285]
+            b.brakeStart = 18.6
+            b.brakeDuration = 10
+            b.brakeDecel = 5
         }
         return b
     }
@@ -166,6 +182,17 @@ public struct DemoSessionBuilder: Sendable {
                 .init(shouldWarn: true, kinds: ["red_light"], eventTime: pass, lead: 3,
                       note: "Red light passed \(String(format: "%.1f", pass)) s in without braking."),
                 .init(shouldWarn: false, kinds: ["fcw", "brake"], note: "No car ahead: no forward warning."),
+            ])
+        }
+        if scenarioName == Scenario.arrowLights.rawValue, let red = lights.first(where: { $0.arrow == .circle }) {
+            let first = ((lights.map(\.s).min() ?? 0) - car.cameraBehindBumper) / egoSpeed
+            let pass = (red.s - car.cameraBehindBumper) / egoSpeed
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: false, kinds: ["red_light"], to: first + 1,
+                      note: "Going straight on green; the red is a left arrow."),
+                .init(shouldWarn: true, kinds: ["red_light"], eventTime: pass, lead: 2.5, from: first + 1,
+                      note: "Plain red beside a green right arrow, passed \(String(format: "%.1f", pass)) s in without braking."),
+                .init(shouldWarn: false, kinds: ["fcw", "brake", "stop_sign"], note: "Nothing else."),
             ])
         }
         if scenarioName == Scenario.town.rawValue, let crossing = crossings.first {
@@ -581,14 +608,47 @@ public struct DemoSessionBuilder: Sendable {
             for (k, state) in [LightState.red, .yellow, .green].enumerated() {
                 let cy = rect.minY + rect.height * (CGFloat(k) + 0.5) / 3
                 let on = state == light.state
+                // Unlit lamps are almost black, as in photos; coloured ones look lit to the light models.
                 let colour = switch state {
-                case .red: on ? rgb(1, 0.15, 0.1) : rgb(0.3, 0.08, 0.06)
-                case .yellow: on ? rgb(1, 0.75, 0.1) : rgb(0.3, 0.24, 0.06)
-                default: on ? rgb(0.2, 1, 0.5) : rgb(0.06, 0.25, 0.12)
+                case .red: on ? rgb(1, 0.15, 0.1) : rgb(0.09, 0.05, 0.05)
+                case .yellow: on ? rgb(1, 0.75, 0.1) : rgb(0.09, 0.08, 0.05)
+                default: on ? rgb(0.2, 1, 0.5) : rgb(0.05, 0.08, 0.07)
                 }
                 ctx.setFillColor(colour)
-                ctx.fillEllipse(in: CGRect(x: rect.midX - lamp / 2, y: cy - lamp / 2, width: lamp, height: lamp))
+                let disc = CGRect(x: rect.midX - lamp / 2, y: cy - lamp / 2, width: lamp, height: lamp)
+                guard on, light.arrow != .circle else {
+                    ctx.fillEllipse(in: disc)
+                    continue
+                }
+                // Red and amber: a black arrow on the lit disc. Green: a green arrow on black.
+                if state != .green {
+                    ctx.fillEllipse(in: disc)
+                    ctx.setFillColor(rgb(0.05, 0.05, 0.05))
+                }
+                drawArrow(ctx, light.arrow, in: disc)
             }
+        }
+    }
+
+    /// A light's arrow in the current fill colour (the context's y axis points down).
+    private func drawArrow(_ ctx: CGContext, _ arrow: LightArrow, in r: CGRect) {
+        let angles: [CGFloat] = switch arrow {
+        case .circle: []
+        case .straight: [0]
+        case .left: [-.pi / 2]
+        case .right: [.pi / 2]
+        case .straightLeft: [0, -.pi / 2]
+        case .straightRight: [0, .pi / 2]
+        }
+        let u = r.width / 2
+        for a in angles {
+            ctx.saveGState()
+            ctx.translateBy(x: r.midX, y: r.midY)
+            ctx.rotate(by: a)
+            ctx.addLines(between: [(-0.14, 0.75), (-0.14, -0.1), (-0.55, -0.1), (0, -0.8), (0.55, -0.1), (0.14, -0.1),
+                                   (0.14, 0.75)].map { CGPoint(x: $0.0 * u, y: $0.1 * u) })
+            ctx.fillPath()
+            ctx.restoreGState()
         }
     }
 
@@ -654,7 +714,10 @@ public struct DemoSessionBuilder: Sendable {
             let z = light.s - travelled
             guard z > 3, let b = box(light.x - 0.175, cam - Self.lightTop, light.x + 0.175, cam - Self.lightTop + 1, z: z),
                   b.3 * H >= 8 else { continue }
-            frame.lights.append(LightDetection(state: light.state, p: 0.9, x: b.0, y: b.1, w: b.2, h: b.3))
+            // Like the app's reader, the arrow is only known once the light is big enough.
+            let readable = b.3 * H >= 28
+            frame.lights.append(LightDetection(state: light.state, p: 0.9, x: b.0, y: b.1, w: b.2, h: b.3,
+                                               arrow: readable ? light.arrow : nil, arrowP: readable ? 0.9 : nil))
         }
         return frame
     }

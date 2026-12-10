@@ -76,7 +76,10 @@ func runDetect(_ args: [String]) async throws {
             roadStats.lanes += rf.lanes.count
             roadStats.ms += rf.ms ?? 0
             for s in rf.signs { roadStats.signs[s.cls.rawValue, default: 0] += 1 }
-            for l in rf.lights { roadStats.lights[l.state.rawValue, default: 0] += 1 }
+            for l in rf.lights {
+                let arrow = l.arrow.map { " \($0.rawValue)" } ?? ""
+                roadStats.lights[l.state.rawValue + arrow, default: 0] += 1
+            }
         }
 
         if let video {

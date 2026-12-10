@@ -164,7 +164,9 @@ def test_road_signs_lights_and_lanes(tmp_path: Path) -> None:
             "signs": [
                 {"c": "speed_limit_50", "p": 0.97, "pd": 0.8, "x": 0.8, "y": 0.3, "w": 0.03, "h": 0.05}
             ],
-            "lights": [{"s": "red", "p": 0.9, "x": 0.5, "y": 0.2, "w": 0.01, "h": 0.03}],
+            "lights": [
+                {"s": "red", "p": 0.9, "x": 0.5, "y": 0.2, "w": 0.01, "h": 0.03, "a": "left", "pa": 0.8}
+            ],
             "lanes": [
                 {"pts": [[0.3, 0.95], [0.4, 0.7]], "p": 0.8},
                 {"pts": [[0.7, 0.95], [0.6, 0.7]], "p": 0.7},
@@ -185,6 +187,7 @@ def test_road_signs_lights_and_lanes(tmp_path: Path) -> None:
     assert road["kind"].tolist()[1:] == ["sign", "light"]
     assert road["c"].tolist()[1:] == ["speed_limit_50", "red"]
     assert pd.isna(road["pd"].iloc[2])
+    assert pd.isna(road["a"].iloc[1]) and road["a"].iloc[2] == "left" and road["pa"].iloc[2] == 0.8
     lanes = s.lanes
     assert list(lanes.columns) == LANE_COLUMNS
     assert len(lanes) == 3 and lanes["drivable"].iloc[1] == 0.93

@@ -52,7 +52,9 @@ on earlier ones) and tick them off here.
   daylight frames; the AR lines sit on the paint; lane-departure alert on a deliberate drift, none on
   normal driving. Check the left/right drift sign on the phone.
 - [ ] M3: sign reading on real drives (speed limits, STOP, crossings): limit shown correctly
-  ≥ 95 % of the time; light state on real lights, day and night (BDD100K is US lights).
+  ≥ 95 % of the time; light state on real lights, day and night (trained on US and German lights).
+- [ ] M3: arrow lights at real Portuguese junctions (trained on German lights): no red-light alert
+  for a red turn arrow when straight on is green; alert kept when the light for straight on is red.
 - [ ] M3: zebra crossings and stop lines on Portuguese roads (tuned on US BDD100K only): crossing
   alert before real zebras, AR bars on the paint, few false crossings; town entry/exit panels read
   and the assumed 50/90 limits switch at the panels.
@@ -183,9 +185,10 @@ HUD limit badge, sign dock and light indicator, AR and 3D lanes, 3D map panel. S
 `road-rules` and `lane-drift` pass `ida-replay eval`. Model training (Python, `ml/`), all on the Mac GPU:
 the one-class sign detector is YOLO11s fine-tuned on MTSD (+ BDD100K signs) at 1280 px, 60 epochs
 (val P 0.85, R 0.70, mAP50 0.78, mAP50-95 0.56; recall counts every tiny distant sign); the sign
-classifier uses MTSD crops + GTSRB + rendered Portuguese signs (val accuracy 98.8 %, weakest
-roundabout 94 %); the traffic-light state classifier is trained on BDD100K (val 93 %: green 97 %,
-red 91 %, off 89 %, yellow only 62 % — few yellow examples). With every road model reading the
+classifier uses MTSD crops + GTSRB + rendered Portuguese signs (val accuracy 98.7 %, weakest
+roundabout 93 %); the traffic-light state classifier is trained on BDD100K (US) + ATLAS (German).
+With BDD100K alone it read many German reds as yellow (red recall 64 % on the ATLAS test split, now
+97 %); on BDD100K val red is 91 %, green 97 %, off 90 %, yellow only 58 %. With every road model reading the
 synthetic `road-rules` drive, the 40 sign is read and the speeding alert passes; the red light is
 read but warns 2.3 s ahead instead of 3 s, because the drawn light is small at range.
 Town entry/exit and motorway/expressway panels (6 new classifier classes, val 0.81–1.0) set road-type
@@ -195,7 +198,14 @@ capped at Caution; limit raises apply at the sign, not when read. Zebra crossing
 BDD100K images crossing recall 0.65, 0.73 for crossings ahead, false positives 1 %) are placed on the
 ground by `MarkingTracker`, drawn in AR and 3D, and feed the crossing alert, the stop-line STOP alert
 and the red-light distance. The synthetic `town` drive passes with recorded and with model-read road.
-Not built yet: arrow lights (waiting for DTLD). Real-road checks are in the device test backlog.
+Arrow lights: `IDALightArrow` (ATLAS, 64 px crops, lights ≥ 28 px) reads circle / left / right /
+straight / straight+left / straight+right. ATLAS test split, ≥ 28 px: 92 % right; 78 % are sure
+(p ≥ 0.7) and 98.5 % of those are right; a light for going straight is taken for a turn arrow in about
+0.4 %. The two combined arrows are not in that split; they were only checked on held-out training
+drives from the same city. `RoadTracker` follows the light for going straight on; a turn arrow counts
+only when no other light shows up for 1 s. Limit: the app doesn't know the route, so turning on a red
+arrow while straight on is green gives no warning. The synthetic `arrow-lights` drive passes with
+recorded and with model-read road. DTLD could still be added to the training data. Real-road checks are in the device test backlog.
 
 **Tasks**
 1. Sign taxonomy from the Portuguese RST: priority and danger signs, prohibitions, mandatory signs,

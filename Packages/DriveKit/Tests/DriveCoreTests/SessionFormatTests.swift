@@ -76,6 +76,15 @@ import Testing
         #expect(SignClass.stop.speedLimit == nil)
     }
 
+    @Test func lightArrowIsOptionalAndRoundTrips() throws {
+        let old = #"{"s":"red","p":0.8,"x":0.5,"y":0.1,"w":0.01,"h":0.03}"#
+        #expect(try JSONDecoder().decode(LightDetection.self, from: Data(old.utf8)).arrow == nil)
+        let l = LightDetection(state: .green, p: 0.9, x: 0.5, y: 0.1, w: 0.01, h: 0.03, arrow: .straightLeft, arrowP: 0.8)
+        let json = String(decoding: try JSONEncoder().encode(l), as: UTF8.self)
+        #expect(json.contains(#""a":"straight_left""#) && json.contains(#""pa":0.8"#))
+        #expect(try JSONDecoder().decode(LightDetection.self, from: Data(json.utf8)) == l)
+    }
+
     @Test func markingsAreOptionalAndRoundTrip() throws {
         let old = #"{"t":1,"signs":[],"lights":[],"lanes":[]}"#
         #expect(try JSONDecoder().decode(RoadFrame.self, from: Data(old.utf8)).markings == nil)

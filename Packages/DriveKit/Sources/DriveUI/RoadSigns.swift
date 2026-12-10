@@ -254,8 +254,10 @@ public struct SignDock: View {
 public struct LightIndicator: View {
     var state: LightState
     var distance: Double?
+    var arrow: LightArrow?
 
-    public init(_ state: LightState, distance: Double? = nil) {
+    public init(_ state: LightState, distance: Double? = nil, arrow: LightArrow? = nil) {
+        self.arrow = arrow
         self.state = state
         self.distance = distance
     }
@@ -263,18 +265,48 @@ public struct LightIndicator: View {
     public var body: some View {
         HStack(spacing: 8) {
             VStack(spacing: 3) {
-                lamp(.red, Color(red: 1, green: 0.2, blue: 0.15))
-                lamp(.yellow, Color(red: 1, green: 0.78, blue: 0.1))
-                lamp(.green, Color(red: 0.2, green: 0.95, blue: 0.5))
+                lamp(.red, Self.red)
+                lamp(.yellow, Self.yellow)
+                lamp(.green, Self.green)
             }
             .padding(4)
             .background(RoundedRectangle(cornerRadius: 6).fill(.black.opacity(0.8)))
-            if let d = distance {
-                Text("\(Int(d.rounded())) m").font(DriveFont.label(12)).monospacedDigit().foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 2) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 15, weight: .heavy)).foregroundStyle(colour)
+                }
+                if let d = distance {
+                    Text("\(Int(d.rounded())) m").font(DriveFont.label(12)).monospacedDigit().foregroundStyle(.white)
+                }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Semáforo \(state.text)")
+        .accessibilityLabel("Semáforo \(state.text) \(arrow?.text ?? "")")
+    }
+
+    private static let red = Color(red: 1, green: 0.2, blue: 0.15)
+    private static let yellow = Color(red: 1, green: 0.78, blue: 0.1)
+    private static let green = Color(red: 0.2, green: 0.95, blue: 0.5)
+
+    private var colour: Color {
+        switch state {
+        case .red: Self.red
+        case .yellow: Self.yellow
+        case .green: Self.green
+        case .off: .white
+        }
+    }
+
+    /// SF Symbol for the arrow; a plain light shows none.
+    private var symbol: String? {
+        switch arrow {
+        case .left: "arrow.left"
+        case .right: "arrow.right"
+        case .straight: "arrow.up"
+        case .straightLeft: "arrow.up.left"
+        case .straightRight: "arrow.up.right"
+        case .circle, nil: nil
+        }
     }
 
     private func lamp(_ s: LightState, _ c: Color) -> some View {
@@ -294,6 +326,7 @@ public struct LightIndicator: View {
             SpeedLimitBadge(limit: 50, assumed: true)
             SignDock(signs: RoadScene.preview.signs)
             LightIndicator(.red, distance: 42)
+            LightIndicator(.green, distance: 42, arrow: .straight)
         }
     }
     .padding(30)
@@ -315,7 +348,7 @@ public struct RoadStrip: View {
         if let s, s.light != nil || hasSigns {
             HStack(spacing: 12) {
                 if let light = s.light, light != .off {
-                    LightIndicator(light, distance: s.lightDistance)
+                    LightIndicator(light, distance: s.lightDistance, arrow: s.lightArrow)
                         .transition(.scale.combined(with: .opacity))
                 }
                 SignDock(signs: s.signs, size: 36)

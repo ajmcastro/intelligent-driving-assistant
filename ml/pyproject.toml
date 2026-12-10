@@ -29,6 +29,7 @@ ida-export-plates = "ida_ml.plates:main"
 ida-export-detector = "ida_ml.detector:main"
 ida-export-lanes = "ida_ml.lanes:main"
 ida-train-lights = "ida_ml.lights:main"
+ida-train-arrows = "ida_ml.arrows:main"
 ida-signs = "ida_ml.signs:main"
 
 [dependency-groups]

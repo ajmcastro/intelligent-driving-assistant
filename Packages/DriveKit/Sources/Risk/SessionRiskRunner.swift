@@ -82,7 +82,7 @@ public enum LabelEvaluator {
                 e.kinds.isEmpty ? s.level >= .warning : e.kinds.contains(s.kind.rawValue)
             }
             if e.shouldWarn {
-                let first = matching.map { $0.t - videoStart }.min()
+                let first = matching.map { $0.t - videoStart }.filter { $0 >= e.from ?? -.infinity }.min()
                 let margin = zip([first], [e.eventTime]).compactMap { w, ev -> Double? in
                     guard let w, let ev else { return nil }
                     return ev - w

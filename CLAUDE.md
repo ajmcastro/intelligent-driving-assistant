@@ -22,7 +22,7 @@ swift build
 swift test                                   # all suites (Swift Testing)
 swift test --filter GeometryTests            # one suite; --filter also takes a test name
 swift run ida-replay demo --out ../../data/sessions   # synthetic 20 s drive, no camera needed
-swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady / road-rules / lane-drift / town, with labels.json
+swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady / road-rules / lane-drift / town / arrow-lights, with labels.json
 swift run ida-replay risk <session>          # tracker → world model → alerts → data/risk/<name> (tracks + alerts jsonl)
 swift run ida-replay eval ../../data/sessions   # alerts vs labels.json: pass table, warning margins, false alerts / 30 min
 swift run ida-replay check <session>         # stream rates, gaps, sync report
@@ -54,7 +54,8 @@ uv run --extra export ida-export-detector   # YOLO11s COCO → models/detector +
 uv run --extra notebook jupyter lab notebooks/review_detections.ipynb   # live vs replay detections
 uv run --extra export ida-export-plates --size s   # downloads AGPL weights from Hugging Face; ask the user first
 uv run --extra export ida-export-lanes        # TwinLiteNet (MIT) → App/IDA/Models/IDALaneSegmenter.mlpackage
-uv run --extra export ida-train-lights crops|train   # BDD100K (data/datasets/bdd100k, non-commercial) → IDALightState
+uv run --extra export ida-train-lights crops|atlas|train|report   # BDD100K + ATLAS (non-commercial) → IDALightState
+uv run --extra export ida-train-arrows crops|train|report   # ATLAS (data/datasets/atlas, non-commercial) → IDALightArrow
 uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops|train-classifier   # MTSD + GTSRB → IDASignDetector, IDASignClassifier
 ```
 
@@ -65,7 +66,7 @@ uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops
   needed), `Recording` (HEVC writer + JSONL logs), `Replay` (session reader, `DemoSessionBuilder`,
   checks), `Perception` (M1: `Detector` = Core ML via Vision, `PerceptionEngine` = latest-frame-only
   pipeline shared by live and replay, `PerfMeter`, `DetectionComparison`; M3: `RoadReader` = lanes,
-  light-state and sign models, each optional, output `RoadFrame` → `road.jsonl`; `MarkingExtractor` finds
+  light-state, light-arrow and sign models, each optional, output `RoadFrame` → `road.jsonl`; `MarkingExtractor` finds
   zebra crossings and stop lines from the lane mask + luma), `Anonymizer` (Vision faces +
   optional Core ML plate model), `Tracking` (M2: `ByteTracker`, two-round IoU matching, Kalman per
   box), `WorldModel` (M2: distance from ground + size cues fused by inverse variance, range Kalman,

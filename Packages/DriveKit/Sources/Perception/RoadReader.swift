@@ -172,12 +172,15 @@ public final class RoadReader: @unchecked Sendable {
         public var maxSigns = 6
         /// Lights smaller than this (pixels, longer side) are unreadable.
         public var minLightPixels = 8.0
+        /// Arrows need a bigger light: a lamp is about a third of the housing's height.
+        public var minArrowPixels = 28.0
         public var minSignPixels = 12.0
         public init() {}
     }
 
     public let lanes: LaneSegmenter?
     public let lights: CropClassifier?
+    public let arrows: CropClassifier?
     public let signDetector: SignDetector?
     public let signClassifier: CropClassifier?
     public var options: Options
@@ -191,10 +194,12 @@ public final class RoadReader: @unchecked Sendable {
     }
 
     public static let lightModelName = "IDALightState"
+    public static let arrowModelName = "IDALightArrow"
     public static let signClassifierName = "IDASignClassifier"
 
     public init(lanes: LaneSegmenter?, lights: CropClassifier?, signDetector: SignDetector?,
-                signClassifier: CropClassifier?, options: Options = Options()) {
+                signClassifier: CropClassifier?, arrows: CropClassifier? = nil, options: Options = Options()) {
+        self.arrows = arrows
         self.lanes = lanes
         self.lights = lights
         self.signDetector = signDetector
@@ -223,17 +228,18 @@ public final class RoadReader: @unchecked Sendable {
         }
         let lanes = await get(LaneSegmenter.bundledModelName) { try await LaneSegmenter(modelURL: $0) }
         let lights = await get(lightModelName) { try await CropClassifier(modelURL: $0, margin: 0.25) }
+        let arrows = await get(arrowModelName) { try await CropClassifier(modelURL: $0, margin: 0.25) }
         let signs = await get(SignDetector.bundledModelName) { try await SignDetector(modelURL: $0) }
         let signCls = await get(signClassifierName) { try await CropClassifier(modelURL: $0, margin: 0.15) }
         guard lanes != nil || lights != nil || (signs != nil && signCls != nil) else { return nil }
-        return RoadReader(lanes: lanes, lights: lights, signDetector: signs, signClassifier: signCls)
+        return RoadReader(lanes: lanes, lights: lights, signDetector: signs, signClassifier: signCls, arrows: arrows)
     }
 
     /// Which parts are available, for the status line ("lanes · lights · signs").
     public var summary: String {
         var parts: [String] = []
         if lanes != nil { parts.append("lanes") }
-        if lights != nil { parts.append("lights") }
+        if lights != nil { parts.append(arrows != nil ? "lights + arrows" : "lights") }
         if signDetector != nil, signClassifier != nil { parts.append("signs") }
         return parts.joined(separator: " · ")
     }
@@ -268,7 +274,16 @@ public final class RoadReader: @unchecked Sendable {
                     continue
                 }
                 guard let r, let state = LightState(rawValue: r.label) else { continue }
-                frame.lights.append(LightDetection(state: state, p: round4(r.p), x: d.x, y: d.y, w: d.w, h: d.h))
+                var light = LightDetection(state: state, p: round4(r.p), x: d.x, y: d.y, w: d.w, h: d.h)
+                if let arrows, state != .off, max(d.w * iw, d.h * ih) >= options.minArrowPixels {
+                    do {
+                        if let a = try await arrows.classify(pixelBuffer, x: d.x, y: d.y, w: d.w, h: d.h),
+                           let arrow = LightArrow(rawValue: a.label) {
+                            (light.arrow, light.arrowP) = (arrow, round4(a.p))
+                        }
+                    } catch { report("arrows", error) }
+                }
+                frame.lights.append(light)
             }
         }
 

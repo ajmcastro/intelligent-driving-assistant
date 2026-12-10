@@ -76,7 +76,7 @@ PyTorch model → coremltools.convert(...) → .mlpackage (FP16)
 | M1 | Road-user detector v1 | YOLO11s COCO, class subset |
 | M2 | Depth | Depth Anything V2 Small (Apple Core ML release) |
 | M3 | Road-user detector v2 + signs | Fine-tuned on BDD100K + Mapillary + own data |
-| M3 | Sign classifier, traffic-light state | Small CNN on crops |
+| M3 | Sign classifier, traffic-light state, traffic-light arrow | Small CNN on crops |
 | M3 | Road markings | YOLO11-seg or UFLDv2 |
 | M4 | Child/adult, crossing intent | Gradient boosting / small temporal model on track features |
 | M4 | Turn signal / brake light | Temporal classifier on rear-lamp crops |

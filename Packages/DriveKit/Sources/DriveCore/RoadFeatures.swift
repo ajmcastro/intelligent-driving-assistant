@@ -126,6 +126,28 @@ public enum LightState: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// Which way a traffic light's arrow points; `circle` is a plain light, which applies to every
+/// direction that has no arrow light of its own.
+public enum LightArrow: String, Codable, Sendable, CaseIterable {
+    case circle, left, right, straight
+    case straightLeft = "straight_left"
+    case straightRight = "straight_right"
+
+    /// Only for cars turning off: says nothing about going straight on.
+    public var isTurnOnly: Bool { self == .left || self == .right }
+
+    public var text: String {
+        switch self {
+        case .circle: ""
+        case .left: "esquerda"
+        case .right: "direita"
+        case .straight: "em frente"
+        case .straightLeft: "em frente e esquerda"
+        case .straightRight: "em frente e direita"
+        }
+    }
+}
+
 /// A traffic light from the object detector, with the state the light classifier read.
 public struct LightDetection: Codable, Sendable, Equatable {
     /// State (`s`).
@@ -136,10 +158,17 @@ public struct LightDetection: Codable, Sendable, Equatable {
     public var y: Double
     public var w: Double
     public var h: Double
+    /// Arrow (`a`) and its confidence (`pa`); nil when the light is too small to read, or there
+    /// is no arrow model.
+    public var arrow: LightArrow?
+    public var arrowP: Double?
 
-    enum CodingKeys: String, CodingKey { case state = "s", p, x, y, w, h }
+    enum CodingKeys: String, CodingKey { case state = "s", p, x, y, w, h, arrow = "a", arrowP = "pa" }
 
-    public init(state: LightState, p: Double, x: Double, y: Double, w: Double, h: Double) {
+    public init(state: LightState, p: Double, x: Double, y: Double, w: Double, h: Double,
+                arrow: LightArrow? = nil, arrowP: Double? = nil) {
+        self.arrow = arrow
+        self.arrowP = arrowP
         self.state = state
         self.p = p
         self.x = x

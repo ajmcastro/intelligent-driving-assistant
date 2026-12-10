@@ -21,6 +21,8 @@ public struct RelevantLight: Sendable, Codable, Equatable {
     public var distance: Double?
     public var since: Double
     public var x: Double, y: Double, w: Double, h: Double
+    /// Its arrow, when it could be read.
+    public var arrow: LightArrow?
 }
 
 /// The kind of road, from town and motorway signs; it sets the default limit (Portuguese Código
@@ -101,6 +103,16 @@ public struct RoadTracker: Sendable {
         /// Lights must be in this horizontal band of the image to apply to us.
         public var lightBand = 0.22...0.78
         public var lightHold = 1.0
+        /// Arrow confidence below which the arrow counts as unknown.
+        public var minArrowP = 0.7
+        /// Confident readings of the same arrow after which the light keeps it through unsure frames.
+        public var arrowConfirmations = 2
+        /// A light with at least this share of the biggest one's area stands at the same junction.
+        public var sameJunctionArea = 0.4
+        /// Red and green side by side with arrows still unreadable: wait while stopping needs less
+        /// than this (m/s²) and the light is beyond this distance (m), then assume the red is ours.
+        public var undecidedDecel = 2.5
+        public var undecidedDistance = 35.0
         public init() {}
     }
 
@@ -117,6 +129,21 @@ public struct RoadTracker: Sendable {
     private var state = RoadState()
     private var nextID = 1
     private var lastLight: (state: LightState, t: Double)?
+    /// When a light for going straight on was last seen; until it expires, turn arrows don't count.
+    private var lastMainLight: Double?
+    /// Since when, and last when, only turn arrows were seen.
+    private var turnOnly: (since: Double, last: Double)?
+    /// Confident arrow readings of the lights in view, to carry them over unsure frames.
+    private var arrowReadings: [ArrowReading] = []
+
+    private struct ArrowReading {
+        var arrow: LightArrow
+        var state: LightState
+        var count: Int
+        var t: Double
+        var cx: Double, cy: Double
+    }
+
     /// A sign that raises the limit (or ends one) applies where it stands: kept here until the car
     /// has driven the sign's distance.
     private var pending: (cls: SignClass, remaining: Double)?
@@ -133,6 +160,9 @@ public struct RoadTracker: Sendable {
         state.signs = []
         state.light = nil
         lastLight = nil
+        lastMainLight = nil
+        turnOnly = nil
+        arrowReadings = []
         pending = nil
         lastUpdate = nil
     }
@@ -200,14 +230,11 @@ public struct RoadTracker: Sendable {
             if let m = match { candidates[m] = cand } else { candidates.append(cand) }
         }
 
-        // The light that applies: in the central band, the biggest (nearest) one.
-        let lights = (road?.lights ?? []).filter { $0.p >= c.minLightP && $0.state != .off
-            && c.lightBand.contains($0.x + $0.w / 2) }
-        if let l = lights.max(by: { $0.w * $0.h < $1.w * $1.h }) {
+        if let l = relevantLight(road?.lights ?? [], t: t, intrinsics: k, speed: speed) {
             if let last = lastLight, last.state == l.state, t - last.t <= 0.5 {
                 let since = state.light?.state == l.state ? state.light!.since : t
                 state.light = RelevantLight(state: l.state, distance: l.distance(intrinsics: k), since: since,
-                                            x: l.x, y: l.y, w: l.w, h: l.h)
+                                            x: l.x, y: l.y, w: l.w, h: l.h, arrow: arrow(l))
             }
             lastLight = (l.state, t)
         } else if let last = lastLight, t - last.t > c.lightHold {
@@ -215,6 +242,72 @@ public struct RoadTracker: Sendable {
             lastLight = nil
         }
         return state
+    }
+
+    /// The light's arrow, if it was read with enough confidence.
+    private func arrow(_ l: LightDetection) -> LightArrow? {
+        (l.arrowP ?? 0) >= config.minArrowP ? l.arrow : nil
+    }
+
+    /// Gives lights whose arrow is unsure in this frame the one read confidently just before.
+    private mutating func withRememberedArrows(_ lights: [LightDetection], t: Double,
+                                               intrinsics k: CameraIntrinsics) -> [LightDetection] {
+        arrowReadings.removeAll { t - $0.t > config.lightHold || t < $0.t }
+        return lights.map { l in
+            let cx = (l.x + l.w / 2) * Double(k.width), cy = (l.y + l.h / 2) * Double(k.height)
+            // Lights in a pair stand about half a housing apart, so "the same light" must be closer.
+            let reach = 0.35 * l.h * Double(k.height)
+            func shift(_ r: ArrowReading) -> Double { hypot(r.cx - cx, r.cy - cy) }
+            let match = arrowReadings.indices
+                .filter { arrowReadings[$0].state == l.state && shift(arrowReadings[$0]) <= reach }
+                .min { shift(arrowReadings[$0]) < shift(arrowReadings[$1]) }
+            if let sure = arrow(l) {
+                let count = match.map { arrowReadings[$0].arrow == sure ? arrowReadings[$0].count : 0 } ?? 0
+                let reading = ArrowReading(arrow: sure, state: l.state, count: count + 1, t: t, cx: cx, cy: cy)
+                if let m = match { arrowReadings[m] = reading } else { arrowReadings.append(reading) }
+                return l
+            }
+            guard let m = match, arrowReadings[m].count >= config.arrowConfirmations else { return l }
+            // Follow the light as it moves, but let the reading expire.
+            (arrowReadings[m].cx, arrowReadings[m].cy) = (cx, cy)
+            var known = l
+            (known.arrow, known.arrowP) = (arrowReadings[m].arrow, config.minArrowP)
+            return known
+        }
+    }
+
+    /// The light that applies to a car going straight on: in the central band, the biggest
+    /// (nearest) one that isn't a turn arrow. We don't know the driver's route, so turn arrows
+    /// only count when no other light shows up for `lightHold`.
+    private mutating func relevantLight(_ all: [LightDetection], t: Double, intrinsics k: CameraIntrinsics,
+                                        speed: Double?) -> LightDetection? {
+        let c = config
+        if let m = lastMainLight, t - m > c.lightHold || t < m { lastMainLight = nil }
+        if let o = turnOnly, t - o.last > c.lightHold || t < o.last { turnOnly = nil }
+        let lights = withRememberedArrows(all, t: t, intrinsics: k).filter { $0.p >= c.minLightP && $0.state != .off && c.lightBand.contains($0.x + $0.w / 2) }
+        let main = lights.filter { !(arrow($0)?.isTurnOnly ?? false) }
+        if main.isEmpty {
+            guard !lights.isEmpty else { return nil }
+            turnOnly = (turnOnly?.since ?? t, t)
+            // The main light may be missed for a few frames, or be found a little after the arrow.
+            guard lastMainLight == nil, let o = turnOnly, t - o.since >= c.lightHold else { return nil }
+        } else {
+            lastMainLight = t
+            turnOnly = nil
+        }
+        let pool = main.isEmpty ? lights : main
+        func area(_ l: LightDetection) -> Double { l.w * l.h }
+        guard let best = pool.max(by: { area($0) < area($1) }) else { return nil }
+        let junction = pool.filter { area($0) >= c.sameJunctionArea * area(best) }
+        guard let red = junction.filter({ $0.state == .red }).max(by: { area($0) < area($1) }),
+              junction.contains(where: { $0.state == .green }) else { return best }
+        // Red and green together: one of them is probably for another direction. While its arrow
+        // can't be read and there is still room for a gentle stop, wait; after that, take the red.
+        if junction.contains(where: { arrow($0) == nil }), let d = red.distance(intrinsics: k) {
+            let v = speed ?? 0
+            if d > max(c.undecidedDistance, v * v / (2 * c.undecidedDecel) + 5) { return nil }
+        }
+        return red
     }
 
     /// Would this sign raise the limit (or lift it)? Those apply at the sign, not when read.

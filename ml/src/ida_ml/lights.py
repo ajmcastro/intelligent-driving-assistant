@@ -1,11 +1,16 @@
-"""Traffic-light state classifier (red / yellow / green / off) trained on BDD100K crops.
+"""Traffic-light state classifier (red / yellow / green / off) trained on BDD100K and ATLAS crops.
 
 The object detector already finds traffic lights (COCO class 9). This small CNN looks at each
 light's crop and says which colour is lit, so the risk rules can warn before a red light.
 
-Steps (both cached; rerun ``train`` alone to change the model)::
+BDD100K alone (US lights) is not enough: with its colours a model called 60 % of German red lights
+yellow, because their red looks orange on that camera. ATLAS adds European lights
+(red recall on held-out German drives 43 % -> 99.7 %, unchanged on BDD100K).
+
+Steps (crops are cached; rerun ``train`` alone to change the model)::
 
     uv run --extra export ida-train-lights crops   # BDD100K labels + image zip -> data/datasets/lights
+    uv run --extra export ida-train-lights atlas   # ATLAS zip (see arrows.py) -> data/datasets/lights_atlas
     uv run --extra export ida-train-lights train   # -> models/lights + App/IDA/Models/IDALightState.mlpackage
 
 Inputs: ``data/datasets/bdd100k/bdd100k_images_100k.zip`` and the per-image label JSONs under
@@ -14,6 +19,7 @@ The val labels may instead come from one FiftyOne ``samples.json`` (the ``dgural
 on Hugging Face) in ``data/datasets/bdd100k/fiftyone-val``; it is used when present.
 
 Crops are square: the box's longer side plus 25 % margin, centred on the box, resized to 32x32.
+ATLAS's red+yellow phase counts as red: stay stopped.
 BDD's "none" colour (unlit, back-facing or unclear) becomes ``off``, so the app can ignore it.
 """
 
@@ -31,6 +37,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BDD = REPO_ROOT / "data" / "datasets" / "bdd100k"
 CROPS = REPO_ROOT / "data" / "datasets" / "lights"
+ATLAS_CROPS = REPO_ROOT / "data" / "datasets" / "lights_atlas"
 OUT = REPO_ROOT / "models" / "lights"
 APP_MODEL = REPO_ROOT / "App" / "IDA" / "Models" / "IDALightState.mlpackage"
 CLASSES = ["red", "yellow", "green", "off"]
@@ -131,6 +138,65 @@ def build_crops(max_off: int) -> None:
     print("crops:", dict(counts))
 
 
+def atlas_state(name: str) -> str:
+    """Our class for an ATLAS class name such as ``arrow_left_red_yellow``."""
+    return name if name == "off" else "red" if name.endswith("_red_yellow") else name.rsplit("_", 1)[1]
+
+
+def build_atlas_crops(source: Path) -> None:
+    """All ATLAS lights, whatever their arrow, split like the arrow crops (train / dev / val)."""
+    from PIL import Image
+
+    from ida_ml.arrows import atlas_images, crop_split
+
+    if ATLAS_CROPS.exists():
+        shutil.rmtree(ATLAS_CROPS)
+    counts: Counter[str] = Counter()
+    with zipfile.ZipFile(source) as z:
+        for split, stem, member, rows in atlas_images(z):
+            image = None
+            for j, (name, x, y, w, h) in enumerate(rows):
+                if image is None:
+                    image = Image.open(io.BytesIO(z.read(member))).convert("RGB")
+                bw, bh, cx, cy = w * image.width, h * image.height, x * image.width, y * image.height
+                if max(bw, bh) < MIN_SIDE:
+                    continue
+                part, cls = crop_split(split, stem), atlas_state(name)
+                d = ATLAS_CROPS / part / cls
+                d.mkdir(parents=True, exist_ok=True)
+                box = (cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2)
+                square_crop(image, box).save(d / f"{stem}_{j}_h{round(max(bw, bh))}.png")
+                counts[f"{part}/{cls}"] += 1
+    print("crops:", dict(sorted(counts.items())))
+
+
+def report(model_path: Path, atlas_split: str) -> None:
+    """The exported model on BDD100K val and held-out ATLAS lights (rows: truth)."""
+    import coremltools as ct
+    from PIL import Image
+
+    from ida_ml.classifier import classify
+
+    model = ct.models.MLModel(str(model_path))
+    result = {}
+    for source, root in (("bdd/val", CROPS / "val"), (f"atlas/{atlas_split}", ATLAS_CROPS / atlas_split)):
+        print(f"{source:>15} " + " ".join(f"{c:>7}" for c in CLASSES) + "   recall   (p >= 0.6)")
+        for truth in CLASSES:
+            files = sorted((root / truth).glob("*.png"))
+            if not files:
+                continue
+            answers = [classify(model, Image.open(f).convert("RGB")) for f in files]
+            n = Counter(a for a, _ in answers)
+            sure = sum(a == truth and p >= 0.6 for a, p in answers) / len(files)
+            print(
+                f"{truth:>15} "
+                + " ".join(f"{n[c]:7d}" for c in CLASSES)
+                + f"   {n[truth] / len(files):.3f}    {sure:.3f}"
+            )
+            result[f"{source}/{truth}"] = {**n, "recall": n[truth] / len(files), "sure_recall": sure}
+    model_path.with_suffix(f".report-{atlas_split}.json").write_text(json.dumps(result, indent=2))
+
+
 def train(epochs: int, out_dir: Path, copy_to_app: bool) -> None:
     from ida_ml.classifier import TrainConfig, train_and_export
 
@@ -140,9 +206,18 @@ def train(epochs: int, out_dir: Path, copy_to_app: bool) -> None:
         epochs=epochs,
         hflip=True,
         description="Traffic-light state from a square crop: red, yellow, green, off",
-        license="Trained on BDD100K (UC Berkeley, non-commercial)",
+        license="Trained on BDD100K (UC Berkeley, non-commercial) and ATLAS (CC BY-NC-SA 4.0)",
     )
-    train_and_export(CROPS, cfg, out_dir / "light-state.mlpackage", APP_MODEL if copy_to_app else None)
+    if not ATLAS_CROPS.exists():
+        raise SystemExit("Run the atlas step first")
+    train_and_export(
+        CROPS,
+        cfg,
+        out_dir / "light-state.mlpackage",
+        APP_MODEL if copy_to_app else None,
+        more_train=[(ATLAS_CROPS, "train")],
+        more_val=[(ATLAS_CROPS, "dev")],
+    )
 
 
 def main() -> None:
@@ -152,6 +227,10 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("crops", help="cut light crops from BDD100K")
     c.add_argument("--max-off", type=int, default=20000, help="cap on unlit/unclear training crops")
+    sub.add_parser("atlas", help="cut light crops from ATLAS")
+    r = sub.add_parser("report", help="test an exported model on BDD100K val and ATLAS")
+    r.add_argument("--model", type=Path, default=OUT / "light-state.mlpackage")
+    r.add_argument("--split", choices=["val", "dev"], default="val", help="val = ATLAS test split")
     t = sub.add_parser("train", help="train and export the classifier")
     t.add_argument("--epochs", type=int, default=20)
     t.add_argument("--out", type=Path, default=OUT)
@@ -159,6 +238,12 @@ def main() -> None:
     args = parser.parse_args()
     if args.cmd == "crops":
         build_crops(args.max_off)
+    elif args.cmd == "atlas":
+        from ida_ml.arrows import ATLAS_ZIP
+
+        build_atlas_crops(ATLAS_ZIP)
+    elif args.cmd == "report":
+        report(args.model, args.split)
     else:
         train(args.epochs, args.out, not args.no_app)
 

@@ -266,7 +266,7 @@ def tracks_table(rows: list[dict]) -> pd.DataFrame:
     return df.sort_values("t", kind="stable").reset_index(drop=True)
 
 
-ROAD_COLUMNS = ["t", "i", "ms", "kind", "c", "p", "pd", "x", "y", "w", "h"]
+ROAD_COLUMNS = ["t", "i", "ms", "kind", "c", "p", "pd", "x", "y", "w", "h", "a", "pa"]
 LANE_COLUMNS = ["t", "i", "drivable", "line", "p", "pts"]
 MARKING_COLUMNS = ["t", "i", "c", "p", "near", "far"]
 
@@ -276,8 +276,9 @@ def road_table(rows: list[dict]) -> pd.DataFrame:
 
     ``kind`` is ``sign`` or ``light``; ``c`` is the sign class (``speed_limit_50``, ``stop``…) or
     the light state (red/yellow/green/off); ``p`` the classifier confidence, ``pd`` the sign
-    detector's (NaN for lights). Boxes are normalised, top-left origin. Frames with nothing read
-    are kept as one row with ``kind`` missing, so ``ms`` covers every analysed frame.
+    detector's (NaN for lights); ``a`` and ``pa`` a light's arrow (circle/left/straight…) and its
+    confidence, missing when it was too small to read. Boxes are normalised, top-left origin. Frames
+    with nothing read are kept as one row with ``kind`` missing, so ``ms`` covers every analysed frame.
     """
     out = []
     for r in rows:
@@ -287,7 +288,7 @@ def road_table(rows: list[dict]) -> pd.DataFrame:
         if not objs:
             out.append(base)
         for kind, o, c in objs:
-            box = {k: o.get(k) for k in ("p", "pd", "x", "y", "w", "h")}
+            box = {k: o.get(k) for k in ("p", "pd", "x", "y", "w", "h", "a", "pa")}
             out.append({**base, "kind": kind, "c": c, **box})
     df = pd.DataFrame(out, columns=ROAD_COLUMNS)
     return df.sort_values("t", kind="stable").reset_index(drop=True)

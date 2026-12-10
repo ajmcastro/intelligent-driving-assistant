@@ -70,6 +70,9 @@ public struct AlertEngine: Sendable {
         public var headwayCooldown = 30.0
         /// Gaps up to this in a hazard's presence still count as continuous (missed frames).
         public var presenceGap = 0.25
+        /// A hazard in two analysed frames in a row is continuous even when frames are this far apart,
+        /// so a slow (hot) phone still alerts.
+        public var maxFrameGap = 1.0
 
         public init() {}
     }
@@ -89,6 +92,7 @@ public struct AlertEngine: Sendable {
     private var active: [Key: ActiveAlert] = [:]
     private var cooldownUntil: [Key: Double] = [:]
     private var nextID = 1
+    private var lastUpdate: Double?
 
     public init(config: Config = Config()) {
         self.config = config
@@ -98,10 +102,13 @@ public struct AlertEngine: Sendable {
         pending = [:]
         active = [:]
         cooldownUntil = [:]
+        lastUpdate = nil
     }
 
     public mutating func update(_ hazards: [Hazard], at t: Double) -> (state: AlertState, events: [AlertEvent]) {
         var events: [AlertEvent] = []
+        let previous = lastUpdate
+        lastUpdate = t
         // The strongest hazard per object hides weaker ones on the same object.
         var strongest: [Int: AlertLevel] = [:]
         for h in hazards {
@@ -113,7 +120,8 @@ public struct AlertEngine: Sendable {
 
         for (key, h) in seen {
             // Presence.
-            if var p = pending[key], t - p.last <= config.presenceGap {
+            if var p = pending[key],
+               t - p.last <= config.presenceGap || (p.last == previous && t - p.last <= config.maxFrameGap) {
                 p.last = t
                 pending[key] = p
             } else {

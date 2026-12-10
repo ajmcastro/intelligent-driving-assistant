@@ -216,6 +216,28 @@ struct ScenarioRun {
 }
 
 
+@Test func slowFramesStillAlertButAMissedFrameRestarts() {
+    let red = Hazard(kind: .redLight, level: .warning, objectID: nil, cls: nil, distance: 30, ttc: nil,
+                     side: .centre, value: 4)
+    func starts(_ frames: [(Double, Bool)]) -> Int {
+        var engine = AlertEngine()
+        return frames.flatMap { t, seen in engine.update(seen ? [red] : [], at: t).events }.filter { $0.event == .start }.count
+    }
+    #expect(starts([(0, true), (0.3, true)]) == 1)  // 3 frames per second
+    #expect(starts([(0, true), (0.3, false), (0.6, true)]) == 0)
+    #expect(starts([(0, true), (2, true)]) == 0)
+}
+
+@Test func anEarlierFalseAlertIsNotCountedAsTheWarning() throws {
+    func start(_ t: Double) -> AlertEvent { AlertEvent(t: t, event: .start, id: 1, kind: .redLight, level: .warning) }
+    let labels = SessionLabels(expectations: [
+        .init(shouldWarn: true, kinds: ["red_light"], eventTime: 20, lead: 2.5, from: 10),
+    ])
+    let early = try #require(LabelEvaluator.evaluate(labels, events: [start(5)], videoStart: 0).first)
+    #expect(!early.passed)
+    let both = try #require(LabelEvaluator.evaluate(labels, events: [start(5), start(17)], videoStart: 0).first)
+    #expect(both.passed && both.warnedAt == 17)
+}
 
 @Suite struct RoadTests {
     func sign(_ cls: SignClass, x: Double = 0.7, p: Double = 0.9) -> SignDetection {
@@ -310,6 +332,67 @@ struct ScenarioRun {
         let pass = (b.lights[0].s - b.car.cameraBehindBumper) / b.egoSpeed
         #expect(pass - red.t >= 3)
         #expect(!starts.contains { $0.kind == .forwardCollision || $0.kind == .brakeNow })
+    }
+
+    /// The light chosen after two frames with these lights. `h` is the height in pixels (720p).
+    private func chosen(_ lights: [(LightState, LightArrow?, h: Double)], speed: Double = 13.9,
+                        tracker: inout RoadTracker, from t0: Double = 0) -> RelevantLight? {
+        let det = lights.enumerated().map { i, l in
+            LightDetection(state: l.0, p: 0.9, x: 0.4 + 0.08 * Double(i), y: 0.2, w: l.h * 0.35 / 1280, h: l.h / 720,
+                           arrow: l.1, arrowP: l.1 == nil ? nil : 0.9)
+        }
+        var s = RoadState()
+        for t in [t0, t0 + 0.1] { s = tracker.update(RoadFrame(t: t, lights: det), t: t, intrinsics: k, speed: speed) }
+        return s.light
+    }
+
+    @Test func turnArrowsGiveWayToTheLightForGoingStraight() {
+        var a = RoadTracker(), b = RoadTracker(), c = RoadTracker()
+        // A bigger red left arrow beside a green straight arrow: green.
+        #expect(chosen([(.red, .left, 40), (.green, .straight, 36)], tracker: &a)?.state == .green)
+        // A bigger green right arrow beside a plain red: red.
+        #expect(chosen([(.green, .right, 40), (.red, .circle, 36)], tracker: &b)?.state == .red)
+        // A red arrow on its own counts too, once no other light has shown up for a second.
+        #expect(chosen([(.red, .left, 40)], tracker: &c) == nil)
+        _ = chosen([(.red, .left, 40)], tracker: &c, from: 0.6)
+        let only = chosen([(.red, .left, 40)], tracker: &c, from: 1.1)
+        #expect(only?.state == .red && only?.arrow == .left)
+    }
+
+    @Test func missedMainLightDoesNotHandOverToTheTurnArrowAtOnce() {
+        var t = RoadTracker()
+        #expect(chosen([(.red, .left, 40), (.green, .straight, 36)], tracker: &t)?.state == .green)
+        #expect(chosen([(.red, .left, 42)], tracker: &t, from: 0.3)?.state == .green)
+        #expect(chosen([(.red, .left, 60)], tracker: &t, from: 1)?.state == .green)
+        _ = chosen([(.red, .left, 60)], tracker: &t, from: 1.5)
+        #expect(chosen([(.red, .left, 60)], tracker: &t, from: 2.1)?.state == .red)
+    }
+
+    @Test func anArrowReadTwiceSurvivesUnsureFrames() {
+        // The red left arrow is found first and its arrow is unsure now and then: not our red.
+        var known = RoadTracker(), unread = RoadTracker()
+        _ = chosen([(.red, .left, 40)], tracker: &known)
+        #expect(chosen([(.red, nil, 41)], tracker: &known, from: 0.2) == nil)
+        // Never read as an arrow: it may be ours.
+        #expect(chosen([(.red, nil, 41)], tracker: &unread, from: 0.2)?.state == .red)
+    }
+
+    @Test func unreadableRedAndGreenWaitsThenTakesTheRed() {
+        var far = RoadTracker(), near = RoadTracker(), fast = RoadTracker(), both = RoadTracker()
+        #expect(chosen([(.red, nil, 14), (.green, nil, 14)], tracker: &far) == nil)  // ~64 m at 50 km/h
+        #expect(chosen([(.red, nil, 26), (.green, nil, 27)], tracker: &near)?.state == .red)  // ~35 m
+        #expect(chosen([(.red, nil, 14), (.green, nil, 14)], speed: 25, tracker: &fast)?.state == .red)
+        // Lights that agree need no arrow.
+        #expect(chosen([(.red, nil, 14), (.red, nil, 13)], tracker: &both)?.state == .red)
+    }
+
+    @Test func arrowLightsScenarioWarnsOnlyAtTheSecondJunction() throws {
+        let b = DemoSessionBuilder.scenario(.arrowLights)
+        let reds = ScenarioRun(b).events.filter { $0.event == .start && $0.kind == .redLight }
+        let pass = (290 - b.car.cameraBehindBumper) / b.egoSpeed
+        #expect(reds.count == 1)
+        let red = try #require(reds.first)
+        #expect(pass - red.t >= 2.5 && pass - red.t < 6)
     }
 
     @Test func laneDriftWarnsOnTheRightSide() throws {

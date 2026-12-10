@@ -164,6 +164,7 @@ final class DriveModel {
         scene.speeding = out.alerts.active.first { $0.kind == .speeding }.map { severity($0.level) }
         scene.light = out.road.light?.state
         scene.lightDistance = out.road.light?.distance
+        scene.lightArrow = out.road.light?.arrow
         return scene
     }
 

@@ -5,7 +5,8 @@ import Foundation
 /// task 10).
 public struct SessionLabels: Codable, Sendable, Equatable {
     public struct Expectation: Codable, Sendable, Equatable {
-        /// True: an alert of one of `kinds` must start at least `lead` seconds before `eventTime`.
+        /// True: an alert of one of `kinds` must start at least `lead` seconds before `eventTime`
+        /// (and not before `from`, so an earlier false alert doesn't count as the warning).
         /// False: no alert of `kinds` (empty = any warning or critical alert) between `from` and `to`.
         public var shouldWarn: Bool
         /// Hazard kinds (`fcw`, `brake`, `headway`, `lead_braking`); empty = any.
@@ -14,7 +15,7 @@ public struct SessionLabels: Codable, Sendable, Equatable {
         public var eventTime: Double?
         /// Required warning time before `eventTime` (s).
         public var lead: Double
-        /// Window for `shouldWarn == false`, seconds from the start of the video (nil = whole session).
+        /// Window, seconds from the start of the video (nil = open). `to` is only for `shouldWarn == false`.
         public var from: Double?
         public var to: Double?
         public var note: String?
