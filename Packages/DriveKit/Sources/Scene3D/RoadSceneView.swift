@@ -56,15 +56,8 @@ public struct RoadSceneView: View {
             fill.look(at: .zero, from: [-4, 4, -6], relativeTo: nil)
 
             let camera = PerspectiveCamera()
-            let rear = Float(profile.length) / 2
-            // Chase camera: high enough that the car ahead stays visible over the ego car.
-            if compact {
-                camera.camera.fieldOfViewInDegrees = 44
-                camera.look(at: [0, 0, -20], from: [0, 5.0, rear + 7.5], relativeTo: nil)
-            } else {
-                camera.camera.fieldOfViewInDegrees = 42
-                camera.look(at: [0, 0, -24], from: [0, 5.5, rear + 9.0], relativeTo: nil)
-            }
+            camera.name = RoadSceneBuilder.cameraName
+            RoadSceneBuilder.frame(camera, compact: compact, profile: profile)
             content.add(world)
             content.add(sun)
             content.add(fill)
@@ -82,6 +75,10 @@ public struct RoadSceneView: View {
                 if let studio { StylisedCar.applyStudioLight(studio, to: car) }
             }
         } update: { content in
+            // The same view can move between the small panel and the full screen.
+            if let camera = content.entities.first(where: { $0.name == RoadSceneBuilder.cameraName }) as? PerspectiveCamera {
+                RoadSceneBuilder.frame(camera, compact: compact, profile: profile)
+            }
             guard let world = content.entities.first(where: { $0.name == RoadSceneBuilder.worldName }) else { return }
             RoadSceneBuilder.apply(scene ?? RoadScene(objects: [], cameraHeight: profile.cameraHeight, pitch: 0),
                                    to: world, profile: profile, theme: theme)
@@ -98,8 +95,22 @@ enum RoadSceneBuilder {
     static let lanesName = "lanes"
     static let detectedLanesName = "detected-lanes"
     static let markingsName = "markings"
+    static let cameraName = "chase-camera"
     /// Where the scene ends ahead of the car (m).
     static let far: Float = 150
+
+    /// Chase camera: high enough that the car ahead stays visible over the ego car; closer and
+    /// tighter in the small panel.
+    static func frame(_ camera: PerspectiveCamera, compact: Bool, profile: CarProfile) {
+        let rear = Float(profile.length) / 2
+        if compact {
+            camera.camera.fieldOfViewInDegrees = 44
+            camera.look(at: [0, 0, -20], from: [0, 5.0, rear + 7.5], relativeTo: nil)
+        } else {
+            camera.camera.fieldOfViewInDegrees = 42
+            camera.look(at: [0, 0, -24], from: [0, 5.5, rear + 9.0], relativeTo: nil)
+        }
+    }
 
     // MARK: - Ego car
 

@@ -28,17 +28,19 @@ struct RecorderView: View {
 
     var body: some View {
         ZStack {
-            theme.background.ignoresSafeArea()
-            cameraLayer
             alertGlow
             hud
         }
+        // The camera and 3D views sit behind the HUD and find the small panel's place from it.
+        .backgroundPreferenceValue(PanelSlot.self) { slot in videoLayers(slot: slot) }
+        .background(theme.background.ignoresSafeArea())
         .environment(\.driveTheme, theme)
         .animation(.easeInOut(duration: 0.8), value: model.isDay)
         .animation(.snappy(duration: 0.25), value: currentAlert)
         .animation(.snappy, value: model.isRecording)
         .onChange(of: model.isRecording) { _, recording in
             showGuides = !recording  // the guides are for aiming the phone; keep the road clear after that
+            if !recording { rememberMount() }
         }
         .alert("Stop recording?", isPresented: $confirmLeave) {
             Button("Stop, save and leave") { dismiss() }  // onDisappear finishes the recording
@@ -51,31 +53,69 @@ struct RecorderView: View {
             if phase == .background { Task { await model.saveBeforeBackground() } }
         }
         .onDisappear {
+            rememberMount()
             let model = self.model
             Task { await model.shutdown(); app.refreshSessions() }
         }
     }
 
+    /// Keeps the phone's measured sideways angle with the car, so the next drive starts with it
+    /// (measuring it needs straight roads with lane lines: 23 minutes into the 12 Dec drive).
+    private func rememberMount() {
+        guard let m = model.drive.measuredMount else { return }
+        var car = app.selectedCar
+        guard car.mountHeading != m.heading || car.mountOffset != m.offset else { return }
+        car.mountHeading = m.heading
+        car.mountOffset = m.offset
+        app.save(car)
+    }
+
     // MARK: - Layers
 
-    @ViewBuilder private var cameraLayer: some View {
-        if model.cameraAvailable && show3D {
-            RoadSceneView(scene: liveScene, profile: app.selectedCar)
-                .ignoresSafeArea()
-        } else if model.cameraAvailable {
-            CameraPreview(session: model.camera.session)
-                .ignoresSafeArea()
-            if showGuides, let k = model.intrinsics ?? model.camera.cameraInfo.map(Self.fallbackIntrinsics) {
-                HorizonOverlay(pitch: model.pitch, roll: model.roll, intrinsics: k, fill: true,
-                               showDistanceMarks: true, cameraHeight: app.selectedCar.cameraHeight)
-                    .ignoresSafeArea()
+    /// The camera picture and the 3D scene, one of them full screen and the other in the small panel.
+    ///
+    /// Each is created once and only moved and resized when the user swaps them. Rebuilding the camera
+    /// preview attaches a new preview layer to the running capture session, which makes the session
+    /// reconfigure: on the phone that stopped the camera and the main thread for about 10 s per swap
+    /// (four 9 s gaps in the video of the 12 Dec drive).
+    ///
+    /// SwiftUI note: a view keeps its identity (and its UIKit/RealityKit object) as long as it stays
+    /// at the same place in the view tree; changing only its frame, position or z-order keeps it.
+    private func videoLayers(slot: Anchor<CGRect>?) -> some View {
+        GeometryReader { geo in
+            let full = CGRect(origin: .zero, size: geo.size)
+            let small = slot.map { geo[$0] }
+            ZStack(alignment: .topLeading) {
+                if model.cameraAvailable {
+                    CameraPreview(session: model.camera.session)
+                        .placed(in: show3D ? small ?? .zero : full, small: show3D)
+                        .opacity(show3D && small == nil ? 0 : 1)
+                        .zIndex(show3D ? 1 : 0)
+                    if !show3D, let k = model.intrinsics ?? model.camera.cameraInfo.map(Self.fallbackIntrinsics) {
+                        Group {
+                            if showGuides {
+                                HorizonOverlay(pitch: model.pitch, roll: model.roll, intrinsics: k, fill: true,
+                                               showDistanceMarks: true, cameraHeight: app.selectedCar.cameraHeight)
+                            }
+                            detectionLayer(k)
+                        }
+                        .frame(width: full.width, height: full.height)
+                    }
+                    if show3D || (small != nil && !model.savesPower) {
+                        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                            RoadSceneView(scene: liveScene, profile: app.selectedCar, compact: !show3D)
+                                .background(theme.background)
+                        }
+                        .placed(in: show3D ? full : small ?? .zero, small: !show3D)
+                        .zIndex(show3D ? 0 : 1)
+                    }
+                } else {
+                    unavailableView.frame(width: full.width, height: full.height)
+                }
             }
-            if let k = model.intrinsics ?? model.camera.cameraInfo.map(Self.fallbackIntrinsics) {
-                detectionLayer(k)
-            }
-        } else {
-            unavailableView
         }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 
     /// AR overlay v2: ego path and tracked road users as 3D boxes at their estimated distance.
@@ -84,7 +124,6 @@ struct RecorderView: View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
             if model.perception.enabled, isFresh, let scene = model.drive.scene {
                 WorldOverlay(scene: scene, intrinsics: k, fill: true)
-                    .ignoresSafeArea()
                     .opacity(HostClock.now() - model.drive.lastTime > 0.5 ? 0.4 : 1)
             }
         }
@@ -95,19 +134,11 @@ struct RecorderView: View {
     private var liveScene: RoadScene? { model.perception.enabled && isFresh ? model.drive.scene : nil }
 
     /// Picture-in-picture: the 3D scene over the camera, or the camera over the 3D scene. Tap to swap.
+    /// This is only the panel's frame, label and tap area; `videoLayers` draws the picture in it.
     private var miniPanel: some View {
-        Group {
-            if main3D {
-                CameraPreview(session: model.camera.session)
-            } else {
-                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    RoadSceneView(scene: liveScene, profile: app.selectedCar, compact: true)
-                }
-            }
-        }
+        Color.clear
         .frame(width: panelSize.width, height: panelSize.height)
-        .background(theme.background)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .anchorPreference(key: PanelSlot.self, value: .bounds) { $0 }
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(theme.hairline))
         .overlay(alignment: .topLeading) {
             Text(main3D ? "Camera" : "3D")
@@ -120,6 +151,24 @@ struct RecorderView: View {
         .onTapGesture { withAnimation(.snappy) { main3D.toggle() } }
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(main3D ? "Show camera full screen" : "Show 3D view full screen")
+    }
+
+    /// In the small panel's place while the phone is hot, so it is clear where the 3D view went.
+    private var pausedPanel: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "thermometer.high")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(theme.caution)
+            Text("3D and map paused")
+                .font(DriveFont.value(15)).foregroundStyle(theme.textPrimary)
+            Text("Phone is hot. Back when it cools down.")
+                .font(DriveFont.label(11)).foregroundStyle(theme.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 12)
+        .frame(width: panelSize.width, height: panelSize.height)
+        .drivePanel(cornerRadius: 20)
+        .accessibilityElement(children: .combine)
     }
 
     /// Heading-up 3D map with the drive's trail.
@@ -238,9 +287,7 @@ struct RecorderView: View {
     @ViewBuilder private func sidePanels(both: Bool) -> some View {
         VStack(alignment: .trailing, spacing: 10) {
             if model.savesPower {
-                if both || panel != .none {
-                    StatusChip("3D and map paused: phone is hot", systemImage: "thermometer.high", severity: .caution)
-                }
+                if both || panel != .none { pausedPanel }
             } else if both {
                 if model.cameraAvailable { miniPanel }
                 if model.location != nil { mapPanel }
@@ -473,5 +520,22 @@ private struct RecorderOptions: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Options")
+    }
+}
+
+/// Where the small picture-in-picture panel is, reported by the HUD to `videoLayers`.
+private struct PanelSlot: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+private extension View {
+    /// Sized and placed at `rect` (in the parent's coordinates), with round corners when small.
+    func placed(in rect: CGRect, small: Bool) -> some View {
+        frame(width: rect.width, height: rect.height)
+            .clipShape(RoundedRectangle(cornerRadius: small ? 20 : 0, style: .continuous))
+            .position(x: rect.midX, y: rect.midY)
     }
 }

@@ -38,6 +38,15 @@ public struct MountEstimator: Sendable {
 
     public init() {}
 
+    /// Starts from an earlier drive's result, used until this drive has measured enough itself.
+    public init(heading: Double, offset: Double) {
+        self.heading = heading
+        self.offset = max(-config.maxOffset, min(config.maxOffset, offset))
+    }
+
+    /// Measured on this drive (not only carried over from an earlier one).
+    public var measured: Bool { slopes.count >= config.needed }
+
     /// - Parameter lines: lane lines fitted *without* the heading correction.
     public mutating func update(_ lines: [LaneBoundary], ego: EgoState) {
         let c = config

@@ -113,7 +113,8 @@ uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops
   0.25 guess reads 0.99. Sessions recorded with builds up to commit 570af10 hold the wrong scores: re-run
   `ida-replay detect --road` before tuning on them.
 - **Sideways mount angle** comes from `MountEstimator` (lane lines while driving straight); lateral positions
-  in `WorldSnapshot` already have it removed. Use `intrinsics.turned(by: heading)` to project them.
+  in `WorldSnapshot` already have it removed. Use `intrinsics.turned(by: heading)` to project them. The app
+  saves it in the car profile (`mountHeading`/`mountOffset`) so the next drive starts from it.
 - **Heat**: `AnalysisRates.live(thermal:standing:)` sets how often the detector, lane and sign models run live
   (20/10/4 a second when cool); replay uses `.full`. `lanes_read: false` in `road.jsonl` means the lane model was
   skipped, not that there are no lanes. Check rule changes with `ida-replay risk|eval --heat serious` too.

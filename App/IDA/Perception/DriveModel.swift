@@ -50,6 +50,12 @@ final class DriveModel {
     private var pipeline: DrivePipeline
     private(set) var car: CarProfile
 
+    /// The phone's sideways angle and offset, once this drive has measured them from lane lines.
+    var measuredMount: (heading: Double, offset: Double)? {
+        let m = pipeline.world.mount
+        return m.measured ? (m.heading, m.offset) : nil
+    }
+
     init(car: CarProfile = .cx5) {
         self.car = car
         pipeline = DrivePipeline(car: car)

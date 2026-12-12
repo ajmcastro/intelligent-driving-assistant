@@ -137,6 +137,17 @@ public struct RiskRules: Sendable {
         /// Turning faster than this (rad/s) is a junction or a roundabout: where the path goes next
         /// is unknown, so vehicles don't alert (people still do).
         public var maxTurnRate = 0.2
+        /// A vehicle's nearer edge must come this close to the middle of our path (m) to alert:
+        /// the corridor (half the car plus a margin) is for showing what's ahead; alerts need a
+        /// real overlap. Side positions are off by a few tenths of a metre at 10–20 m (phone angle,
+        /// boxes that include a car's side), and in town parked cars and buses at stops sit just
+        /// beside the path: on the 12 Dec drive most false "brake" alerts were those.
+        public var movingGap = 0.5
+        /// The same for a vehicle standing or creeping (slower than `standingSpeed`, m/s): a
+        /// stopped car in our lane is straight ahead; parked cars and buses pulling in or out of a
+        /// stop are beside us.
+        public var standingGap = 0.2
+        public var standingSpeed = 4.0
         /// Closing acceleration beyond this (m/s²) is box jitter, not a braking car.
         public var maxRealAccel = 12.0
         /// Deceleration we would need, after reacting, for a braking lead car to matter (m/s²).
@@ -163,6 +174,7 @@ public struct RiskRules: Sendable {
     /// squarely in a straight path.
     func reliable(_ o: WorldObject, _ w: WorldSnapshot) -> Bool {
         guard !o.coasting, (o.age ?? .infinity) >= config.minAge else { return false }
+        if o.isVehicle, !ahead(o, w) { return false }
         if o.isVehicle, abs(w.ego.yawRate) > config.maxTurnRate { return false }
         let v = w.ego.speed ?? 0, closing = -o.rangeRate
         // On a bend, what stands or comes towards us is usually beside the road. It counts once
@@ -171,6 +183,12 @@ public struct RiskRules: Sendable {
         guard closing > v + config.oncomingMargin else { return true }
         return (o.age ?? .infinity) >= 2 * config.minAge && abs(w.path.curvature) < 0.005
             && abs(o.lateral - w.path.centre(at: o.distance)) < 0.6
+    }
+
+    /// Squarely enough in our path to alert for (see `movingGap`).
+    func ahead(_ o: WorldObject, _ w: WorldSnapshot) -> Bool {
+        let standing = (w.ego.speed ?? 0) + o.rangeRate < config.standingSpeed
+        return WorldModel.pathGap(o, path: w.path) < (standing ? config.standingGap : config.movingGap)
     }
 
     public func evaluate(_ w: WorldSnapshot, car: CarProfile) -> [Hazard] {

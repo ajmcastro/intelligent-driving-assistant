@@ -38,11 +38,22 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   blurred night recording (835 s, confidence at most 0.41). Re-check the threshold once focus works.
 - [ ] Heat: "serious" after about 10 min on both drives. Now models run less often (`AnalysisRates`, about
   half the model time when cool, a quarter when hot), the 3D view and map pause when hot, and the home
-  screen's 3D car no longer renders behind the recorder. Check on a
-  30-minute drive: `thermal` in `device.jsonl`, `detect_fps` vs `target_fps` in `perf.jsonl`.
+  screen's 3D car no longer renders behind the recorder. 41-min drive (12 Dec, evening, not charging):
+  fair at 10 min, serious at 15.6 min and for the rest; detection held its 15 fps target; battery 80 → 60 %
+  (about 40 % less drain per minute than before). Better, not solved: next is a lighter lane model.
+- [ ] Brake alerts: 9 critical "brake" alerts on the 12 Dec drive, most with nothing close in the lane
+  (parked cars and buses at stops just beside the path, phone angle not yet measured). Collision alerts
+  now need a real overlap with the path (`RiskRules.Config.movingGap`/`standingGap`) and the phone angle
+  carries over between drives. Replayed: brake 9 → 2, forward collision 31 → 8, lead braking 20 → 12
+  (all alerts 105 → 67); first two drives 33 → 30 and 33 → 31; scenarios 8/8 at every heat level.
+  Check on the next drive.
+- [ ] Recorder panel swap: rebuilding the camera preview on each swap froze the camera and the app for
+  about 10 s (four 9 s gaps on 12 Dec). The camera and 3D views are now created once and only moved;
+  check that swapping while recording leaves no gap (`ida-replay check`).
 
 - [ ] M0: 30-minute drive records with no dropped frames and no thermal shutdown (`ida-replay check`).
-  17 and 21 min: no drops, but thermal state "serious" from about 10 min.
+  17 and 21 min: no drops, but thermal state "serious" from about 10 min. 41 min (12 Dec): 7 camera drops,
+  four 9 s gaps from panel swaps (fixed), "serious" from 15.6 min, no shutdown.
 - [ ] M0: camera and motion align within one frame (sharp brake: motion spike vs video, `ida-replay brakes`).
 - [ ] M0: anonymiser sample check (faces and plates on 200 frames).
 - [ ] M1: ≥ 20 fps detection for 30 minutes, never below 15 fps (detection chip, `perf.jsonl`).

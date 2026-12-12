@@ -142,4 +142,42 @@ import Testing
         #expect(!red(light(pd: 0.6), signs: [sign]))  // the sign model says it is a sign
         #expect(red(light(pd: 0.95), signs: [sign]))
     }
+
+    // MARK: - 12 Dec drive: parked cars and buses beside the path
+
+    @Test func parkedCarBesideThePathDoesNotSayBrake() {
+        // Standing (closing at our speed), its nearer edge 0.7 m from the middle of the path:
+        // inside the shown corridor, but a car parked at the kerb.
+        #expect(kinds(object(closing: 13, lateral: -1.6)).isEmpty)
+        #expect(kinds(object(closing: 13, lateral: 1.6)).isEmpty)
+    }
+
+    @Test func stoppedCarOffCentreInOurLaneStillSaysBrake() {
+        // We are not exactly behind it: it still covers the middle of our path.
+        #expect(kinds(object(closing: 13, lateral: -0.8)).contains(.brakeNow))
+        #expect(kinds(object(closing: 13, lateral: 0.8)).contains(.brakeNow))
+    }
+
+    @Test func slowBusPullingInBesideUsDoesNotAlert() {
+        var bus = object(closing: 10, lateral: 1.5, cls: .bus)
+        bus.halfWidth = 1.25
+        #expect(kinds(bus).isEmpty)
+    }
+
+    @Test func movingCarHalfInOurLaneStillWarns() {
+        // Moving at 3 m/s, nearer edge 0.3 m from the middle: a car pulling out in front of us.
+        let car = object(distance: 12, closing: 8, lateral: 1.2)
+        #expect(!kinds(car).isEmpty)
+    }
+
+    @Test func mountAngleCarriesOverToTheNextDrive() {
+        var car = CarProfile.cx5
+        car.mountHeading = 0.04
+        car.mountOffset = 0.25
+        let world = WorldModel(config: .init(car: car))
+        #expect(world.mount.heading == 0.04)
+        #expect(world.mount.offset == 0.25)
+        #expect(!world.mount.measured)
+        #expect(WorldModel(config: .init(car: .cx5)).mount.heading == 0)
+    }
 }

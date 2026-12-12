@@ -18,6 +18,11 @@ public struct CarProfile: Codable, Sendable, Equatable, Identifiable, Hashable {
     /// Distance from the front bumper to the camera, along the car (metres).
     public var cameraBehindBumper: Double
     public var calibratedAt: Date?
+    /// Where the phone points sideways (slope, see `MountEstimator.heading`) and how far it sits from
+    /// the car's middle (m), as last measured from lane lines while driving. Gravity can't give
+    /// these, and measuring them takes straight roads with lines: the next drive starts from here.
+    public var mountHeading: Double?
+    public var mountOffset: Double?
 
     public init(id: String, name: String, cameraHeight: Double, pitch: Double = 0, roll: Double = 0,
                 length: Double, width: Double, height: Double, cameraBehindBumper: Double,

@@ -88,6 +88,9 @@ public struct WorldModel: Sendable {
 
     public init(config: Config) {
         self.config = config
+        if let h = config.car.mountHeading, let o = config.car.mountOffset {
+            mount = MountEstimator(heading: h, offset: o)
+        }
     }
 
     public mutating func reset() {
@@ -251,12 +254,24 @@ public struct WorldModel: Sendable {
     /// that edge is placed a vehicle length further away (a car parked at the kerb is not ahead).
     static func overlaps(_ cls: ObjectClass, box: Detection, distance d: Double, left: Double, right: Double,
                          path: EgoPath) -> Bool {
+        pathGap(cls, box: box, distance: d, left: left, right: right, path: path) < path.halfWidth
+    }
+
+    /// How far the object's nearer edge is from the middle of our path (m); negative when it spans
+    /// the middle (by how much its nearer side reaches past it). Infinite when it can't be in the path.
+    public static func pathGap(_ o: WorldObject, path: EgoPath) -> Double {
+        pathGap(o.cls, box: o.box, distance: o.distance, left: o.lateral - o.halfWidth,
+                right: o.lateral + o.halfWidth, path: path)
+    }
+
+    static func pathGap(_ cls: ObjectClass, box: Detection, distance d: Double, left: Double, right: Double,
+                        path: EgoPath) -> Double {
         let centre = path.centre(at: d)
         // In a tight turn the path never gets this far ahead.
-        if abs(path.curvature) * d > 0.8 { return false }
-        if left <= centre, right >= centre { return true }
+        if abs(path.curvature) * d > 0.8 { return .infinity }
+        if left <= centre, right >= centre { return -min(centre - left, right - centre) }
         // Cut off by the image's side and not across our path: we are passing it.
-        if box.x < 0.005 || box.x + box.w > 0.995 { return false }
+        if box.x < 0.005 || box.x + box.w > 0.995 { return .infinity }
         let length: Double = switch cls {
         case .car: 4
         case .truck, .bus, .train: 8
@@ -265,9 +280,9 @@ public struct WorldModel: Sendable {
         let edge = left > centre ? left : right
         // Only a vehicle entirely to one side of the camera shows us the side facing the path.
         guard (left > centre && left > 0) || (right < centre && right < 0) else {
-            return abs(edge - centre) < path.halfWidth
+            return abs(edge - centre)
         }
-        return abs(edge * (d + length) / d - path.centre(at: d + length)) < path.halfWidth
+        return abs(edge * (d + length) / d - path.centre(at: d + length))
     }
 
     static func newFilter(_ f: (d: Double, std: Double)) -> KalmanCA {

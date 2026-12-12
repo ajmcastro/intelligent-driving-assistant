@@ -169,7 +169,15 @@ Pitch is updated continuously from motion data to handle braking dive and road s
 
 Gravity doesn't show where the phone points sideways. `MountEstimator` measures it while driving
 straight: the average slope of the lane lines is the phone's angle, and the average lane centre is the
-middle of the car. Until it has enough lane lines, the phone is assumed to point straight ahead.
+middle of the car. The result is saved in the car profile (`mount_heading`, `mount_offset`, also in
+each session's `meta.json`), and the next drive starts from it until it has measured enough itself;
+with no saved value the phone is assumed to point straight ahead. (On 12 Dec it took 23 minutes of
+town driving to measure; until then side positions were about 0.4 m off at 10 m.)
+
+The corridor shown on screen is half the car plus 0.25 m each side. Collision alerts need more: a
+vehicle's nearer edge must come within 0.5 m of the path's middle, or 0.2 m when it stands or creeps
+(under 4 m/s). Real lead cars span the middle (median −0.3 m on the 12 Dec drive); parked cars and
+buses at stops sit just beside it and caused most false "brake" alerts.
 
 ## 3.6 Risk engine
 
