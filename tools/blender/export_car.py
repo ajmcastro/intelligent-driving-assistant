@@ -3,7 +3,7 @@
 Run with Blender (not uv):
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --disable-autoexec \
-        -P tools/blender/export_car.py -- cx5 --out App/IDA/CarModels [--preview out.png]
+        -P tools/blender/export_car.py -- cx5|cx60|kodiaq --out App/IDA/CarModels [--preview out.png]
 
 What it does:
   1. Loads the source file of the car (see CARS) without running scripts embedded in it.
@@ -44,6 +44,7 @@ ROLE_COLOURS = {
     "brake": (0.3, 0.3, 0.3),
     "plate": (0.9, 0.9, 0.9),
     "interior": (0.05, 0.04, 0.035),
+    "opening": (0.0, 0.0, 0.0),
 }
 
 # Per car: source file, unit scale to metres, which source axis the nose points along, rules
@@ -94,6 +95,39 @@ CARS = {
         ],
         "budget": 700_000,
     },
+    "kodiaq": {
+        # Same vendor and material names as the CX-5; the nose points to +X.
+        "source": MODELS / "kodiaq" / "Scene.blend",
+        "scale": 1.0,
+        "front": "+X",
+        "no_subdivision": True,  # every part has a level-2 subdivision: 5.7 M triangles
+        # Black panels behind open grilles, in source coordinates: (x, y from, y to, z from, z to).
+        "backings": [(2.40, -0.64, 0.64, 0.35, 0.58)],
+        "rules": [
+            # Rear lights and the bar across the tailgate, with their covers: red from behind.
+            ("obj", r"^object434$", "tail_light"),
+            ("obj+mat", r"^plane\.061$::^glassblack", "tail_light"),
+            ("mat", r"^glassblack\.001", "tail_light"),
+            ("obj+mat", r"^plane\.(021|067)$::^glassblack", "lens"),  # headlight covers, not windows
+            # Lower grille: matte, over a black panel (`backings`); glossy, and with the empty car
+            # showing through its holes, it read as silver.
+            ("obj", r"^ida_backing", "opening"),
+            ("obj", r"^object515(\.\d+)?$", "trim"),
+            ("mat", r"^blue #", "lens"),
+            ("mat", r"^car paint", "paint"),
+            ("mat", r"^glassblack", "glass"),
+            ("mat", r"^red_light|^metallicred", "tail_light"),
+            ("mat", r"^front_white_light", "head_light"),
+            ("mat", r"^tire", "tyre"),
+            ("mat", r"^brakedisc", "brake"),
+            ("mat", r"^numberplate", "plate"),
+            ("mat", r"^mirror|^metallicwhite", "chrome"),
+            ("obj", r"^interior$", "interior"),
+            ("mat", r"^metallicblack02_pl", "trim"),
+            ("mat", r"^metallicblack02|^black", "gloss_black"),
+        ],
+        "budget": 500_000,
+    },
 }
 
 # Least share of triangles a role keeps: reflections show every wobble in paint and glass, and
@@ -134,9 +168,26 @@ def role_material(role: str):
 
 def prepare(car) -> dict[str, bpy.types.Object]:
     scene = bpy.context.scene
+    # Detach everything first: a parent may be an empty that carries part of the transform (the
+    # Kodiaq's wheels hang off empties scaled by 1/1000), and it is removed below.
+    for obj in scene.objects:
+        if obj.parent:
+            world = obj.matrix_world.copy()
+            obj.parent = None
+            obj.matrix_world = world
+    if car.get("no_subdivision"):
+        # The base mesh is already detailed: subdividing it again only multiplies triangles.
+        for obj in scene.objects:
+            for mod in [m for m in obj.modifiers if m.type == "SUBSURF"]:
+                obj.modifiers.remove(mod)
     for obj in list(scene.objects):
         if obj.type != "MESH" or obj.hide_render or obj.hide_get():
             bpy.data.objects.remove(obj, do_unlink=True)
+    for i, (x, y0, y1, z0, z1) in enumerate(car.get("backings", [])):
+        # The model is hollow: through a grille's holes one would see the ground under the car.
+        mesh = bpy.data.meshes.new(f"ida_backing_{i}")
+        mesh.from_pydata([(x, y0, z0), (x, y1, z0), (x, y1, z1), (x, y0, z1)], [], [(0, 1, 2, 3)])
+        scene.collection.objects.link(bpy.data.objects.new(f"ida_backing_{i}", mesh))
     meshes = list(scene.objects)
 
     bpy.ops.object.select_all(action="DESELECT")

@@ -10,6 +10,9 @@ public enum CarModel {
     /// Roles written by the export script, and the material each one gets.
     enum Role: String, CaseIterable {
         case paint, trim, glass, lens, chrome, rim, tyre, brake, plate, interior
+        /// Grilles and air intakes seen as holes: plain black, unshaded (shaded black mesh reads as
+        /// grey under the studio light).
+        case opening
         case glossBlack = "gloss_black", headLight = "head_light", tailLight = "tail_light"
     }
 
@@ -94,6 +97,7 @@ extension StylisedCar.Materials {
         case .plate: plate
         case .headLight: head
         case .tailLight: tail
+        case .opening: well
         }
     }
 }

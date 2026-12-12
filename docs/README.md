@@ -17,7 +17,7 @@ car is moving.
 | 3 | [Architecture](03-architecture.md) | Modules, data flow, recording format, replay, geometry, risk engine |
 | 4 | [Roadmap](04-roadmap.md) | Milestones M0–M8 with tasks and "done when" criteria |
 | 5 | [ML pipeline](05-ml-pipeline.md) | Models, classes, datasets, training on the Mac, Core ML export, evaluation |
-| 6 | [OBD integration](06-obd-integration.md) | OBDLink MX+, PIDs, per-car profiles (Mazda CX-5, CX-60, MX-5) |
+| 6 | [OBD integration](06-obd-integration.md) | OBDLink MX+, PIDs, per-car profiles (Mazda CX-5, CX-60, MX-5, Škoda Kodiaq) |
 | 7 | [Privacy and anonymization](07-privacy-and-anonymization.md) | Face and number-plate blurring, data handling |
 | 8 | [Developer guide](08-developer-guide.md) | Xcode and Swift orientation for a Python/ML engineer, devices, simulator |
 | 9 | [UI, UX and 3D](09-ui-ux.md) | Design principles, AR view, 3D scene view, map, layouts, alerts, visual language |
@@ -32,7 +32,7 @@ car is moving.
 | Display | iPhone only until M5; iPad Pro 11" (M5) added in M5. iOS Simulator (iPhone and iPad) used during development. |
 | Developer | Senior ML engineer, strong Python, new to Swift/iOS. Docs and code explain Swift/iOS concepts as they appear. |
 | Dev machine | MacBook with M4 Max, 64 GB RAM. All training is local (PyTorch on the Mac GPU); no cloud GPU for now. |
-| Cars | Mazda CX-5 (2026, new generation) first; later Mazda CX-60 (10/2025) and MX-5 ND (2016). |
+| Cars | Mazda CX-5 (2026, new generation) first; later Mazda CX-60 (10/2025), MX-5 ND (2016) and Škoda Kodiaq (2025). |
 | Privacy | Automatic blurring of faces and number plates on recorded data. |
 | UI / UX | Best possible look and usability; 3D where it helps (AR overlays on video, 3D "digital twin" scene, 3D map). See [UI, UX and 3D](09-ui-ux.md). |
 | Apple Developer | Paid Apple Developer Program account (signing team set in Xcode, not stored in the repo). |

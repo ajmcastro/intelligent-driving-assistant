@@ -50,7 +50,10 @@ public struct CarProfile: Codable, Sendable, Equatable, Identifiable, Hashable {
     public static let mx5 = CarProfile(id: "mx5", name: "Mazda MX-5 ND (2016)", cameraHeight: 1.05,
                                        length: 3.92, width: 1.73, height: 1.23, cameraBehindBumper: 1.9)
 
-    public static let defaults: [CarProfile] = [.cx5, .cx60, .mx5]
+    public static let kodiaq = CarProfile(id: "kodiaq", name: "Škoda Kodiaq (2025)", cameraHeight: 1.38,
+                                          length: 4.76, width: 1.86, height: 1.66, cameraBehindBumper: 2.0)
+
+    public static let defaults: [CarProfile] = [.cx5, .cx60, .mx5, .kodiaq]
 }
 
 /// Loads and saves car profiles as a JSON file.
@@ -66,7 +69,14 @@ public struct CarProfileStore: Sendable {
               let profiles = try? SessionMeta.makeDecoder().decode([CarProfile].self, from: data),
               !profiles.isEmpty
         else { return CarProfile.defaults }
-        return profiles
+        return Self.merged(profiles)
+    }
+
+    /// The saved profiles (with their calibration) plus any car added to the app since they were
+    /// saved, in the order of `CarProfile.defaults`.
+    static func merged(_ saved: [CarProfile]) -> [CarProfile] {
+        let known = Set(saved.map(\.id))
+        return saved + CarProfile.defaults.filter { !known.contains($0.id) }
     }
 
     public func save(_ profiles: [CarProfile]) throws {

@@ -28,7 +28,9 @@ then from the repo root:
 |---|---|---|
 | `cx5` | `cars/cx5/Scene.blend` | 1.05 M triangles, decimated to 600 k |
 | `cx60` | `cars/cx60/export/FBX hi poly.fbx` | the OBJ has no real materials; 2.2 M triangles, decimated to ~790 k |
+| `kodiaq` | `cars/kodiaq/Scene.blend` | Škoda Kodiaq RS 2025, same vendor and material names as the CX-5; 470 k triangles with its subdivision modifiers left off (5.7 M with them); wheels hang off empties, so parents are cleared before they are removed; a black panel (`backings`) sits behind the lower grille, since the hollow model showed the ground through it |
 
 The script groups meshes into roles (paint, glass, tyre, ...) by material or object name, and the app
-gives each role its own material, so paint colours live in `StylisedCar.paint(for:)`. Add `--preview
+gives each role its own material, so paint colours live in `StylisedCar.paint(for:)`. The `opening` role is
+plain unshaded black, for holes such as the panel behind a grille. Add `--preview
 <file.png>` to render front and rear checks. The MX-5 has no model and uses the built car.

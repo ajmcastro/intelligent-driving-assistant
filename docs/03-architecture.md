@@ -147,7 +147,8 @@ Calibration screen (M0/M1), done once per car and mount:
 1. Enter the camera's height above the road (measured with a tape).
 2. Tilt (pitch) and roll come from the gravity vector while parked on flat ground.
 3. A horizon line and centre guide are drawn on the preview to check alignment.
-4. Saved as a per-car profile (CX-5, CX-60, MX-5).
+4. Saved as a per-car profile (CX-5, CX-60, MX-5, Kodiaq). Cars added to the app later join the saved
+   list (`CarProfileStore.merged`).
 
 Distance from road geometry, for a point at image row `y` on the road:
 

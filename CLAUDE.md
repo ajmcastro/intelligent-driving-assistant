@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 IDA (Intelligent Driving Assistant): an iPhone on the windshield records and (from M1) analyses the road,
-with alerts on the iPhone and later an iPad. Personal use, Portugal, Mazda cars (CX-5 first). The
+with alerts on the iPhone and later an iPad. Personal use, Portugal, Mazda cars (CX-5 first) and a Škoda Kodiaq. The
 plan lives in `docs/` (start at `docs/README.md`, milestones in `docs/04-roadmap.md`).
 
 **Milestones are started only when the user says so ("Start M1").** Don't begin the next one on your own.

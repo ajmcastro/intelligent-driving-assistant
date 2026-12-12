@@ -17,7 +17,7 @@ Device checks still to run are listed in the [device test backlog](#device-test-
 | [M5](#m5--ipad-display-and-alert-experience) | iPad companion display, alert design, voice | M |
 | [M6](#m6--hardening-and-evaluation) | Heat, battery, performance, evaluation set, false-alert tuning | M |
 | [M7](#m7--obd-connection-cx-5) | OBDLink MX+ connection and logging (CX-5) | M |
-| [M8](#m8--car-data-features-and-other-cars) | Car-data features, CX-60 and MX-5 profiles | M |
+| [M8](#m8--car-data-features-and-other-cars) | Car-data features, CX-60, MX-5 and Kodiaq profiles | M |
 
 ---
 
@@ -352,8 +352,9 @@ recorded and with model-read road. DTLD could still be added to the training dat
 3. Following distance using exact speed; smoother speeding alerts.
 4. Turn-signal and brake data (if available) to suppress lane-departure alerts when signalling.
 5. Trip log: distance, speeds, harsh braking/acceleration, alerts per trip; fault code reading.
-6. Car profiles for CX-60 (10/2025) and MX-5 ND (2016): mount calibration + OBD signal discovery.
+6. Car profiles for CX-60 (10/2025), MX-5 ND (2016) and Škoda Kodiaq (2025, profile and 3D model added
+   Dec 2026): mount calibration + OBD signal discovery.
 
 **Done when**
 - OBD-fused speed used whenever connected; GPS fallback works.
-- CX-60 and MX-5 profiles calibrated and their OBD signals documented.
+- CX-60, MX-5 and Kodiaq profiles calibrated and their OBD signals documented.

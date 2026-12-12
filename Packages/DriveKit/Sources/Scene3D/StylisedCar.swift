@@ -17,15 +17,18 @@ public enum StylisedCar {
         public static let soulRedCrystal = SIMD3<Float>(0.72, 0.02, 0.045)
         public static let jetBlackMica = SIMD3<Float>(0.018, 0.02, 0.024)
         public static let machineGrey = SIMD3<Float>(0.50, 0.51, 0.53)
+        /// Škoda Magic Black (metallic).
+        public static let magicBlack = SIMD3<Float>(0.02, 0.02, 0.022)
     }
 
     public static let defaultPaint = Paint.soulRedCrystal
 
-    /// The owner's colours: CX-5 Jet Black, CX-60 Machine Grey, MX-5 Soul Red Crystal.
+    /// The owner's colours: CX-5 Jet Black, CX-60 Machine Grey, MX-5 Soul Red Crystal, Kodiaq black.
     public static func paint(for profile: CarProfile) -> SIMD3<Float> {
         switch profile.id {
         case "cx5": Paint.jetBlackMica
         case "cx60": Paint.machineGrey
+        case "kodiaq": Paint.magicBlack
         default: Paint.soulRedCrystal
         }
     }
