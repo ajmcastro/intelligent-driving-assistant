@@ -33,4 +33,5 @@ then from the repo root:
 The script groups meshes into roles (paint, glass, tyre, ...) by material or object name, and the app
 gives each role its own material, so paint colours live in `StylisedCar.paint(for:)`. The `opening` role is
 plain unshaded black, for holes such as the panel behind a grille. Add `--preview
-<file.png>` to render front and rear checks. The MX-5 has no model and uses the built car.
+<file.png>` to render front and rear checks. The MX-5 and the Pajero have no model and use the built car
+(`CarShape.offroader` is the Pajero's square body, from photos in `cars/pajero/`).

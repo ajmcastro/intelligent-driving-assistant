@@ -32,6 +32,18 @@ struct CarShape {
     var headlightY: Float
     var taillightY: Float
     var darkRoof: Bool
+    /// Lamps: height of the lit part and of its housing, and their span across the car as fractions
+    /// of the half width (inner, outer edge), front and rear.
+    var lamp = Lamps()
+    /// Old-style off-roader details: chrome-free grille, bonnet scoop, spare wheel on the tailgate.
+    var offroader = false
+
+    struct Lamps {
+        var lit: Float = 0.026, housing: Float = 0.085
+        var front: (Float, Float) = (0.40, 0.74)
+        var rear: (Float, Float) = (0.40, 0.74)
+        var rearLit: Float? = nil, rearHousing: Float? = nil
+    }
 
     /// Body half width at `t`, rounded towards the ends.
     func halfWidth(_ t: Float) -> Float {
@@ -110,8 +122,32 @@ struct CarShape {
             headlightY: 0.60 * s, taillightY: 0.69 * s, darkRoof: true)
     }
 
+    /// Square 1990s off-roader (Mitsubishi Pajero V20 long wheelbase): flat bonnet, upright
+    /// windscreen, flat roof, vertical tailgate, high ground clearance. Taken from a side photo.
+    static func offroader(_ p: CarProfile) -> CarShape {
+        let s = Float(p.height) / 1.85
+        func h(_ pts: [(Float, Float)]) -> Curve { Curve(pts.map { ($0.0, $0.1 * s) }) }
+        var shape = CarShape(
+            length: Float(p.length), width: Float(p.width),
+            bottom: h([(0, 0.58), (0.03, 0.46), (0.08, 0.36), (0.92, 0.36), (0.97, 0.44), (1, 0.48)]),
+            shoulder: h([(0, 0.92), (0.012, 1.0), (0.04, 1.04), (0.27, 1.10), (0.30, 1.17), (0.34, 1.20),
+                         (0.96, 1.21), (0.985, 1.17), (1, 1.0)]),
+            roof: h([(0.285, 1.12), (0.30, 1.32), (0.345, 1.60), (0.39, 1.77), (0.43, 1.83), (0.60, 1.85),
+                     (0.90, 1.85), (0.95, 1.83), (0.966, 1.62), (0.975, 1.20)]),
+            cabin: 0.285...0.975, roofPanel: 0.42...0.955,
+            axles: [0.143, 0.758], wheelRadius: 0.385, wheelWidth: 0.235, track: 1.47,
+            cladding: 0.09 * s, glassBase: 0.93, glassTop: 0.86, endExponent: 12,
+            grilleY: 0.93 * s, grilleHeight: 0.19 * s, grilleWidth: 0.78,
+            headlightY: 0.93 * s, taillightY: 0.98 * s, darkRoof: false)
+        shape.lamp = Lamps(lit: 0.11, housing: 0.19, front: (0.50, 0.84), rear: (0.70, 0.88),
+                           rearLit: 0.28, rearHousing: 0.32)
+        shape.offroader = true
+        return shape
+    }
+
     static func forProfile(_ p: CarProfile) -> CarShape {
-        p.height < 1.4 ? roadster(p) : suv(p)
+        if p.id == "pajero" { return offroader(p) }
+        return p.height < 1.4 ? roadster(p) : suv(p)
     }
 }
 

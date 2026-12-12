@@ -17,7 +17,7 @@ Device checks still to run are listed in the [device test backlog](#device-test-
 | [M5](#m5--ipad-display-and-alert-experience) | iPad companion display, alert design, voice | M |
 | [M6](#m6--hardening-and-evaluation) | Heat, battery, performance, evaluation set, false-alert tuning | M |
 | [M7](#m7--obd-connection-cx-5) | OBDLink MX+ connection and logging (CX-5) | M |
-| [M8](#m8--car-data-features-and-other-cars) | Car-data features, CX-60, MX-5 and Kodiaq profiles | M |
+| [M8](#m8--car-data-features-and-other-cars) | Car-data features, CX-60, MX-5, Kodiaq and Pajero profiles | M |
 
 ---
 
@@ -40,7 +40,9 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   half the model time when cool, a quarter when hot), the 3D view and map pause when hot, and the home
   screen's 3D car no longer renders behind the recorder. 41-min drive (12 Dec, evening, not charging):
   fair at 10 min, serious at 15.6 min and for the rest; detection held its 15 fps target; battery 80 → 60 %
-  (about 40 % less drain per minute than before). Better, not solved: next is a lighter lane model.
+  (about 40 % less drain per minute than before). Better, not solved. The lane model now sees only the
+  bottom 272 rows of its 640x360 input (4.0–4.4 vs 6.7 ms; lanes and alerts unchanged on two replayed trips),
+  about a sixth less model time in all: to check on the next long drive.
 - [ ] Brake alerts: 9 critical "brake" alerts on the 12 Dec drive, most with nothing close in the lane
   (parked cars and buses at stops just beside the path, phone angle not yet measured). Collision alerts
   now need a real overlap with the path (`RiskRules.Config.movingGap`/`standingGap`) and the phone angle
@@ -353,8 +355,9 @@ recorded and with model-read road. DTLD could still be added to the training dat
 4. Turn-signal and brake data (if available) to suppress lane-departure alerts when signalling.
 5. Trip log: distance, speeds, harsh braking/acceleration, alerts per trip; fault code reading.
 6. Car profiles for CX-60 (10/2025), MX-5 ND (2016) and Škoda Kodiaq (2025, profile and 3D model added
-   Dec 2026): mount calibration + OBD signal discovery.
+   Dec 2026) and Mitsubishi Pajero (1998, profile and built 3D car from photos, Dec 2026; camera height
+   1.62 m is a guess): mount calibration + OBD signal discovery.
 
 **Done when**
 - OBD-fused speed used whenever connected; GPS fallback works.
-- CX-60, MX-5 and Kodiaq profiles calibrated and their OBD signals documented.
+- CX-60, MX-5, Kodiaq and Pajero profiles calibrated and their OBD signals documented.

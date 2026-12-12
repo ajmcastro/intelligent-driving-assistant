@@ -69,6 +69,7 @@ never depend on OBD.
 | **CX-5 (2026, new generation)** | First target. Newest platform; most unknowns for mode 22 access. |
 | **CX-60 (10/2025)** | Large Mazda platform; check whether the hybrid system adds signals (e.g. battery state). |
 | **Škoda Kodiaq (2025)** | VW group (MQB Evo): manufacturer signals are VW UDS, not Mazda mode 22; to be explored. |
+| **Mitsubishi Pajero (1998)** | Pre-EOBD diesel (EOBD was required on diesels only from 2003): very likely no standard OBD-II port data; no OBD features. |
 | **MX-5 ND (2016)** | Older and well-documented by the community; likely the easiest for extra signals. Low seating position changes the camera mount height a lot. |
 
 Each profile stores: camera mount calibration, supported PIDs, mode 22 signal map, polling plan.

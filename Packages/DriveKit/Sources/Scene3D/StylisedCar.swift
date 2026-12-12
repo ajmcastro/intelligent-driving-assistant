@@ -19,16 +19,20 @@ public enum StylisedCar {
         public static let machineGrey = SIMD3<Float>(0.50, 0.51, 0.53)
         /// Škoda Magic Black (metallic).
         public static let magicBlack = SIMD3<Float>(0.02, 0.02, 0.022)
+        /// The Pajero's light, slightly warm metallic silver-grey.
+        public static let silverGrey = SIMD3<Float>(0.68, 0.67, 0.63)
     }
 
     public static let defaultPaint = Paint.soulRedCrystal
 
-    /// The owner's colours: CX-5 Jet Black, CX-60 Machine Grey, MX-5 Soul Red Crystal, Kodiaq black.
+    /// The owner's colours: CX-5 Jet Black, CX-60 Machine Grey, MX-5 Soul Red Crystal, Kodiaq black,
+    /// Pajero silver-grey.
     public static func paint(for profile: CarProfile) -> SIMD3<Float> {
         switch profile.id {
         case "cx5": Paint.jetBlackMica
         case "cx60": Paint.machineGrey
         case "kodiaq": Paint.magicBlack
+        case "pajero": Paint.silverGrey
         default: Paint.soulRedCrystal
         }
     }
@@ -87,6 +91,7 @@ public enum StylisedCar {
             car.addChild(ModelEntity(mesh: mesh, materials: [shape.darkRoof ? m.softTop : m.paint]))
         }
 
+        if shape.offroader { addPillars(to: car, shape: shape, m: m) }
         addWheels(to: car, shape: shape, m: m)
         addFront(to: car, shape: shape, m: m)
         addRear(to: car, shape: shape, m: m)
@@ -162,6 +167,27 @@ public enum StylisedCar {
         }
     }
 
+    /// Body-colour B, C and D pillars between the side windows (the off-roader's glass is not one
+    /// black band). Positions from a side photo of the Pajero, as `t` ranges along the car.
+    static func addPillars(to car: Entity, shape: CarShape, m: Materials) {
+        for (t0, t1) in [(0.545, 0.565), (0.738, 0.752), (0.925, 0.968)] as [(Float, Float)] {
+            let t = (t0 + t1) / 2
+            let base = shape.shoulder(t) - 0.02, top = shape.roof(t) - 0.02
+            let w = shape.halfWidth(t)
+            let xb = w * shape.glassBase, xt = w * shape.glassTop
+            let tilt = atan2(xb - xt, top - base)
+            let depth = max(0.05, shape.z(t1) - shape.z(t0))
+            for side in [-1, 1] as [Float] {
+                let pillar = ModelEntity(mesh: .generateBox(width: 0.03, height: top - base, depth: depth, cornerRadius: 0.01),
+                                         materials: [m.paint])
+                pillar.position = [side * ((xb + xt) / 2 + 0.008), (base + top) / 2, shape.z(t)]
+                // Lean in with the glass: a z-rotation by −side·tilt tips the top towards the centre.
+                pillar.orientation = simd_quatf(angle: side * tilt, axis: [0, 0, 1])
+                car.addChild(pillar)
+            }
+        }
+    }
+
     /// Tyres, ten-spoke two-tone rims, and dark wheel wells so the arches don't look hollow.
     static func addWheels(to car: Entity, shape: CarShape, m: Materials) {
         let R = shape.wheelRadius, tw = shape.wheelWidth
@@ -216,33 +242,68 @@ public enum StylisedCar {
         // Just proud of the nose at the centre line; the nose curves back towards the corners.
         grille.position = [0, shape.grilleY, -L / 2 + 0.008]
         car.addChild(grille)
-        let wing = ModelEntity(mesh: .generateBox(width: gw * 0.96, height: 0.018, depth: 0.03, cornerRadius: 0.008),
-                               materials: [m.chrome])
-        wing.position = [0, shape.grilleY - gh / 2 + 0.03, grille.position.z - 0.025]
-        car.addChild(wing)
+        if shape.offroader {
+            // Horizontal slats, and the intercooler scoop on the bonnet (just left of centre).
+            for k in 0..<3 {
+                let slat = ModelEntity(mesh: .generateBox(width: gw * 0.94, height: 0.022, depth: 0.03, cornerRadius: 0.008),
+                                       materials: [m.trim])
+                slat.position = [0, shape.grilleY + (Float(k) - 1) * gh * 0.3, grille.position.z - 0.012]
+                car.addChild(slat)
+            }
+            let t: Float = 0.16
+            let scoop = ModelEntity(mesh: .generateBox(width: 0.34, height: 0.07, depth: 0.30, cornerRadius: 0.03),
+                                    materials: [m.paint])
+            scoop.position = [-0.15, shape.shoulder(t) + 0.02, shape.z(t)]
+            car.addChild(scoop)
+            let mouth = ModelEntity(mesh: .generateBox(width: 0.24, height: 0.035, depth: 0.02, cornerRadius: 0.01),
+                                    materials: [m.well])
+            mouth.position = [-0.15, shape.shoulder(t) + 0.03, shape.z(t) - 0.15]
+            car.addChild(mouth)
+        } else {
+            let wing = ModelEntity(mesh: .generateBox(width: gw * 0.96, height: 0.018, depth: 0.03, cornerRadius: 0.008),
+                                   materials: [m.chrome])
+            wing.position = [0, shape.grilleY - gh / 2 + 0.03, grille.position.z - 0.025]
+            car.addChild(wing)
+        }
         addLightStrips(to: car, shape: shape, y: shape.headlightY, front: true, material: m.head, frame: m.grille)
     }
 
     static func addRear(to car: Entity, shape: CarShape, m: Materials) {
         addLightStrips(to: car, shape: shape, y: shape.taillightY, front: false, material: m.tail, frame: m.grille)
+        guard shape.offroader else { return }
+        // Spare wheel on the tailgate, right of centre, in a dark cover with a light rim band.
+        let R = shape.wheelRadius * 0.98
+        let spare = Entity()
+        spare.position = [0.26, shape.taillightY + 0.02, shape.length / 2 + shape.wheelWidth / 2 + 0.03]
+        spare.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])  // cylinder axis y → z
+        car.addChild(spare)
+        spare.addChild(ModelEntity(mesh: .generateCylinder(height: shape.wheelWidth, radius: R), materials: [m.plate]))
+        let face = ModelEntity(mesh: .generateCylinder(height: 0.01, radius: R * 0.8), materials: [m.trim])
+        face.position = [0, -(shape.wheelWidth / 2 + 0.002), 0]  // local −y is world +z (backwards)
+        spare.addChild(face)
     }
 
     /// A pair of thin light bars set into the body surface at height `y`.
     static func addLightStrips(to car: Entity, shape: CarShape, y: Float, front: Bool,
                                material: UnlitMaterial, frame: PhysicallyBasedMaterial) {
         let half = shape.width / 2
-        let x0 = half * 0.40, x1 = half * 0.74
+        let span = front ? shape.lamp.front : shape.lamp.rear
+        let x0 = half * span.0, x1 = half * span.1
+        let litH = front ? shape.lamp.lit : (shape.lamp.rearLit ?? shape.lamp.lit)
+        let boxH = front ? shape.lamp.housing : (shape.lamp.rearHousing ?? shape.lamp.housing)
         let t0 = shape.frontT(atHalfWidth: x0), t1 = shape.frontT(atHalfWidth: x1)
-        let dz = shape.z(t1) - shape.z(t0)  // > 0: the outer end sits further back
+        // A square body has flat ends: lamps sit flat on them instead of following the corner round.
+        let dz = shape.offroader ? 0 : shape.z(t1) - shape.z(t0)  // > 0: the outer end sits further back
         let len = ((x1 - x0) * (x1 - x0) + dz * dz).squareRoot()
         let angle = atan2(dz, x1 - x0)
-        let zc = (shape.z(t0) + shape.z(t1)) / 2 - 0.004
+        let zc = shape.offroader ? shape.z(t0) - 0.012 : (shape.z(t0) + shape.z(t1)) / 2 - 0.004
         for side in [-1, 1] as [Float] {
-            let housing = ModelEntity(mesh: .generateBox(width: len + 0.04, height: 0.085, depth: 0.03, cornerRadius: 0.02),
+            let housing = ModelEntity(mesh: .generateBox(width: len + 0.04, height: boxH, depth: 0.03, cornerRadius: 0.02),
                                       materials: [frame])
-            let strip = ModelEntity(mesh: .generateBox(width: len, height: 0.026, depth: 0.03, cornerRadius: 0.012),
+            let strip = ModelEntity(mesh: .generateBox(width: len, height: litH, depth: 0.03,
+                                                       cornerRadius: min(0.012, litH * 0.4)),
                                     materials: [material])
-            strip.position = [0, 0.012, front ? -0.006 : 0.006]
+            strip.position = [0, boxH > 0.1 ? 0 : 0.012, front ? -0.006 : 0.006]
             housing.addChild(strip)
             // Rotate about y so the bar follows the nose (or tail) as it curves back.
             // A y-rotation by θ maps +x to (cos θ, 0, −sin θ).

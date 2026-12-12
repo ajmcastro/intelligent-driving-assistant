@@ -22,15 +22,30 @@ enum ModelLoader {
 }
 
 /// TwinLiteNet (see `ml/src/ida_ml/lanes.py`): per-pixel lane-line and drivable-area probability
-/// at 640x360. The camera's 16:9 frame is scaled to fill the input, so no pixels are lost.
+/// on the frame scaled to 640x360. A model exported with `ida.full_height` in its metadata sees only
+/// the bottom rows of that image (640x272 drops the sky: a third less work, same lanes), and its
+/// masks are padded back to full frame here, so everything downstream sees 640x360.
 public final class LaneSegmenter: @unchecked Sendable {
     public static let bundledModelName = "IDALaneSegmenter"
     private var request: CoreMLRequest
     public let extractor = LaneExtractor()
+    /// Rows of the full-frame mask above what the model sees (0 for a whole-frame model).
+    public let skippedRows: Int
 
     public init(modelURL: URL) async throws {
-        var request = CoreMLRequest(model: try CoreMLModelContainer(model: try await ModelLoader.load(modelURL)))
+        let model = try await ModelLoader.load(modelURL)
+        var request = CoreMLRequest(model: try CoreMLModelContainer(model: model))
         request.cropAndScaleAction = .scaleToFill
+        let meta = model.modelDescription.metadata[.creatorDefinedKey] as? [String: String]
+        let rows = model.modelDescription.inputDescriptionsByName.values.lazy
+            .compactMap { $0.imageConstraint?.pixelsHigh }.first
+        if let full = meta?["ida.full_height"].flatMap(Int.init), let rows, rows < full {
+            skippedRows = full - rows
+            // Vision's regions have their origin at the bottom left: this is the bottom part.
+            request.regionOfInterest = NormalizedRect(x: 0, y: 0, width: 1, height: Double(rows) / Double(full))
+        } else {
+            skippedRows = 0
+        }
         self.request = request
     }
 
@@ -50,7 +65,11 @@ public final class LaneSegmenter: @unchecked Sendable {
         let observations = try await request.perform(on: pixelBuffer, orientation: .up)
         var maps: [String: ([Float], Int, Int)] = [:]
         for case let o as CoreMLFeatureValueObservation in observations {
-            if let m = Self.floats(o.featureValue) { maps[o.featureName] = m }
+            if let (v, w, h) = Self.floats(o.featureValue) {
+                // Zero probability above the road part the model saw.
+                maps[o.featureName] = skippedRows == 0 ? (v, w, h)
+                    : ([Float](repeating: 0, count: skippedRows * w) + v, w, h + skippedRows)
+            }
         }
         var lanes: [LanePolyline] = []
         var drivable: Double?

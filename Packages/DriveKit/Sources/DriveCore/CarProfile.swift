@@ -53,7 +53,11 @@ public struct CarProfile: Codable, Sendable, Equatable, Identifiable, Hashable {
     public static let kodiaq = CarProfile(id: "kodiaq", name: "Škoda Kodiaq (2025)", cameraHeight: 1.38,
                                           length: 4.76, width: 1.86, height: 1.66, cameraBehindBumper: 2.0)
 
-    public static let defaults: [CarProfile] = [.cx5, .cx60, .mx5, .kodiaq]
+    /// Long-wheelbase 5-door (V20), body without the spare wheel; camera height is a first guess.
+    public static let pajero = CarProfile(id: "pajero", name: "Mitsubishi Pajero (1998)", cameraHeight: 1.62,
+                                          length: 4.60, width: 1.70, height: 1.85, cameraBehindBumper: 1.75)
+
+    public static let defaults: [CarProfile] = [.cx5, .cx60, .mx5, .kodiaq, .pajero]
 }
 
 /// Loads and saves car profiles as a JSON file.

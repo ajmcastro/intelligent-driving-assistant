@@ -139,7 +139,9 @@ How often models run live depends on heat (`AnalysisRates`), per second:
 | critical | 10 | 3 | 1 |
 | standing still | ≤ 10 | ≤ 2 | 1 |
 
-Frames the lane model skipped have `lanes_read: false` in `road.jsonl`.
+Frames the lane model skipped have `lanes_read: false` in `road.jsonl`. The lane model sees only the
+bottom 272 rows of the frame scaled to 640x360 (the top quarter is sky; `ida.full_height` in its
+metadata), a third less work, and `LaneSegmenter` pads its masks back to full frame.
 
 ## 3.5 Mount calibration and geometry
 
@@ -147,7 +149,7 @@ Calibration screen (M0/M1), done once per car and mount:
 1. Enter the camera's height above the road (measured with a tape).
 2. Tilt (pitch) and roll come from the gravity vector while parked on flat ground.
 3. A horizon line and centre guide are drawn on the preview to check alignment.
-4. Saved as a per-car profile (CX-5, CX-60, MX-5, Kodiaq). Cars added to the app later join the saved
+4. Saved as a per-car profile (CX-5, CX-60, MX-5, Kodiaq, Pajero). Cars added to the app later join the saved
    list (`CarProfileStore.merged`).
 
 Distance from road geometry, for a point at image row `y` on the road:

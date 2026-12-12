@@ -13,7 +13,7 @@ import Testing
         try store.save([cx5, .cx60, .mx5])  // saved before the Kodiaq was added
 
         let loaded = store.load()
-        #expect(loaded.map(\.id) == ["cx5", "cx60", "mx5", "kodiaq"])
+        #expect(loaded.map(\.id) == ["cx5", "cx60", "mx5", "kodiaq", "pajero"])
         #expect(loaded[0].cameraHeight == 1.3)  // the calibration is kept
         #expect(loaded[0].isCalibrated)
     }

@@ -16,7 +16,7 @@ let usage = """
           --seconds <s>     how many seconds to print (default 1)
           --kinds <list>    comma list of frame,location,motion,heading,device (default all)
       ida-replay brakes <session> [--threshold g]    Strong braking moments, to check video/sensor sync
-      ida-replay demo   [--out <folder>] [--duration s] [--car cx5|cx60|mx5|kodiaq]
+      ida-replay demo   [--out <folder>] [--duration s] [--car cx5|cx60|mx5|kodiaq|pajero]
                         [--scenario <name>|all]      Generate synthetic demo session(s); scenarios:
                                                      following, stopped-traffic, lead-braking, steady,
                                                      road-rules, lane-drift, town, arrow-lights

@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 IDA (Intelligent Driving Assistant): an iPhone on the windshield records and (from M1) analyses the road,
-with alerts on the iPhone and later an iPad. Personal use, Portugal, Mazda cars (CX-5 first) and a Škoda Kodiaq. The
+with alerts on the iPhone and later an iPad. Personal use, Portugal, Mazda cars (CX-5 first), a Škoda Kodiaq and a 1998 Mitsubishi Pajero. The
 plan lives in `docs/` (start at `docs/README.md`, milestones in `docs/04-roadmap.md`).
 
 **Milestones are started only when the user says so ("Start M1").** Don't begin the next one on your own.
@@ -53,7 +53,7 @@ uv run ida-session <session-or-folder>
 uv run --extra export ida-export-detector   # YOLO11s COCO → models/detector + App/IDA/Models/IDAObjectDetector.mlpackage (AGPL weights; ask first)
 uv run --extra notebook jupyter lab notebooks/review_detections.ipynb   # live vs replay detections
 uv run --extra export ida-export-plates --size s   # downloads AGPL weights from Hugging Face; ask the user first
-uv run --extra export ida-export-lanes        # TwinLiteNet (MIT) → App/IDA/Models/IDALaneSegmenter.mlpackage
+uv run --extra export ida-export-lanes        # TwinLiteNet (MIT), bottom 272 rows of 640x360 → App/IDA/Models/IDALaneSegmenter.mlpackage
 uv run --extra export ida-train-lights crops|atlas|train|report   # BDD100K + ATLAS (non-commercial) → IDALightState
 uv run --extra export ida-train-arrows crops|train|report   # ATLAS (data/datasets/atlas, non-commercial) → IDALightArrow
 uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops|train-classifier   # MTSD + GTSRB → IDASignDetector, IDASignClassifier
