@@ -82,8 +82,10 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
 - [ ] M0: 30-minute drive records with no dropped frames and no thermal shutdown (`ida-replay check`).
   17 and 21 min: no drops, but thermal state "serious" from about 10 min. 41 min (12 Dec): 7 camera drops,
   four 9 s gaps from panel swaps (fixed), "serious" from 15.6 min, no shutdown.
-- [ ] M0: camera and motion align within one frame (sharp brake: motion spike vs video, `ida-replay brakes`).
-- [ ] M0: anonymiser sample check (faces and plates on 200 frames).
+- [x] M0: camera and motion align within one frame (sharp brake: motion spike vs video, `ida-replay brakes`).
+  12 Dec: +4 to +16 ms, see above.
+- [ ] M0: anonymiser sample check (faces and plates on 200 frames). 12 Dec: faces pass; 4 plates missed
+  (see above), so not passed until the plate model is fine-tuned.
 - [ ] M1: ≥ 20 fps detection for 30 minutes, never below 15 fps (detection chip, `perf.jsonl`).
   First drives: median 25 fps, lowest 12.6, below 15 fps for 8–9 s per drive. Not met.
 - [ ] M1: glass-to-overlay latency < 150 ms (film a stopwatch through the app).
@@ -96,6 +98,16 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   AR view a box that doesn't sit on its car means the distance is off.
 - [ ] M2: event-clip set, task 10 (30–50 real clips with `labels.json`; `ida-replay eval <folder>`).
   Re-tune the warning margins: synthetic scenarios warn only 1.6–2.2 s early.
+  12 Dec: 119 alert clips from the three drives reviewed (`data/review/events`, answers.json), labels.json
+  written for each drive (unsure clips left out); `ida-replay eval data/sessions --replayed` scores them
+  per alert kind. Real / false: crossing 15/7, stop sign 5/11, red light 4/6, speeding 1/17, headway 1/5,
+  forward collision 0/21, lead braking 0/19, brake 0/2, lane departure 0/4. Seven STOP-sign alerts came
+  at junctions whose traffic light was green (the light rules there). Only alerts the app gave were
+  reviewed, so missed warnings are not counted yet.
+  Fix: no STOP or crossing reminder within 8 s of a green light ahead (`RoadState.greenLightSeen`): false
+  STOP reminders 14 → 12, false crossing reminders 12 → 7, one real crossing reminder lost (15 → 14); real
+  STOP and red-light alerts all kept. The light is often confirmed only after the STOP alert, so most
+  remain. When hot (`--heat serious`) only 5 of 15 real crossings are reminded (lane model runs less).
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

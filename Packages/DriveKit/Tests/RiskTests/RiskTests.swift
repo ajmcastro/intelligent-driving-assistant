@@ -459,6 +459,20 @@ struct ScenarioRun {
             .contains { $0.kind == .stopAhead })
     }
 
+    /// At a junction run by a green light (seen in the last few seconds), the STOP sign under it
+    /// and the crossing need no reminder; once the light hasn't been seen for a while they do again.
+    @Test func noStopOrCrossingReminderUnderAGreenLight() {
+        let rules = RoadRules()
+        let w = world(speed: 50, markings: [marking(.stopLine, near: 25)])  // t = 10
+        #expect(!rules.evaluate(RoadState(stopSignSeen: 6, greenLightSeen: 9), world: w, car: .cx5)
+            .contains { $0.kind == .stopAhead })
+        #expect(rules.evaluate(RoadState(stopSignSeen: 6, greenLightSeen: 1), world: w, car: .cx5)
+            .contains { $0.kind == .stopAhead })
+        let crossing = world(speed: 50, markings: [marking(.crossing, near: 30)])
+        #expect(!rules.evaluate(RoadState(greenLightSeen: 9), world: crossing, car: .cx5).contains { $0.kind == .crossingAhead })
+        #expect(rules.evaluate(RoadState(), world: crossing, car: .cx5).contains { $0.kind == .crossingAhead })
+    }
+
     @Test func crossingAheadInThePathWithinFourSeconds() {
         let rules = RoadRules()
         func kinds(_ m: GroundMarking, kmh: Double = 50) -> [HazardKind] {

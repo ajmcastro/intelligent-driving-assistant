@@ -102,16 +102,33 @@ func runEval(_ args: [String]) throws {
 
     var shouldWarn = 0, warned = 0, quietSeconds = 0.0, falseAlerts = 0
     var margins: [Double] = []
+    // Per alert kind, for labelled real drives: real alerts kept / given, false alarms left / labelled.
+    var byKind: [String: (real: Int, kept: Int, wrong: Int, left: Int)] = [:]
     for url in sessions.reversed() {
         let session = try RecordedSession(folder: url)
-        let (frames, _) = try detectionsFor(session, args: [])
+        var (frames, _) = try detectionsFor(session, args: [])
+        // --replayed: detections and road reads from `ida-replay detect --road` (data/detections/<name>)
+        // when present, as for `risk --detections … --road …`.
+        var road: [RoadFrame]?
+        if args.contains("--replayed") {
+            let dir = root.deletingLastPathComponent().appending(path: "detections/\(url.lastPathComponent)")
+            let replayed = try JSONLines.readIfPresent(DetectionFrame.self, from: dir.appending(path: SessionLayout.detections))
+            if !replayed.isEmpty { frames = replayed }
+            let r = try JSONLines.readIfPresent(RoadFrame.self, from: dir.appending(path: SessionLayout.road))
+            if !r.isEmpty { road = r }
+        }
         guard let labels = try SessionLabels.read(from: url), !frames.isEmpty else {
             print("\(url.lastPathComponent)  skipped (no detections)")
             continue
         }
-        let result = SessionRiskRunner.run(session, detections: frames, heat: try heatOption(args))
+        let result = SessionRiskRunner.run(session, detections: frames, road: road, heat: try heatOption(args))
         for o in LabelEvaluator.evaluate(labels, events: result.events, videoStart: result.videoStart) {
-            print("\(url.lastPathComponent)  \(labels.scenario ?? "")  \(o)")
+            if !args.contains("--quiet") || !o.passed { print("\(url.lastPathComponent)  \(labels.scenario ?? "")  \(o)") }
+            for k in o.expectation.kinds where labels.scenario == nil {
+                var c = byKind[k] ?? (0, 0, 0, 0)
+                if o.expectation.shouldWarn { c.real += 1; if o.passed { c.kept += 1 } } else { c.wrong += 1; if !o.passed { c.left += 1 } }
+                byKind[k] = c
+            }
             if o.expectation.shouldWarn {
                 shouldWarn += 1
                 if o.passed { warned += 1 }
@@ -130,5 +147,13 @@ func runEval(_ args: [String]) throws {
         let per30 = Double(falseAlerts) / (quietSeconds / 1800)
         print("Normal driving: \(falseAlerts) false alert(s) in \(f(quietSeconds / 60, 1)) min "
               + "(\(f(per30, 2)) per 30 min; target < 1)")
+    }
+    if !byKind.isEmpty {
+        print("\nReal drives, by alert kind (labelled clips):")
+        print("  kind              real alerts still given   false alarms still given")
+        for (k, c) in byKind.sorted(by: { $0.key < $1.key }) {
+            print("  " + k.padding(toLength: 18, withPad: " ", startingAt: 0)
+                  + "\(c.kept) / \(c.real)".padding(toLength: 26, withPad: " ", startingAt: 0) + "\(c.left) / \(c.wrong)")
+        }
     }
 }

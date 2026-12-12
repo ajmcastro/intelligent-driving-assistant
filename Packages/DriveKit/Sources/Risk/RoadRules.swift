@@ -72,10 +72,14 @@ public struct RoadState: Sendable, Codable, Equatable {
     public var light: RelevantLight?
     /// When a STOP sign was last confirmed (its stop line is often only visible after the sign).
     public var stopSignSeen: Double?
+    /// When a green traffic light ahead was last confirmed. At a junction or crossing run by a light
+    /// showing green, the STOP sign or crossing there needs no reminder (the sign is for when the light
+    /// is off or flashing amber; on red the red-light rule warns).
+    public var greenLightSeen: Double?
 
     public init(speedLimit: Int? = nil, limitAssumed: Bool = false, limitSince: Double? = nil,
                 roadType: RoadType? = nil, signs: [SeenSign] = [], light: RelevantLight? = nil,
-                stopSignSeen: Double? = nil) {
+                stopSignSeen: Double? = nil, greenLightSeen: Double? = nil) {
         self.speedLimit = speedLimit
         self.limitAssumed = limitAssumed
         self.limitSince = limitSince
@@ -83,6 +87,7 @@ public struct RoadState: Sendable, Codable, Equatable {
         self.signs = signs
         self.light = light
         self.stopSignSeen = stopSignSeen
+        self.greenLightSeen = greenLightSeen
     }
 }
 
@@ -163,6 +168,7 @@ public struct RoadTracker: Sendable {
         candidates = []
         state.signs = []
         state.light = nil
+        state.greenLightSeen = nil
         lastLight = nil
         lastMainLight = nil
         turnOnly = nil
@@ -251,6 +257,7 @@ public struct RoadTracker: Sendable {
             state.light = nil
             lastLight = nil
         }
+        if state.light?.state == .green { state.greenLightSeen = t }
         return state
     }
 
@@ -390,6 +397,9 @@ public struct RoadRules: Sendable {
         public var crossingTime = 4.0
         public var crossingMarkingSpeed = 30 / 3.6
         public var stopLineSignWindow = 12.0
+        /// No STOP or crossing reminder this long (s) after a green light ahead: the light rules there.
+        /// On the first three drives, 8 reminders came where the light was green (reviewed 12 Dec).
+        public var greenLightWindow = 8.0
         /// Stopping at a STOP line needs at least this deceleration (m/s²) to warrant a reminder.
         public var stopLineDecel = 1.2
         /// Lane departure: speed, line distance from the car's side (m), drift speed (m/s).
@@ -440,9 +450,11 @@ public struct RoadRules: Sendable {
             }
         }
 
-        // STOP: its stop line when seen (the distance to stop at), else the sign.
-        var stopHazard = false
-        if let seen = road.stopSignSeen, w.t - seen < c.stopLineSignWindow, let line = lines.first {
+        // STOP: its stop line when seen (the distance to stop at), else the sign. Neither STOP nor
+        // crossing reminders where a green light runs the junction.
+        let green = road.greenLightSeen.map { w.t - $0 >= 0 && w.t - $0 < c.greenLightWindow } ?? false
+        var stopHazard = green
+        if !stopHazard, let seen = road.stopSignSeen, w.t - seen < c.stopLineSignWindow, let line = lines.first {
             let gap = max(0.5, line.near - car.cameraBehindBumper)
             let needed = v * v / (2 * gap)
             if needed >= c.stopLineDecel {
@@ -451,8 +463,8 @@ public struct RoadRules: Sendable {
             stopHazard = true
         }
         // A crossing painted ahead, reached within a few seconds.
-        var crossingHazard = false
-        if let x = crossings.first, v >= c.crossingMarkingSpeed, (x.near - car.cameraBehindBumper) / v < c.crossingTime {
+        var crossingHazard = green
+        if !green, let x = crossings.first, v >= c.crossingMarkingSpeed, (x.near - car.cameraBehindBumper) / v < c.crossingTime {
             out.append(hazard(.crossingAhead, .info, distance: x.near - car.cameraBehindBumper, v * 3.6))
             crossingHazard = true
         }
