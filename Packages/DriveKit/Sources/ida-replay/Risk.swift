@@ -61,7 +61,7 @@ func runRisk(_ args: [String]) throws {
           + "\(f(100 * Double(result.laneFrames.right) / n, 0)) % of frames"
           + (road != nil ? " (road: \(option("--road", in: args)!))" : ""))
     if !result.limits.isEmpty {
-        print("Limits:      " + result.limits.map { "\(f($0.t - result.videoStart, 1)) s → \($0.limit.map(String.init) ?? "none")" }
+        print("Limits:      " + result.limits.map { "\(f($0.t - result.videoStart, 1)) s → \($0.limit.map(String.init) ?? "none")\($0.assumed ? " (assumed)" : "")" }
             .joined(separator: ", "))
     }
     print("Alerts:")

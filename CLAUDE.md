@@ -32,7 +32,7 @@ swift run ida-replay detect <session>        # detector on every frame → data/
 swift run ida-replay detect <session> --road --no-video   # also lanes/lights/signs (App/IDA/Models) → road.jsonl
 swift run ida-replay risk <session> --road ../../data/detections/<name>   # risk with model-read road instead of recorded
 swift run -c release ida-replay markings <image-folder>   # crossing/stop-line finder on still images → JSON lines
-swift run -c release ida-anonymize <session> --out ../../data/anonymized   # needs the plate model, or --no-plates
+swift run -c release ida-anonymize <session> --out ../../data/anonymized   # needs the plate model and IDAObjectDetector (or --no-plates / --no-people)
 ```
 
 App (thin SwiftUI shell over DriveKit). Run from `App/`:
@@ -68,7 +68,7 @@ uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops
   pipeline shared by live and replay, `PerfMeter`, `DetectionComparison`; M3: `RoadReader` = lanes,
   light-state, light-arrow and sign models, each optional, output `RoadFrame` → `road.jsonl`; `MarkingExtractor` finds
   zebra crossings and stop lines from the lane mask + luma), `Anonymizer` (Vision faces +
-  optional Core ML plate model), `Tracking` (M2: `ByteTracker`, two-round IoU matching, Kalman per
+  Core ML plate model, each on the whole frame and 6 tiles, + head of each detected person), `Tracking` (M2: `ByteTracker`, two-round IoU matching, Kalman per
   box), `WorldModel` (M2: distance from ground + size cues fused by inverse variance, range Kalman,
   TTC, ego path from yaw rate, lead vehicle; M3: `LaneTracker` fits lane lines in metres,
   `MarkingTracker` puts crossings/stop lines on the ground), `Risk` (M2: `RiskRules` → `AlertEngine` with
@@ -112,6 +112,8 @@ uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops
 - **Vision confidence**: use `observation.confidence`. `labels[0].confidence` is rescaled to sum to 1, so a
   0.25 guess reads 0.99. Sessions recorded with builds up to commit 570af10 hold the wrong scores: re-run
   `ida-replay detect --road` before tuning on them.
+- **Vision regions of interest**: with the Swift Vision API (`DetectFaceRectanglesRequest`, `CoreMLRequest`),
+  boxes found inside `regionOfInterest` come back in whole-frame normalised coordinates; don't map them again.
 - **Sideways mount angle** comes from `MountEstimator` (lane lines while driving straight); lateral positions
   in `WorldSnapshot` already have it removed. Use `intrinsics.turned(by: heading)` to project them. The app
   saves it in the car profile (`mountHeading`/`mountOffset`) so the next drive starts from it.

@@ -61,6 +61,8 @@ public struct DrivePipeline: Sendable {
         let horizon = Geometry.horizonRow(pitch: ego.pitch, intrinsics: k) / Double(k.height)
         frame.det.removeAll { Self.isOwnCar($0, horizon: horizon) }
         let tracks = tracker.update(frame)
+        var road = road
+        road?.signs.removeAll { Self.isOnVehicle($0, frame.det) }
         let snapshot = world.update(tracks: tracks, ego: ego, intrinsics: k, road: road)
         let roadState = roadTracker.update(road, t: frame.t, intrinsics: k, speed: ego.speed,
                                            horizon: horizon)
@@ -74,6 +76,20 @@ extension DrivePipeline {
     /// Our own bonnet or dashboard, which the detector sees as a car or train across the bottom of
     /// the image. A real vehicle right in front is as wide, but it is taller than the camera, so
     /// its top is above the horizon. (A box as wide as the image may start a little higher.)
+    /// A sign inside a vehicle's box is painted on it: Portuguese lorries and coaches carry their
+    /// own speed limit ("80", "100") on the back, which read as road signs on the 12 Dec drive.
+    /// A real roadside sign behind a vehicle would be hidden by it.
+    static func isOnVehicle(_ s: SignDetection, _ det: [Detection]) -> Bool {
+        let m = 0.01
+        return det.contains { d in
+            switch d.cls {
+            case .car, .bus, .truck, .motorcycle, .train:
+                s.w < d.w / 3 && s.x >= d.x - m && s.x + s.w <= d.x + d.w + m && s.y >= d.y - m && s.y + s.h <= d.y + d.h + m
+            default: false
+            }
+        }
+    }
+
     static func isOwnCar(_ d: Detection, horizon: Double) -> Bool {
         switch d.cls {
         case .car, .truck, .bus, .train: d.y + d.h > 0.85 && ((d.w > 0.5 && d.y > horizon + 0.05) || (d.w > 0.95 && d.y > horizon - 0.06))

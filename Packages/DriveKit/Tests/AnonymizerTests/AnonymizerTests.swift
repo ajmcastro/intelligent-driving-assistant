@@ -70,6 +70,35 @@ private func pixel(_ b: CVPixelBuffer, _ x: Int, _ yTop: Int) -> UInt8 {
         #expect(r.rect.minX < 90)  // grown by the margin
     }
 
+    @Test func headIsTheTopOfAPersonBox() {
+        let options = AnonymizerOptions()
+        // Lower-left origin: the person's top is maxY = 300.
+        let head = try! #require(FrameAnonymizer.head(of: CGRect(x: 100, y: 100, width: 50, height: 200), options: options))
+        #expect(head.maxY == 300)
+        #expect(abs(head.height - 44) < 0.001)
+        #expect(head.minX == 100 && head.width == 50)
+        #expect(FrameAnonymizer.head(of: CGRect(x: 0, y: 0, width: 5, height: 10), options: options) == nil)
+    }
+
+    @Test func sameFaceFromSeveralTilesCountsOnce() {
+        let a = BlurRegion(rect: CGRect(x: 100, y: 100, width: 20, height: 20), kind: .face, confidence: 0.9)
+        let b = BlurRegion(rect: CGRect(x: 102, y: 101, width: 21, height: 20), kind: .face, confidence: 0.8)
+        let plate = BlurRegion(rect: CGRect(x: 105, y: 105, width: 10, height: 4), kind: .plate, confidence: 0.5)
+        let far = BlurRegion(rect: CGRect(x: 400, y: 100, width: 20, height: 20), kind: .face, confidence: 0.9)
+        let out = FrameAnonymizer.dropDuplicates([a, b, plate, far])
+        #expect(out.count == 3)
+        #expect(out[0].rect == a.rect.union(b.rect))
+    }
+
+    @Test func tilesCoverTheWholeFrame() {
+        let tiles = AnonymizerOptions().tiles
+        for x in stride(from: 0.0, through: 1.0, by: 0.05) {
+            for y in stride(from: 0.0, through: 1.0, by: 0.05) {
+                #expect(tiles.contains { $0.insetBy(dx: -1e-9, dy: -1e-9).contains(CGPoint(x: x, y: y)) })
+            }
+        }
+    }
+
     @Test func anonymizesAWholeSession() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "ida-anon-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -85,7 +114,7 @@ private func pixel(_ b: CVPixelBuffer, _ x: Int, _ yTop: Int) -> UInt8 {
         let s = try RecordedSession(folder: output)
         #expect(s.frames.count == 60)
         #expect(s.motions.count == 200)
-        #expect(s.meta.anonymization.faceDetector == FrameAnonymizer.faceDetectorName)
+        #expect(s.meta.anonymization.faceDetector?.hasPrefix(FrameAnonymizer.faceDetectorName) == true)
         #expect(s.meta.anonymization.plateDetector == nil)
         #expect(s.meta.anonymization.framesProcessed == 60)
         // Synthetic input stays "not applicable"; a real session would become "anonymized".
@@ -98,5 +127,24 @@ private func pixel(_ b: CVPixelBuffer, _ x: Int, _ yTop: Int) -> UInt8 {
         #expect(try SessionMeta.read(from: input).anonymization.status == .notApplicable)
         #expect(!FileManager.default.fileExists(
             atPath: root.appending(path: ".out.partial").path))
+    }
+}
+
+@Suite struct AnonymizerTileTests {
+    @Test func searchRectsAreTheFrameThenTilesInPixels() async throws {
+        let anon = try await FrameAnonymizer()
+        let rects = anon.searchRects(CGSize(width: 1920, height: 1080))
+        #expect(rects.count == 7)
+        #expect(rects[0] == CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        #expect(rects.dropFirst().allSatisfy { $0.width == 768 && $0.height == 648 })
+        #expect(rects.contains(CGRect(x: 1152, y: 432, width: 768, height: 648)))  // top right
+    }
+
+    @Test func wholeCarBoxesAreNotPlates() {
+        let o = AnonymizerOptions()
+        #expect(FrameAnonymizer.isPlausiblePlate(CGRect(x: 0, y: 0, width: 150, height: 40), frameWidth: 1920, options: o))
+        #expect(FrameAnonymizer.isPlausiblePlate(CGRect(x: 0, y: 0, width: 50, height: 40), frameWidth: 1920, options: o))  // motorbike
+        #expect(!FrameAnonymizer.isPlausiblePlate(CGRect(x: 0, y: 0, width: 540, height: 200), frameWidth: 1920, options: o))
+        #expect(!FrameAnonymizer.isPlausiblePlate(CGRect(x: 0, y: 0, width: 134, height: 151), frameWidth: 1920, options: o))
     }
 }

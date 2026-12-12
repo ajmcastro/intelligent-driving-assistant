@@ -17,19 +17,24 @@ public struct SessionAnonymizer: Sendable {
         public var framesWithRegions: Int
         public var faces: Int
         public var plates: Int
+        public var heads: Int
         public var plateDetector: String?
+        public var personDetector: String?
         public var reviewSheet: URL?
     }
 
-    public static let toolVersion = "ida-anonymize 0.1"
+    public static let toolVersion = "ida-anonymize 0.2"
     public static let reviewSheetName = "anonymization_review.jpg"
 
     public var plateModelURL: URL?
+    /// Object detector whose "person" boxes give head regions (see `FrameAnonymizer`).
+    public var personModelURL: URL?
     public var options = AnonymizerOptions()
     public var force = false
 
-    public init(plateModelURL: URL? = nil) {
+    public init(plateModelURL: URL? = nil, personModelURL: URL? = nil) {
         self.plateModelURL = plateModelURL
+        self.personModelURL = personModelURL
     }
 
     /// Anonymises `input` into `output` (a new session folder). `progress` gets (done, total).
@@ -46,7 +51,8 @@ public struct SessionAnonymizer: Sendable {
         try? fm.removeItem(at: staging)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
 
-        let anonymizer = try await FrameAnonymizer(plateModelURL: plateModelURL, options: options)
+        let anonymizer = try await FrameAnonymizer(plateModelURL: plateModelURL, personModelURL: personModelURL,
+                                                   options: options)
         let reader = try await VideoFrameReader(url: session.videoURL)
         let size = CGSize(width: reader.width, height: reader.height)
         let bitRate = max(2_000_000, Int(Double(reader.width * reader.height) * 30 * 0.16))
@@ -56,12 +62,13 @@ public struct SessionAnonymizer: Sendable {
                                     expectsRealTime: false))
 
         let total = session.frames.count
-        var frames = 0, withRegions = 0, faces = 0, plates = 0
+        var frames = 0, withRegions = 0, faces = 0, plates = 0, heads = 0
         var sheet = ReviewSheet(maxTiles: 12, expectedFrames: total)
         while let frame = try reader.next() {
             let detections = try await anonymizer.detect(frame.pixelBuffer)
             faces += detections.count { $0.kind == .face }
             plates += detections.count { $0.kind == .plate }
+            heads += detections.count { $0.kind == .head }
             let regions = anonymizer.regionsToBlur(detections: detections, frameIndex: frame.index, imageSize: size)
             let out = regions.isEmpty ? frame.pixelBuffer : try anonymizer.blur(frame.pixelBuffer, regions: regions)
             if !regions.isEmpty {
@@ -92,14 +99,17 @@ public struct SessionAnonymizer: Sendable {
         meta.sessionId = output.lastPathComponent
         meta.anonymization = AnonymizationInfo(
             status: session.meta.synthetic ? .notApplicable : .anonymized, date: Date(),
-            faceDetector: FrameAnonymizer.faceDetectorName, plateDetector: anonymizer.plateModelName,
-            framesProcessed: frames, regionsBlurred: faces + plates, toolVersion: Self.toolVersion)
+            faceDetector: FrameAnonymizer.faceDetectorName
+                + " (\(options.tiles.count) tiles)" + (anonymizer.personModelName.map { " + person heads (\($0))" } ?? ""),
+            plateDetector: anonymizer.plateModelName.map { "\($0) (\(options.tiles.count) tiles)" },
+            framesProcessed: frames, regionsBlurred: faces + plates + heads, toolVersion: Self.toolVersion)
         if session.meta.synthetic { meta.anonymization.status = .notApplicable }
         try meta.write(to: staging)
 
         try fm.moveItem(at: staging, to: output)
         return Summary(output: output, frames: frames, framesWithRegions: withRegions, faces: faces,
-                       plates: plates, plateDetector: anonymizer.plateModelName,
+                       plates: plates, heads: heads, plateDetector: anonymizer.plateModelName,
+                       personDetector: anonymizer.personModelName,
                        reviewSheet: reviewURL.map { output.appending(path: $0.lastPathComponent) })
     }
 }

@@ -11,7 +11,8 @@ public enum SessionRiskRunner {
         public var tracks: [TracksFrame]
         public var events: [AlertEvent]
         /// Speed limit over time: (host time, km/h or nil) at each change.
-        public var limits: [(t: Double, limit: Int?)]
+        /// Speed-limit changes; `assumed` = from the road type, not a sign.
+        public var limits: [(t: Double, limit: Int?, assumed: Bool)]
         /// Host time of the first video frame (event times in labels are relative to it).
         public var videoStart: Double
         /// Frames where the world model had the ego lane's left / right line.
@@ -30,7 +31,7 @@ public enum SessionRiskRunner {
         var pipeline = DrivePipeline(car: car)
         var tracks: [TracksFrame] = []
         var events: [AlertEvent] = []
-        var limits: [(t: Double, limit: Int?)] = []
+        var limits: [(t: Double, limit: Int?, assumed: Bool)] = []
         var laneFrames = (left: 0, right: 0)
         let roadByTime = Dictionary((road ?? session.road).map { ($0.t, $0) }) { a, _ in a }
         var pacer = (detect: Pacer(), lanes: Pacer(), signs: Pacer()), standstill = StandstillDetector()
@@ -58,7 +59,7 @@ public enum SessionRiskRunner {
             if out.snapshot.lanes?.right != nil { laneFrames.right += 1 }
             events += out.events
             if limits.last.map({ $0.limit != out.road.speedLimit }) ?? (out.road.speedLimit != nil) {
-                limits.append((frame.t, out.road.speedLimit))
+                limits.append((frame.t, out.road.speedLimit, out.road.limitAssumed))
             }
         }
         return Result(tracks: tracks, events: events, limits: limits, videoStart: session.startTime ?? 0,

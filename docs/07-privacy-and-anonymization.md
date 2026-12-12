@@ -20,8 +20,11 @@ iPhone records raw session (stays on the iPhone, marked "raw")
         │  export to Mac (Finder / Files)
         ▼
 ida-anonymize (macOS)
-   • faces: Apple Vision face detection
-   • number plates: plate detector (Core ML)
+   • faces: Apple Vision face detection, on the whole frame and on 6 overlapping tiles
+     (on the whole 1920x1080 frame it misses faces under ~40 px)
+   • heads: the top of every "person" box from the app's object detector, so faces turned
+     away, small or motion-blurred are covered too
+   • number plates: plate detector (Core ML), whole frame and the same tiles
    • boxes expanded by a margin, strong blur/pixelation
    • temporal hold: a blurred region stays blurred for a few frames after a missed
      detection, so a single missed frame does not leak a face or plate

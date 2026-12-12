@@ -49,6 +49,32 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   carries over between drives. Replayed: brake 9 → 2, forward collision 31 → 8, lead braking 20 → 12
   (all alerts 105 → 67); first two drives 33 → 30 and 33 → 31; scenarios 8/8 at every heat level.
   Check on the next drive.
+- [ ] Lead braking in queues (checked 12 Dec, replayed): of 12 lead-braking alerts on the 12 Dec drive, 3 were real
+  (gap fell to 4–5 m); most others came from a 0.2–0.4 s wobble in a far car's box size (distance from
+  size only, ±3 m) that the range filter reads as 3–6 m/s closing. A measured-distance trend check, a
+  longer persistence (0.3 s), deceleration minus its uncertainty and a larger size-cue jitter each either
+  removed almost nothing or delayed the hard-braking scenario below 1.5 s; none kept. Needs a cue the
+  box size can't fake: brake lights (M4).
+- [x] Speed-limit signs reviewed (12 Dec): 199 sightings on three drives, contact sheets in
+  `data/review/signs` (local). Sign-based limit changes were right except two from the speed discs on
+  the back of a lorry/coach ("80", "100"), now ignored (`DrivePipeline.isOnVehicle`), and one 12 s
+  "90" from a blurred sign. Still misread with low confidence: "zona 3.5t", "Velocidade controlada 50"
+  (as 60/80), round prohibition signs at night. `ida-replay risk` marks limits from the road type
+  "(assumed)".
+- [x] Blurring of faces fixed (12 Dec; checked on 200 frames of the 10 Dec city trip, picked where
+  people and near vehicles are). Before: Vision on the whole 1920x1080 frame found only 230 faces in
+  30,877 frames, and people on a crossing, a driver getting out and a cyclist stayed sharp. Now faces and
+  plates are also searched on 6 overlapping tiles (cropped by hand: `CoreMLRequest` with a region of
+  interest returned misplaced boxes), and the top 22 % of every "person" box from `IDAObjectDetector` is
+  blurred as a head. After: no readable face on the 200 frames; plate boxes wider than 20 % of the frame
+  or taller than wide are dropped (they covered whole cars). About 50 min for a 17 min drive (was 7).
+- [ ] Plates the model misses (same check, 4 of 130 vehicle frames): a city bus, a white van, a scooter
+  and the car behind it. Needs the plate model fine-tuned on Portuguese plates (see
+  docs/07-privacy-and-anonymization.md). Until then, look at the review sheet before using a session.
+- [x] Camera vs motion timing (12 Dec drive): image motion between frames against the gyroscope gives
+  +4 to +16 ms (motion samples slightly late) wherever the phone turns enough to measure (correlation
+  0.7–0.99), within half a frame. At the one real hard stop (1,537 s, 0.31 g) +6 ms. The "-1.09 g" event at
+  960 s is the phone being knocked (4.6 g, 1,000 °/s rotation), not braking.
 - [ ] Recorder panel swap: rebuilding the camera preview on each swap froze the camera and the app for
   about 10 s (four 9 s gaps on 12 Dec). The camera and 3D views are now created once and only moved;
   check that swapping while recording leaves no gap (`ida-replay check`).

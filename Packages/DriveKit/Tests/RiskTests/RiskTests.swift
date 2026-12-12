@@ -513,3 +513,17 @@ struct ScenarioRun {
         #expect(!run.events.contains { $0.kind == .laneDeparture })
     }
 }
+
+@Suite struct SignsOnVehiclesTests {
+    /// The "80" disc on the back of a lorry is not a road sign; a sign beside it still counts.
+    @Test func speedDiscOnALorryIsIgnored() {
+        let lorry = Detection(cls: .truck, p: 0.9, x: 0.40, y: 0.40, w: 0.20, h: 0.25)
+        let disc = SignDetection(cls: .speedLimit80, p: 0.97, pd: 0.8, x: 0.47, y: 0.55, w: 0.02, h: 0.035)
+        let roadside = SignDetection(cls: .speedLimit50, p: 0.97, pd: 0.8, x: 0.80, y: 0.35, w: 0.02, h: 0.035)
+        #expect(DrivePipeline.isOnVehicle(disc, [lorry]))
+        #expect(!DrivePipeline.isOnVehicle(roadside, [lorry]))
+        // A sign as big as a distant car's box is not painted on it.
+        let farCar = Detection(cls: .car, p: 0.9, x: 0.79, y: 0.34, w: 0.03, h: 0.04)
+        #expect(!DrivePipeline.isOnVehicle(roadside, [farCar]))
+    }
+}
