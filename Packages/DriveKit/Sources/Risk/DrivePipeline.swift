@@ -65,7 +65,7 @@ public struct DrivePipeline: Sendable {
         road?.signs.removeAll { Self.isOnVehicle($0, frame.det) }
         let snapshot = world.update(tracks: tracks, ego: ego, intrinsics: k, road: road)
         let roadState = roadTracker.update(road, t: frame.t, intrinsics: k, speed: ego.speed,
-                                           horizon: horizon)
+                                           horizon: horizon, yawRate: ego.yawRate)
         let hazards = rules.evaluate(snapshot, car: car) + roadRules.evaluate(roadState, world: snapshot, car: car)
         let (state, events) = alerts.update(hazards, at: frame.t)
         return Output(snapshot: snapshot, hazards: hazards, alerts: state, events: events, road: roadState)

@@ -61,7 +61,7 @@ public struct AlertEngine: Sendable {
         /// A braking lead car is time-critical: alert quickly.
         public var leadBrakingPersist = 0.2
         /// Overtaking or a short spell over the limit is normal: speeding must last.
-        public var speedingPersist = 3.0
+        public var speedingPersist = 2.0
         /// Seconds before the same road alert (speeding, stop, crossing, lane) may repeat.
         public var roadCooldown = 15.0
         public var minDisplay = 1.5

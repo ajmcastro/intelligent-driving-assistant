@@ -122,6 +122,11 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   doesn't alert (`WorldObject.trendClosing`, `lateralRate`). False alarms: fcw 21 → 3, lead braking
   19 → 7, brake 2 → 0; no new collision alerts anywhere on the four drives. No real collision alert was
   labelled yet, so missed ones can't be counted.
+  Speeding (14 Dec): false alerts came from limits kept long after a junction (a 30 read in town was
+  applied 18 minutes later) and from lower limits applied when read, ~3 s before reaching the sign. Fix:
+  a posted limit ends after a junction turn (≥ 60° within 20 s after the sign; then the road type's
+  assumed default), every limit change applies at its sign, and speeding must last 2 s (was 3 s, when
+  lower limits applied on reading). False speeding alerts 17 → 5, the real one kept.
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

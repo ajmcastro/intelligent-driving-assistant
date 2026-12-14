@@ -431,11 +431,14 @@ struct ScenarioRun {
     @Test func townEntryAssumes50AndExitRaisesTo90OnlyAtThePanel() {
         var tracker = RoadTracker()
         var s = RoadState()
-        // The entry panel ~30 m ahead, read twice: 50 at once (a lower limit shows when read).
-        for t in [0.0, 0.2] {
-            s = tracker.update(RoadFrame(t: t, signs: [SignDetection(cls: .townEntry, p: 0.9, pd: 0.8, x: 0.7, y: 0.3,
-                                                                     w: 0.05, h: 0.02)]),
-                               t: t, intrinsics: k, speed: 15)
+        // The entry panel ~30 m ahead, read twice: 50 once the car reaches it (time to slow down).
+        let entry = SignDetection(cls: .townEntry, p: 0.9, pd: 0.8, x: 0.7, y: 0.3, w: 0.05, h: 0.02)
+        for t in [0.0, 0.2] { s = tracker.update(RoadFrame(t: t, signs: [entry]), t: t, intrinsics: k, speed: 15) }
+        #expect(s.speedLimit == nil)
+        var t0 = 0.2
+        while t0 < 0.2 + entry.distance(intrinsics: k)! / 15 + 0.5 {
+            t0 += 0.1
+            s = tracker.update(nil, t: t0, intrinsics: k, speed: 15)
         }
         #expect(s.speedLimit == 50 && s.limitAssumed && s.roadType == .town)
         // The exit panel read ~30 m ahead at 15 m/s: still 50 until the car gets there.
@@ -452,6 +455,22 @@ struct ScenarioRun {
         // A posted sign replaces the assumed default.
         for t in [20.0, 20.2] { s = tracker.update(RoadFrame(t: t, signs: [sign(.speedLimit70)]), t: t, intrinsics: k) }
         #expect(s.speedLimit == 70 && !s.limitAssumed)
+    }
+
+    /// A posted limit ends at the next junction: turning 90° there drops it (to the road type's
+    /// default when known). A gentle bend doesn't.
+    @Test func postedLimitEndsWhenTurningAtAJunction() {
+        var tracker = RoadTracker()
+        var s = RoadState()
+        for t in [0.0, 0.2] { s = tracker.update(RoadFrame(t: t, signs: [sign(.speedLimit30)]), t: t, intrinsics: k, yawRate: 0) }
+        #expect(s.speedLimit == 30 && !s.limitAssumed)
+        // A bend: 0.03 rad/s for 20 s (34° in all, 34° at most in any 20 s).
+        var t = 0.2
+        while t < 20.2 { t += 0.1; s = tracker.update(nil, t: t, intrinsics: k, yawRate: 0.03) }
+        #expect(s.speedLimit == 30)
+        // A right turn: 0.4 rad/s for 4 s (92°).
+        while t < 24.2 { t += 0.1; s = tracker.update(nil, t: t, intrinsics: k, yawRate: -0.4) }
+        #expect(s.speedLimit == nil)
     }
 
     @Test func speedingOverAnAssumedLimitIsOnlyACaution() {

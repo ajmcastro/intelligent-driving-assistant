@@ -104,6 +104,11 @@ public struct RoadTracker: Sendable {
         public var maxShift = 0.12
         /// Confirmed signs stay in `RoadState.signs` this long after last seen (s).
         public var showFor = 6.0
+        /// A speed limit read from a sign ends at the next junction (Código da Estrada): turning
+        /// this much (rad) within `junctionWindow` seconds after the sign counts as one. On the
+        /// 12 Dec drive a 30 read in town was still applied 18 minutes later.
+        public var junctionTurn = 60 * Double.pi / 180
+        public var junctionWindow = 20.0
         public var minLightP = 0.6
         /// Detector confidence that it is a traffic light at all (signs and tail lights score low).
         public var minLightDetector = 0.5
@@ -169,10 +174,12 @@ public struct RoadTracker: Sendable {
         var cx: Double, cy: Double
     }
 
-    /// A sign that raises the limit (or ends one) applies where it stands: kept here until the car
-    /// has driven the sign's distance.
+    /// A sign that changes the limit applies where it stands: kept here until the car has driven
+    /// the sign's distance.
     private var pending: (cls: SignClass, remaining: Double)?
     private var lastUpdate: Double?
+    /// Heading turned since the start (rad, from the yaw rate) over the last `junctionWindow`.
+    private var headings: [(t: Double, h: Double)] = []
     /// Signs from the latest run of the sign models (a few times a second).
     private var recentSigns: (t: Double, signs: [SignDetection]) = (-.infinity, [])
 
@@ -194,6 +201,7 @@ public struct RoadTracker: Sendable {
         turnHints = []
         pending = nil
         lastUpdate = nil
+        headings = []
         recentSigns = (-.infinity, [])
     }
 
@@ -207,9 +215,11 @@ public struct RoadTracker: Sendable {
     ///   - speed: ego speed (m/s), to apply limit raises where the sign stands; without it they
     ///     apply when read.
     ///   - horizon: image row of the horizon (normalised), to tell lights from tail lights.
+    ///   - yawRate: ego yaw rate (rad/s), to end a read speed limit at the next junction.
     public mutating func update(_ road: RoadFrame?, t: Double, intrinsics k: CameraIntrinsics,
-                                speed: Double? = nil, horizon: Double? = nil) -> RoadState {
+                                speed: Double? = nil, horizon: Double? = nil, yawRate: Double? = nil) -> RoadState {
         let c = config
+        if let yawRate { trackTurns(yawRate, t: t) }
         if let p = pending, let last = lastUpdate, t > last {
             let left = p.remaining - max(0, speed ?? 0) * (t - last)
             if left <= 0 || speed == nil {
@@ -253,7 +263,7 @@ public struct RoadTracker: Sendable {
                 nextID += 1
                 cand.confirmedID = seen.id
                 state.signs.insert(seen, at: 0)
-                if raisesLimit(s.cls), speed != nil, let d = distance {
+                if changesLimit(s.cls), speed != nil, let d = distance {
                     pending = (s.cls, max(0, d - 2))
                 } else {
                     apply(s.cls, t: t)
@@ -414,13 +424,11 @@ public struct RoadTracker: Sendable {
         return red
     }
 
-    /// Would this sign raise the limit (or lift it)? Those apply at the sign, not when read.
-    private func raisesLimit(_ cls: SignClass) -> Bool {
-        let current = state.speedLimit ?? Int.max
-        if let v = cls.speedLimit { return v > current }
-        if cls == .endSpeedLimit || cls == .endAllRestrictions { return true }
-        if let type = RoadType(sign: cls) { return type.defaultLimit > current }
-        return false
+    /// Does this sign set or end a limit? Those apply at the sign, not when read: a raise isn't
+    /// yet allowed, and a lower limit leaves time to slow down until the sign (12 of the false
+    /// speeding alerts on the first drives came ~3 s after reading a lower limit).
+    private func changesLimit(_ cls: SignClass) -> Bool {
+        cls.speedLimit != nil || cls == .endSpeedLimit || cls == .endAllRestrictions || RoadType(sign: cls) != nil
     }
 
     private mutating func apply(_ cls: SignClass, t: Double) {
@@ -435,6 +443,23 @@ public struct RoadTracker: Sendable {
             setLimit(type.defaultLimit, assumed: true, t: t)
         } else if cls == .stop {
             state.stopSignSeen = t
+        }
+    }
+
+    /// Integrates the heading and ends a sign's limit once the car has turned at a junction after it.
+    private mutating func trackTurns(_ yawRate: Double, t: Double) {
+        let c = config
+        if let last = headings.last, t > last.t {
+            headings.append((t, last.h + yawRate * min(t - last.t, 0.5)))
+        } else if headings.isEmpty || t < headings[headings.count - 1].t {
+            headings = [(t, 0)]
+        }
+        headings.removeAll { t - $0.t > c.junctionWindow }
+        guard let since = state.limitSince, state.speedLimit != nil, !state.limitAssumed,
+              let now = headings.last else { return }
+        let turned = headings.filter { $0.t >= since }.map { abs(now.h - $0.h) }.max() ?? 0
+        if turned >= c.junctionTurn {
+            setLimit(state.roadType?.defaultLimit, assumed: true, t: t)
         }
     }
 
