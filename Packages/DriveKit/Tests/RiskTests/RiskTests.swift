@@ -473,6 +473,27 @@ struct ScenarioRun {
         #expect(s.speedLimit == nil)
     }
 
+    /// A 40 passed at 90 km/h is usually for an exit: it applies only if the car slows towards it.
+    @Test func muchLowerLimitAtSpeedWaitsForTheCarToSlow() {
+        func pass(_ cls: SignClass, kmh: Double, after: Double) -> Int? {
+            var tracker = RoadTracker()
+            let v = kmh / 3.6
+            let s = sign(cls)
+            for t in [0.0, 0.2] { _ = tracker.update(RoadFrame(t: t, signs: [s]), t: t, intrinsics: k, speed: v) }
+            var state = RoadState(), t = 0.2
+            // Reach the sign at this speed, then go on at `after` km/h for 10 s.
+            while t < 0.2 + s.distance(intrinsics: k)! / v + 10 {
+                t += 0.1
+                let reached = t > 0.2 + s.distance(intrinsics: k)! / v + 1
+                state = tracker.update(nil, t: t, intrinsics: k, speed: reached ? after / 3.6 : v)
+            }
+            return state.speedLimit
+        }
+        #expect(pass(.speedLimit40, kmh: 90, after: 90) == nil)  // kept going: an exit's sign
+        #expect(pass(.speedLimit40, kmh: 90, after: 55) == 40)  // slowed: ours
+        #expect(pass(.speedLimit70, kmh: 90, after: 90) == 70)  // a small drop applies at once
+    }
+
     @Test func speedingOverAnAssumedLimitIsOnlyACaution() {
         let w = WorldSnapshot(t: 0, ego: EgoState(t: 0, speed: 80 / 3.6, pitch: 0.03),
                               path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil)

@@ -127,6 +127,13 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   a posted limit ends after a junction turn (≥ 60° within 20 s after the sign; then the road type's
   assumed default), every limit change applies at its sign, and speeding must last 2 s (was 3 s, when
   lower limits applied on reading). False speeding alerts 17 → 5, the real one kept.
+  13 Dec drive reviewed (43 clips): on the motorway the limit jumped between 120/80/70/50/40 because
+  the 60/40 and 70/50 signs of every exit slip road were read as ours (several have an arrow plate
+  under them). Fix: a limit ≥ 30 km/h below our speed, passed above 70 km/h, applies only if the car
+  slows to within 20 km/h of it in 8 s; else it was an exit's. Removes the exit limits checked by eye;
+  labelled false speeding alerts stay 12 / 24. Still open: small overshoots (5–10 km/h) just after a
+  sign that was for a slip road, and 80s read from signs 7–8 m to the left (other carriageway?). An
+  arrow-plate class in the sign model would settle the slip-road case.
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

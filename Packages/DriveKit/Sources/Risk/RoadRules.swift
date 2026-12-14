@@ -109,6 +109,14 @@ public struct RoadTracker: Sendable {
         /// 12 Dec drive a 30 read in town was still applied 18 minutes later.
         public var junctionTurn = 60 * Double.pi / 180
         public var junctionWindow = 20.0
+        /// On a fast road, a limit this far (km/h) below our speed, read above `exitMinSpeed`, is
+        /// usually for an exit slip road (on the 13 Dec motorway stretch, 60/40 and 70/50 pairs
+        /// for every exit). It applies only if the car slows to within `exitSlowTo` of it in
+        /// `exitWatch` seconds after the sign; otherwise it is dropped.
+        public var exitDrop = 30.0
+        public var exitMinSpeed = 70.0
+        public var exitSlowTo = 20.0
+        public var exitWatch = 8.0
         public var minLightP = 0.6
         /// Detector confidence that it is a traffic light at all (signs and tail lights score low).
         public var minLightDetector = 0.5
@@ -180,6 +188,8 @@ public struct RoadTracker: Sendable {
     private var lastUpdate: Double?
     /// Heading turned since the start (rad, from the yaw rate) over the last `junctionWindow`.
     private var headings: [(t: Double, h: Double)] = []
+    /// A much lower limit passed at speed, waiting for the car to slow (see `Config.exitDrop`).
+    private var provisional: (limit: Int, t: Double)?
     /// Signs from the latest run of the sign models (a few times a second).
     private var recentSigns: (t: Double, signs: [SignDetection]) = (-.infinity, [])
 
@@ -202,6 +212,7 @@ public struct RoadTracker: Sendable {
         pending = nil
         lastUpdate = nil
         headings = []
+        provisional = nil
         recentSigns = (-.infinity, [])
     }
 
@@ -224,9 +235,22 @@ public struct RoadTracker: Sendable {
             let left = p.remaining - max(0, speed ?? 0) * (t - last)
             if left <= 0 || speed == nil {
                 pending = nil
-                apply(p.cls, t: t)
+                let kmh = (speed ?? 0) * 3.6
+                if let v = p.cls.speedLimit, speed != nil, kmh >= c.exitMinSpeed, kmh - Double(v) >= c.exitDrop {
+                    provisional = (v, t)
+                } else {
+                    apply(p.cls, t: t)
+                }
             } else {
                 pending = (p.cls, left)
+            }
+        }
+        if let p = provisional {
+            if let speed, speed * 3.6 <= Double(p.limit) + c.exitSlowTo {
+                provisional = nil
+                setLimit(p.limit, assumed: false, t: t)
+            } else if t - p.t > c.exitWatch || t < p.t {
+                provisional = nil
             }
         }
         lastUpdate = t
