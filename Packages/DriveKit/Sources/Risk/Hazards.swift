@@ -51,6 +51,8 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
     case crossingAhead = "crossing"
     /// Drifting over a lane line without slowing (M3).
     case laneDeparture = "lane_departure"
+    /// A vehicle beside us, close ahead, moving into our path (M4).
+    case cutIn = "cut_in"
 
     /// Short pt-PT text for the alert pill and voice.
     public var text: String {
@@ -64,6 +66,7 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .stopAhead: "STOP à frente"
         case .crossingAhead: "Passadeira"
         case .laneDeparture: "Saída de faixa"
+        case .cutIn: "Carro a entrar"
         }
     }
 
@@ -79,6 +82,7 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .stopAhead: "Stop sign ahead"
         case .crossingAhead: "Pedestrian crossing ahead"
         case .laneDeparture: "Lane departure"
+        case .cutIn: "Vehicle cutting in"
         }
     }
 }
@@ -173,6 +177,34 @@ public struct RiskRules: Sendable {
         public var passClearMargin = 0.3
         /// Looking no further ahead than this (s) for that.
         public var passHorizon = 3.0
+        /// Cut-ins (M4): a vehicle beside our path, its near edge at most `cutInMaxGap` (m) from
+        /// the middle of it (2 m: about 1 m from our car's side), no further than
+        /// `cutInMaxDistance` (m), moving towards the path at `cutInRate` (m/s; `cutInSignalRate`
+        /// when it signals that way) so that its near edge reaches the middle within
+        /// `cutInHorizon` (s), close enough to matter: we'd reach it within `cutInHeadway` (s).
+        /// On the first drives real cut-ins were 4–10 m ahead; sideways positions further away are
+        /// too rough. Tuned on those drives (6 cut-ins seen on video, 2 false in 2.5 h): it alerts
+        /// as the car crosses into our lane, not before; earlier cost ~10 false alerts more.
+        public var cutInMaxDistance = 20.0
+        public var cutInMaxGap = 2.0
+        public var cutInRate = 0.5
+        public var cutInSignalRate = 0.25
+        public var cutInHorizon = 0.8
+        public var cutInHeadway = 2.0
+        /// At less than this headway (s) the cut-in is a Warning (tone), else a Caution.
+        public var cutInWarnHeadway = 0.8
+        /// Tracked at least this long (s), so its sideways speed is a trend, not one jump.
+        public var cutInMinAge = 1.0
+        /// Its centre still at least this far (m) from the middle of our path: on bends cars
+        /// already ahead in our lane drift sideways in the image.
+        public var cutInMinOffset = 0.8
+        /// Only while driving straight (rad/s) and not crawling (m/s): on the first drives every
+        /// false cut-in in town came while turning (0.07–0.14 rad/s) or below 15 km/h; the real
+        /// ones were at 0.03 rad/s or less.
+        public var cutInMaxTurnRate = 0.05
+        public var cutInMinSpeed = 20 / 3.6
+        /// Faster sideways (m/s) is the box jumping to another car, not a car moving.
+        public var cutInMaxRate = 2.5
 
         public init() {}
     }
@@ -264,6 +296,8 @@ public struct RiskRules: Sendable {
             }
         }
 
+        out += cutIns(w, car: car)
+
         if let lead = w.lead, reliable(lead, w) {
             let gap = max(0.1, lead.distance - car.cameraBehindBumper)
             if let hw = lead.headway, speed >= c.headwayMinSpeed, hw < c.headway, lead.rangeRate > -c.minClosing {
@@ -295,6 +329,35 @@ public struct RiskRules: Sendable {
                 out.append(Hazard(kind: .leadBraking, level: close ? .warning : .caution, objectID: lead.id, cls: lead.cls,
                                   distance: gap, ttc: lead.ttc, side: lead.side, value: lead.rangeAccel))
             }
+        }
+        return out
+    }
+
+    /// Vehicles beside our path, close ahead, moving into it (see `cutInMaxDistance`).
+    func cutIns(_ w: WorldSnapshot, car: CarProfile) -> [Hazard] {
+        let c = config, speed = w.ego.speed ?? 0
+        guard abs(w.ego.yawRate) < c.cutInMaxTurnRate, speed >= c.cutInMinSpeed else { return [] }
+        var out: [Hazard] = []
+        for o in w.objects where o.isVehicle && !o.coasting && (o.age ?? 0) >= c.cutInMinAge
+            && o.distance < c.cutInMaxDistance && o.distanceStd / o.distance < c.maxRelStd {
+            // Coming towards us: its own lane, not ours.
+            guard speed + o.rangeRate > -c.oncomingMargin, let rate = o.lateralRate else { continue }
+            let gap = WorldModel.pathGap(o, path: w.path)
+            guard gap > -0.3, gap < c.cutInMaxGap,
+                  abs(o.lateral - w.path.centre(at: o.distance)) >= c.cutInMinOffset else { continue }
+            // Which side it is on, and its sideways speed towards the path. Turning moves
+            // everything across the image by yaw rate × distance: that is taken out.
+            let side: Double = o.lateral < w.path.centre(at: o.distance) ? -1 : 1
+            let inward = -side * (rate + w.ego.yawRate * o.distance)
+            let signals = (side < 0 && o.turnSignal == .right) || (side > 0 && o.turnSignal == .left)
+            guard inward >= (signals ? c.cutInSignalRate : c.cutInRate), inward < c.cutInMaxRate,
+                  // Time until its near side reaches the middle of our path.
+                  max(gap, 0) / inward <= c.cutInHorizon else { continue }
+            let bumperGap = max(0.1, o.distance - car.cameraBehindBumper)
+            let headway = bumperGap / max(speed, 0.1)
+            guard headway < c.cutInHeadway else { continue }
+            out.append(Hazard(kind: .cutIn, level: headway < c.cutInWarnHeadway ? .warning : .caution,
+                              objectID: o.id, cls: o.cls, distance: bumperGap, ttc: o.ttc, side: o.side, value: inward))
         }
         return out
     }

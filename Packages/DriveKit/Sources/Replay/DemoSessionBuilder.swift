@@ -42,6 +42,8 @@ public struct DemoSessionBuilder: Sendable {
         /// Two junctions with arrow lights: first a red left arrow beside a green straight arrow
         /// (no alert), then a plain red beside a green right arrow (alert).
         case arrowLights = "arrow-lights"
+        /// A car in the left lane moves into ours close ahead (cut-in alert, M4).
+        case cutIn = "cut-in"
 
         /// Menu title.
         public var title: String {
@@ -54,6 +56,7 @@ public struct DemoSessionBuilder: Sendable {
             case .laneDrift: "Drift over the lane line (alert)"
             case .town: "Town entry, zebra crossing, town exit"
             case .arrowLights: "Arrow traffic lights (alert at the second)"
+            case .cutIn: "Car cuts in from the left (alert)"
             }
         }
     }
@@ -92,6 +95,9 @@ public struct DemoSessionBuilder: Sendable {
     /// A slow sideways drift: start (s), duration (s), speed (m/s, positive = right). The car
     /// comes back at the same speed afterwards.
     public var drift: (start: Double, duration: Double, speed: Double)?
+    /// The lead car moves sideways into our lane: start (s), duration (s), starting offset (m,
+    /// negative = left). Its offset eases from `from` to 0.
+    public var leadMerge: (start: Double, duration: Double, from: Double)?
     /// Write ground-truth lanes, signs and lights (`road.jsonl`), like the detections.
     public var writesRoad = true
     public var scenarioName = Scenario.following.rawValue
@@ -156,6 +162,12 @@ public struct DemoSessionBuilder: Sendable {
             b.brakeStart = 6
             b.brakeDuration = 4
             b.brakeDecel = 1.5  // to 48 km/h
+        case .cutIn:
+            b.duration = 14
+            b.leadSpeed = b.egoSpeed  // 50 km/h, side by side, slightly ahead
+            b.leadStartDistance = 13
+            b.leadMerge = (5, 2.5, -3.5)
+            b.brakeStart = 100
         case .arrowLights:
             b.duration = 24
             b.hasLead = false
@@ -206,6 +218,17 @@ public struct DemoSessionBuilder: Sendable {
                 .init(shouldWarn: false, kinds: ["speeding"], from: brakeStart + brakeDuration + 1,
                       note: "48 km/h in town, then 90 after the exit panel: no speeding."),
                 .init(shouldWarn: false, kinds: ["fcw", "brake", "red_light", "stop_sign"], note: "Nothing else."),
+            ])
+        }
+        if scenarioName == Scenario.cutIn.rawValue, let m = leadMerge {
+            // When it is half in our lane (its centre at our car's side): the alert comes as it
+            // crosses in, not before (see `RiskRules.Config.cutInHorizon`).
+            let enters = (0..<Int(duration * 100)).map { Double($0) / 100 }
+                .first { leadLateral($0) > -car.width / 2 } ?? duration
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: true, kinds: ["cut_in"], eventTime: enters, lead: 0,
+                      note: "Car moves in from the left lane \(m.start)–\(m.start + m.duration) s, 13 m ahead."),
+                .init(shouldWarn: false, kinds: ["fcw", "brake", "lead_braking"], note: "Same speed: nothing to brake for."),
             ])
         }
         if scenarioName == Scenario.laneDrift.rawValue, let d = drift {
@@ -270,6 +293,13 @@ public struct DemoSessionBuilder: Sendable {
         return back * peak > 0 ? back : 0
     }
 
+    /// The lead car's sideways offset (m, positive right) from `leadMerge`.
+    public func leadLateral(_ t: Double) -> Double {
+        guard let m = leadMerge else { return 0 }
+        let u = min(max((t - m.start) / m.duration, 0), 1)
+        return m.from * (1 - u * u * (3 - 2 * u))  // smoothstep: eases in and out
+    }
+
     /// Distance from the camera to the rear of the lead car at time t.
     public func leadDistance(_ t: Double) -> Double {
         leadStartDistance + leadMotion.state(at: t).x - egoDistance(t)
@@ -278,7 +308,7 @@ public struct DemoSessionBuilder: Sendable {
     /// The lead car's box in the image at time t (normalised), or nil when too close or off-image.
     public func leadBox(_ t: Double, intrinsics k: CameraIntrinsics) -> Detection? {
         let d = leadDistance(t)
-        let cam = car.cameraHeight, lat = egoLateral(t)
+        let cam = car.cameraHeight, lat = egoLateral(t) - leadLateral(t)
         guard hasLead, d > 2.5, let bl = project(x: -0.9 - lat, y: cam, z: d, k: k),
               let tr = project(x: 0.9 - lat, y: cam - 1.5, z: d, k: k)
         else { return nil }
@@ -486,7 +516,8 @@ public struct DemoSessionBuilder: Sendable {
 
         // Lead car (rear face), 1.8 m wide, 1.5 m tall.
         let d = leadDistance(t)
-        if hasLead, let bl = project(x: -0.9, y: cam, z: d, k: k), let tr = project(x: 0.9, y: cam - 1.5, z: d, k: k) {
+        let ll = leadLateral(t)
+        if hasLead, let bl = project(x: -0.9 + ll, y: cam, z: d, k: k), let tr = project(x: 0.9 + ll, y: cam - 1.5, z: d, k: k) {
             let rect = CGRect(x: bl.x, y: tr.y, width: tr.x - bl.x, height: bl.y - tr.y)
             ctx.setFillColor(rgb(0, 0, 0, 0.35))  // shadow
             ctx.fill(CGRect(x: rect.minX - rect.width * 0.05, y: rect.maxY - rect.height * 0.04,

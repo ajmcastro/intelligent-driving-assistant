@@ -385,11 +385,18 @@ recorded and with model-read road. DTLD could still be added to the training dat
    over 2.5 s (confirmed for 0.5 s, held 1 s). By day only, and not on vehicles coming towards us
    (> 2 m/s). Shown as blinking amber lamps in the 3D view; no alert uses them yet. On the three daytime
    drives 44 episodes; in a video sample about half were real indicators (cars pulling out or turning),
-   the rest oncoming cars at low speed and red lamps at dusk. Next: use them for cut-ins (M4 task 5).
+   the rest oncoming cars at low speed and red lamps at dusk.
+   Cut-ins, first version (14 Dec): `cut_in` alert ("Carro a entrar") for a vehicle beside our path, under
+   20 m ahead, moving into it at ≥ 0.5 m/s (0.25 with its indicator towards us), near side reaching the
+   middle within 0.8 s, while we drive straight above 20 km/h; Warning under 0.8 s headway, else Caution.
+   Tuned on the four drives: all 6 cut-ins seen on video caught (one at night), 1 clearly false and 2
+   unclear in ~2.5 h; no other alert changed. It fires as the car crosses into our lane, not before:
+   earlier cost about 10 more false alerts (sideways speed from boxes is noisy). Synthetic `cut-in`
+   scenario passes at all heat levels, only just in time.
 6. Risk rules: pedestrian entering road (priority for children and crossings), cyclist close ahead,
-   cut-in, animal on road.
+   animal on road (cut-in: done, see 5).
 7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,
-   turn-signal blink on 3D vehicles.
+   turn-signal blink on 3D vehicles (done 14 Dec).
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

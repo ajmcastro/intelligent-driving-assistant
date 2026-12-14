@@ -216,6 +216,7 @@ final class DriveModel {
         case .stopAhead: return "octagon.fill"
         case .crossingAhead: return "figure.walk"
         case .laneDeparture: return "road.lanes"
+        case .cutIn: return "arrow.triangle.merge"
         }
     }
 }
