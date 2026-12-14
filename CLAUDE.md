@@ -57,6 +57,8 @@ uv run --extra export ida-export-lanes        # TwinLiteNet (MIT), bottom 272 ro
 uv run --extra export ida-train-lights crops|atlas|train|report   # BDD100K + ATLAS (non-commercial) → IDALightState
 uv run --extra export ida-train-arrows crops|train|report   # ATLAS (data/datasets/atlas, non-commercial) → IDALightArrow
 uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops|train-classifier   # MTSD + GTSRB → IDASignDetector, IDASignClassifier
+uv run --extra video --extra export ida-brakelamp crops --sessions ../data/sessions --blur-plates   # own drives (needs data/risk tracks) → data/datasets/brakelamp
+uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp train   # review sheet; → IDABrakeLamp
 ```
 
 ## Architecture
@@ -71,7 +73,8 @@ uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops
   Core ML plate model, each on the whole frame and 6 tiles, + head of each detected person), `Tracking` (M2: `ByteTracker`, two-round IoU matching, Kalman per
   box), `WorldModel` (M2: distance from ground + size cues fused by inverse variance, range Kalman,
   TTC, ego path from yaw rate, lead vehicle; M3: `LaneTracker` fits lane lines in metres,
-  `MarkingTracker` puts crossings/stop lines on the ground), `Risk` (M2: `RiskRules` → `AlertEngine` with
+  `MarkingTracker` puts crossings/stop lines on the ground; M4: per-track brake-lamp probability `brakeLamp`
+  from `RoadFrame.lamps`), `Risk` (M2: `RiskRules` → `AlertEngine` with
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
   light, road type → default limit, marked "assumed") and `RoadRules`; `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`

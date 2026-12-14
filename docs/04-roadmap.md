@@ -374,6 +374,12 @@ recorded and with model-read road. DTLD could still be added to the training dat
 4. Extra classes: e-scooter riders, trams, wild/farm animals (fine-tune detector).
 5. Vehicles: cut-in / lane-change detection from lateral motion; turn-signal and brake-light detection
    from rear-lamp crops over time (blink frequency ~1–2 Hz).
+   Brake lamps, first version (14 Dec): `IDABrakeLamp` (on/off, 64 px crop of up to 2 central vehicles)
+   trained on our own four drives, labels from the centre high-mounted brake lamp by day plus the cars'
+   motion (`ida-brakelamp`; plates blurred in each crop). Held-out minutes 93.5 % (on 97 %, off 91 %).
+   By day (camera exposure, `EgoState.daylight`), lamps read as off cancel "lead braking": on the four
+   drives 9 → 5 lead-braking alerts, the 4 removed all false on the video, none added. No night "on"
+   examples yet, so at night the lamps are ignored. Turn signals not started.
 6. Risk rules: pedestrian entering road (priority for children and crossings), cyclist close ahead,
    cut-in, animal on road.
 7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,
