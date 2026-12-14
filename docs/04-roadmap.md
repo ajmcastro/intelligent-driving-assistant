@@ -146,6 +146,10 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   crossing (13 Dec 1439 s, zebra and sign) wasn't reminded before. Critical heat still loses most.
   Lane departure and following too close: no measurable cue separates the labelled real from false
   ones (lane changes look like drifts without the indicator); both are silent Cautions, kept as is.
+  Lead braking (14 Dec): the 8 alerts on the labelled drives were a car 15–30 m ahead "closing" at
+  3–5 m/s for under a second, the driver not slowing; for 5 the box didn't grow (ground distance
+  jumping over bumps). Now the box width must also show closing > 1.5 m/s over the short window
+  (`WorldObject.sizeClosing`, "tcw"). False lead braking 7 → 4 of 19 (fcw 3 → 1), scenarios unchanged.
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

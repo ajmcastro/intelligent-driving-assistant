@@ -73,7 +73,7 @@ public struct WorldModel: Sendable {
         /// Slowly varying error of the latest measurement (m).
         var bias = 0.0
         /// Measured distance and lateral position over the last `trendWindow` seconds.
-        var history: [(t: Double, d: Double, x: Double)] = []
+        var history: [(t: Double, d: Double, x: Double, logW: Double?)] = []
     }
 
     /// One distance measurement: value, total error (for weighting) and frame-to-frame jitter.
@@ -211,11 +211,13 @@ public struct WorldModel: Sendable {
         guard d > 0.5, d < config.maxDistance else { return nil }
 
         let lateral = (box.x + box.w / 2 - k.cx / W) * W * d / k.fx
-        var trendClosing: Double?, shortTrendClosing: Double?, lateralRate: Double?
+        var trendClosing: Double?, shortTrendClosing: Double?, lateralRate: Double?, sizeClosing: Double?
         if let f = fused, track.isUpdated {
             let x = (box.x + box.w / 2 - k.cx / W) * W * f.d / k.fx
             st.history.removeAll { ego.t - $0.t > config.trendWindow || $0.t > ego.t }
-            st.history.append((ego.t, f.d, x))
+            // A box cut by the image edge doesn't grow with closeness.
+            let inside = box.x > 0.01 && box.x + box.w < 0.99 && box.w > 0
+            st.history.append((ego.t, f.d, x, inside ? log(box.w) : nil))
             states[track.id] = st
         }
         if st.history.count >= 5, let first = st.history.first, let last = st.history.last,
@@ -227,6 +229,8 @@ public struct WorldModel: Sendable {
         if recent.count >= 4, let first = recent.first, let last = recent.last,
            last.t - first.t >= 0.5 * config.shortTrendWindow {
             shortTrendClosing = -Self.slope(recent.map { ($0.t, $0.d) })
+            let sized = recent.compactMap { r in r.logW.map { (r.t, $0) } }
+            if sized.count == recent.count { sizeClosing = d * Self.slope(sized) }
         }
         let halfWidth = box.w * W * d / k.fx / 2
         let bumper = max(0.1, d - car.cameraBehindBumper)
@@ -270,7 +274,7 @@ public struct WorldModel: Sendable {
                            source: source, lateral: lateral, halfWidth: halfWidth, rangeRate: st.range.v,
                            rangeAccel: st.range.a, rangeAccelStd: st.range.accStd, ttc: ttc.map { min($0, 99) }, headway: headway, inPath: inPath,
                            coasting: !track.isUpdated, age: age, trendClosing: trendClosing,
-                           shortTrendClosing: shortTrendClosing, lateralRate: lateralRate)
+                           shortTrendClosing: shortTrendClosing, lateralRate: lateralRate, sizeClosing: sizeClosing)
     }
 
     /// Least-squares slope of y over t.

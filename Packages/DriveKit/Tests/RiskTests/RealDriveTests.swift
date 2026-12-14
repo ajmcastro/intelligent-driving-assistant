@@ -195,6 +195,23 @@ import Testing
         #expect(!kinds(real).isEmpty)
     }
 
+    /// 10–12 Dec drives: the ground distance to a car 15 m ahead jumped 5 m/s over a bump while its
+    /// box kept its size: no lead-braking alert. When the box grows too, it warns.
+    @Test func leadBrakingNeedsTheBoxToGrowToo() {
+        func lead(sizeClosing: Double?) -> WorldObject {
+            var o = object(distance: 15, closing: 5)
+            o.rangeRate = -5
+            o.headway = 1.0
+            o.trendClosing = 5
+            o.shortTrendClosing = 5
+            o.sizeClosing = sizeClosing
+            return o
+        }
+        #expect(!kinds(lead(sizeClosing: 0.3), speed: 14).contains(.leadBraking))
+        #expect(kinds(lead(sizeClosing: 4.5), speed: 14).contains(.leadBraking))
+        #expect(kinds(lead(sizeClosing: nil), speed: 14).contains(.leadBraking))  // box at the edge: not checked
+    }
+
     @Test func aCarAheadCannotCloseMuchFasterThanWeDrive() {
         // 5.5 m/s closing at 4 m/s would be a car reversing towards us (not fast enough to be
         // oncoming): a measuring error. Closing at our own speed, it needs little braking.

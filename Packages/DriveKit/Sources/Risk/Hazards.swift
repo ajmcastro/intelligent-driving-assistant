@@ -127,6 +127,9 @@ public struct RiskRules: Sendable {
         public var leadBrakeMaxDistance = 50.0
         /// Closing faster than this (m/s) at a headway under `leadClosingHeadway` (s) also counts.
         public var leadClosingSpeed = 2.5
+        /// The box must grow too (`WorldObject.sizeClosing`, m/s): on the first drives 5 of 8
+        /// lead-braking alerts were ground-distance jumps over bumps, with the box not growing.
+        public var leadSizeClosing = 1.5
         public var leadClosingHeadway = 1.5
         /// Distance uncertainty above this share of the distance makes the object too uncertain.
         public var maxRelStd = 0.35
@@ -280,7 +283,8 @@ public struct RiskRules: Sendable {
             let closingFast = closing > c.leadClosingSpeed && (lead.headway ?? 99) < c.leadClosingHeadway
             let decelerating = lead.significantClosingAccel < c.leadBrakeAccel && closing > 1.5
                 && lead.rangeAccel > -c.maxRealAccel && (lead.age ?? .infinity) >= 1
-            if closingFast || decelerating, matters, driving, !handled, lead.ttc != nil,
+            let grows = lead.sizeClosing.map { $0 > c.leadSizeClosing } ?? true
+            if closingFast || decelerating, grows, matters, driving, !handled, lead.ttc != nil,
                lead.distance < c.leadBrakeMaxDistance, !passesClear(lead, w, in: gap / max(closing, 0.1)) {
                 // Close behind a braking car there is little time: Warning (with tone), else Caution.
                 let close = (lead.headway ?? 99) < 2 || (lead.ttc ?? 99) < 4

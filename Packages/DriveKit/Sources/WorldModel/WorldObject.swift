@@ -55,18 +55,22 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     /// Sideways speed (m/s, positive = moving right in the image) over the same second: something
     /// we are driving past drifts outwards as we close in.
     public var lateralRate: Double?
+    /// Closing speed (m/s) from the growth of the box's width over the short window: unlike the
+    /// ground distance it doesn't jump when the car pitches over a bump. Nil near the image edge.
+    public var sizeClosing: Double?
 
     enum CodingKeys: String, CodingKey {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
-             coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr"
+             coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr", sizeClosing = "tcw"
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
                 source: DistanceSource, lateral: Double, halfWidth: Double, rangeRate: Double, rangeAccel: Double,
                 rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool,
                 age: Double? = nil, trendClosing: Double? = nil, shortTrendClosing: Double? = nil,
-                lateralRate: Double? = nil) {
+                lateralRate: Double? = nil, sizeClosing: Double? = nil) {
+        self.sizeClosing = sizeClosing
         self.age = age
         self.trendClosing = trendClosing
         self.shortTrendClosing = shortTrendClosing
