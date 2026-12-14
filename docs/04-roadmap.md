@@ -108,6 +108,11 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   STOP reminders 14 → 12, false crossing reminders 12 → 7, one real crossing reminder lost (15 → 14); real
   STOP and red-light alerts all kept. The light is often confirmed only after the STOP alert, so most
   remain. When hot (`--heat serious`) only 5 of 15 real crossings are reminded (lane model runs less).
+  13 Dec drive (2026-12-13T14-17-42_cx5): 5 red-light alerts, 3 false. Each was a left-turn red light
+  read as an unsure full disc (and once beside a green straight-on arrow). Fix: a light read as a turn
+  arrow far more often than surely as a disc is a turn arrow (`RoadTracker` turn hints, from every
+  detection), a lone guessed turn arrow gives no red, and a green straight-on arrow beats a red disc.
+  Red-light false alarms 9 → 6, real ones 6/6 kept. The other 6 (older drives) read surely as discs.
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

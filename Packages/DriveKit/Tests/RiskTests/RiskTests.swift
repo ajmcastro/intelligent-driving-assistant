@@ -359,6 +359,31 @@ struct ScenarioRun {
         #expect(only?.state == .red && only?.arrow == .left)
     }
 
+    /// A green straight-on arrow beside a red disc: the red is for turning traffic.
+    @Test func greenStraightArrowBeatsARedDiscBesideIt() {
+        var t = RoadTracker()
+        #expect(chosen([(.red, .circle, 40), (.green, .straight, 36)], tracker: &t)?.state == .green)
+    }
+
+    /// A small left arrow far off is often read as an unsure disc. Read as a turn arrow far more
+    /// often than as a sure disc, it is taken as a turn arrow, and on its own it gives no red.
+    @Test func lightOftenReadAsATurnArrowIsOne() {
+        func frame(_ arrow: LightArrow, _ p: Double, _ t: Double, _ tracker: inout RoadTracker) -> RelevantLight? {
+            let l = LightDetection(state: .red, p: 0.9, x: 0.45, y: 0.2, w: 14 / 1280, h: 40 / 720, arrow: arrow, arrowP: p)
+            return tracker.update(RoadFrame(t: t, lights: [l]), t: t, intrinsics: k, speed: 12).light
+        }
+        var turn = RoadTracker(), disc = RoadTracker()
+        var last: RelevantLight?, lastDisc: RelevantLight?
+        for i in 0..<20 {
+            let t = Double(i) * 0.1
+            last = frame(i % 2 == 0 ? .left : .circle, i % 2 == 0 ? 0.4 : 0.5, t, &turn)
+            // The same, but surely a disc every other frame: a red disc.
+            lastDisc = frame(i % 2 == 0 ? .left : .circle, i % 2 == 0 ? 0.4 : 0.9, t, &disc)
+        }
+        #expect(last == nil)
+        #expect(lastDisc?.state == .red)
+    }
+
     @Test func missedMainLightDoesNotHandOverToTheTurnArrowAtOnce() {
         var t = RoadTracker()
         #expect(chosen([(.red, .left, 40), (.green, .straight, 36)], tracker: &t)?.state == .green)

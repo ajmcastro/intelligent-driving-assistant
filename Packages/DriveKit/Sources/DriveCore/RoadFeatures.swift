@@ -135,6 +135,8 @@ public enum LightArrow: String, Codable, Sendable, CaseIterable {
 
     /// Only for cars turning off: says nothing about going straight on.
     public var isTurnOnly: Bool { self == .left || self == .right }
+    /// Straight on is among the directions it shows.
+    public var allowsStraight: Bool { self == .straight || self == .straightLeft || self == .straightRight }
 
     public var text: String {
         switch self {

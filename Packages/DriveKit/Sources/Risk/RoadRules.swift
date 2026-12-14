@@ -114,6 +114,12 @@ public struct RoadTracker: Sendable {
         public var minArrowP = 0.7
         /// Confident readings of the same arrow after which the light keeps it through unsure frames.
         public var arrowConfirmations = 2
+        /// A light read as a turn arrow this many times, at least `minTurnHintP` sure, and more than
+        /// `turnOverDisc` times as often as surely as a full disc, is a turn arrow. Small turn arrows far off often read as an unsure
+        /// disc (3 false red-light alerts on 13 Dec); real red discs read surely as discs.
+        public var turnHints = 3
+        public var minTurnHintP = 0.3
+        public var turnOverDisc = 3
         /// A light with at least this share of the biggest one's area stands at the same junction.
         public var sameJunctionArea = 0.4
         /// Red and green side by side with arrows still unreadable: wait while stopping needs less
@@ -142,6 +148,18 @@ public struct RoadTracker: Sendable {
     private var turnOnly: (since: Double, last: Double)?
     /// Confident arrow readings of the lights in view, to carry them over unsure frames.
     private var arrowReadings: [ArrowReading] = []
+    /// Unsure turn-arrow readings of the lights in view (see `Config.turnHints`).
+    private var turnHints: [TurnHint] = []
+    /// This frame's lights whose turn arrow comes only from those hints.
+    private var hintedNow: [LightDetection] = []
+
+    private struct TurnHint {
+        var arrow: LightArrow
+        var hits: Int
+        var sureDiscs: Int
+        var t: Double
+        var cx: Double, cy: Double
+    }
 
     private struct ArrowReading {
         var arrow: LightArrow
@@ -173,6 +191,7 @@ public struct RoadTracker: Sendable {
         lastMainLight = nil
         turnOnly = nil
         arrowReadings = []
+        turnHints = []
         pending = nil
         lastUpdate = nil
         recentSigns = (-.infinity, [])
@@ -245,6 +264,7 @@ public struct RoadTracker: Sendable {
 
         if let signs = road?.signs, !signs.isEmpty { recentSigns = (t, signs) }
         if t - recentSigns.t > 0.5 || t < recentSigns.t { recentSigns.signs = [] }
+        recordTurnHints(road?.lights ?? [], t: t, intrinsics: k)
         let lights = (road?.lights ?? []).filter { isTrafficLight($0, horizon: horizon, intrinsics: k) }
         if let l = relevantLight(lights, t: t, intrinsics: k, speed: speed) {
             if let last = lastLight, last.state == l.state, t - last.t <= 0.5 {
@@ -286,6 +306,7 @@ public struct RoadTracker: Sendable {
     private mutating func withRememberedArrows(_ lights: [LightDetection], t: Double,
                                                intrinsics k: CameraIntrinsics) -> [LightDetection] {
         arrowReadings.removeAll { t - $0.t > config.lightHold || t < $0.t }
+        hintedNow = []
         return lights.map { l in
             let cx = (l.x + l.w / 2) * Double(k.width), cy = (l.y + l.h / 2) * Double(k.height)
             // Lights in a pair stand about half a housing apart, so "the same light" must be closer.
@@ -294,19 +315,63 @@ public struct RoadTracker: Sendable {
             let match = arrowReadings.indices
                 .filter { arrowReadings[$0].state == l.state && shift(arrowReadings[$0]) <= reach }
                 .min { shift(arrowReadings[$0]) < shift(arrowReadings[$1]) }
+            let hinted = turnHint(for: l, cx: cx, cy: cy, imageHeight: Double(k.height))
             if let sure = arrow(l) {
                 let count = match.map { arrowReadings[$0].arrow == sure ? arrowReadings[$0].count : 0 } ?? 0
                 let reading = ArrowReading(arrow: sure, state: l.state, count: count + 1, t: t, cx: cx, cy: cy)
                 if let m = match { arrowReadings[m] = reading } else { arrowReadings.append(reading) }
                 return l
             }
-            guard let m = match, arrowReadings[m].count >= config.arrowConfirmations else { return l }
+            guard let m = match, arrowReadings[m].count >= config.arrowConfirmations else {
+                guard let hinted else { return l }
+                var known = l
+                (known.arrow, known.arrowP) = (hinted, config.minArrowP)
+                hintedNow.append(known)
+                return known
+            }
             // Follow the light as it moves, but let the reading expire.
             (arrowReadings[m].cx, arrowReadings[m].cy) = (cx, cy)
             var known = l
             (known.arrow, known.arrowP) = (arrowReadings[m].arrow, config.minArrowP)
             return known
         }
+    }
+
+    /// Records every light's arrow reading this frame, including lights the filter drops (the
+    /// detector is often unsure of the same housing a few frames earlier).
+    private mutating func recordTurnHints(_ lights: [LightDetection], t: Double, intrinsics k: CameraIntrinsics) {
+        let c = config
+        turnHints.removeAll { t - $0.t > c.lightHold || t < $0.t }
+        for l in lights where l.state != .off {
+            let cx = (l.x + l.w / 2) * Double(k.width), cy = (l.y + l.h / 2) * Double(k.height)
+            let p = l.arrowP ?? 0
+            let turn = l.arrow?.isTurnOnly == true && p >= c.minTurnHintP ? l.arrow : nil
+            let sureDisc = l.arrow == .circle && p >= c.minArrowP
+            let m = hintIndex(cx: cx, cy: cy, h: l.h * Double(k.height))
+            guard turn != nil || m != nil else { continue }
+            var h = m.map { turnHints[$0] } ?? TurnHint(arrow: turn!, hits: 0, sureDiscs: 0, t: t, cx: cx, cy: cy)
+            if let turn {
+                h.hits = turn == h.arrow ? h.hits + 1 : 1
+                (h.arrow, h.t) = (turn, t)
+            }
+            if sureDisc { h.sureDiscs += 1 }
+            (h.cx, h.cy) = (cx, cy)
+            if let m { turnHints[m] = h } else { turnHints.append(h) }
+        }
+    }
+
+    /// The nearest hint within reach, matched by place only (the same housing may change colour).
+    private func hintIndex(cx: Double, cy: Double, h: Double) -> Int? {
+        func shift(_ x: TurnHint) -> Double { hypot(x.cx - cx, x.cy - cy) }
+        return turnHints.indices.filter { shift(turnHints[$0]) <= 0.6 * h }.min { shift(turnHints[$0]) < shift(turnHints[$1]) }
+    }
+
+    /// The turn arrow this light has shown often enough (unsure each time), far more often than it
+    /// surely showed a disc.
+    private func turnHint(for l: LightDetection, cx: Double, cy: Double, imageHeight: Double) -> LightArrow? {
+        guard let m = hintIndex(cx: cx, cy: cy, h: l.h * imageHeight) else { return nil }
+        let h = turnHints[m]
+        return h.hits >= config.turnHints && h.hits > config.turnOverDisc * h.sureDiscs ? h.arrow : nil
     }
 
     /// The light that applies to a car going straight on: in the central band, the biggest
@@ -320,7 +385,8 @@ public struct RoadTracker: Sendable {
         let lights = withRememberedArrows(all, t: t, intrinsics: k).filter { $0.p >= c.minLightP && $0.state != .off && c.lightBand.contains($0.x + $0.w / 2) }
         let main = lights.filter { !(arrow($0)?.isTurnOnly ?? false) }
         if main.isEmpty {
-            guard !lights.isEmpty else { return nil }
+            // A turn arrow on its own counts (we may be turning), unless it was never read surely.
+            guard !lights.isEmpty, !lights.allSatisfy({ hintedNow.contains($0) }) else { return nil }
             turnOnly = (turnOnly?.since ?? t, t)
             // The main light may be missed for a few frames, or be found a little after the arrow.
             guard lastMainLight == nil, let o = turnOnly, t - o.since >= c.lightHold else { return nil }
@@ -334,6 +400,11 @@ public struct RoadTracker: Sendable {
         let junction = pool.filter { area($0) >= c.sameJunctionArea * area(best) }
         guard let red = junction.filter({ $0.state == .red }).max(by: { area($0) < area($1) }),
               junction.contains(where: { $0.state == .green }) else { return best }
+        // A green straight-on arrow is for us whatever the red disc beside it says (that one is
+        // for turning traffic).
+        if let go = junction.first(where: { $0.state == .green && arrow($0).map(\.allowsStraight) == true }) {
+            return go
+        }
         // Red and green together: one of them is probably for another direction. While its arrow
         // can't be read and there is still room for a gentle stop, wait; after that, take the red.
         if junction.contains(where: { arrow($0) == nil }), let d = red.distance(intrinsics: k) {
