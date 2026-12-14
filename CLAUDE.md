@@ -74,7 +74,8 @@ uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp 
   box), `WorldModel` (M2: distance from ground + size cues fused by inverse variance, range Kalman,
   TTC, ego path from yaw rate, lead vehicle; M3: `LaneTracker` fits lane lines in metres,
   `MarkingTracker` puts crossings/stop lines on the ground; M4: per-track brake-lamp probability `brakeLamp`
-  from `RoadFrame.lamps`), `Risk` (M2: `RiskRules` → `AlertEngine` with
+  from `RoadFrame.lamps`, and `turnSignal` from `TurnSignalDetector`: blink at 1–2.5 Hz in the amber share
+  of each box side, read by `AmberMeter` into `RoadFrame.signals`), `Risk` (M2: `RiskRules` → `AlertEngine` with
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
   light, road type → default limit, marked "assumed") and `RoadRules`; `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`

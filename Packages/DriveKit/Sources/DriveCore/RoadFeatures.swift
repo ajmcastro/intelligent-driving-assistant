@@ -251,6 +251,22 @@ public struct LampReading: Codable, Sendable, Equatable {
     public var box: Detection { Detection(cls: .car, p: p, x: x, y: y, w: w, h: h) }
 }
 
+/// Amber shares on the left and right of a vehicle's box (M4, turn signals; `AmberMeter`).
+public struct SignalReading: Codable, Sendable, Equatable {
+    public var l: Double
+    public var r: Double
+    public var x: Double
+    public var y: Double
+    public var w: Double
+    public var h: Double
+
+    public init(l: Double, r: Double, x: Double, y: Double, w: Double, h: Double) {
+        (self.l, self.r, self.x, self.y, self.w, self.h) = (l, r, x, y, w, h)
+    }
+
+    public var box: Detection { Detection(cls: .car, p: 1, x: x, y: y, w: w, h: h) }
+}
+
 public struct RoadFrame: Codable, Sendable, Equatable {
     public var t: Double
     public var i: Int?
@@ -268,6 +284,8 @@ public struct RoadFrame: Codable, Sendable, Equatable {
     public var lanesRead: Bool?
     /// Brake lamps of the vehicles ahead (M4); nil without the lamp model.
     public var lamps: [LampReading]?
+    /// Amber readings of the vehicles in view, for turn signals (M4).
+    public var signals: [SignalReading]?
 
     public init(t: Double, i: Int? = nil, ms: Double? = nil, signs: [SignDetection] = [], lights: [LightDetection] = [],
                 lanes: [LanePolyline] = [], drivable: Double? = nil, markings: [RoadMarking]? = nil) {

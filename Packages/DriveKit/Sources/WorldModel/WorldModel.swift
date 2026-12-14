@@ -40,6 +40,8 @@ public struct WorldModel: Sendable {
         public var lampMatchIoU = 0.5
         public var lampSmoothing = 0.5
         public var lampMemory = 1.0
+        /// Turn signals are not reported on vehicles moving towards us faster than this (m/s, negative).
+        public var oncomingSpeed = -2.0
         /// Objects farther than this are ignored.
         public var maxDistance = 150.0
 
@@ -81,6 +83,8 @@ public struct WorldModel: Sendable {
         var history: [(t: Double, d: Double, x: Double, logW: Double?)] = []
         /// Smoothed brake-lamp probability and when it was last read.
         var lamp: (t: Double, p: Double)?
+        /// Blinking amber lamps (turn signals).
+        var signals = TurnSignalDetector()
     }
 
     /// One distance measurement: value, total error (for weighting) and frame-to-frame jitter.
@@ -137,7 +141,8 @@ public struct WorldModel: Sendable {
         states = states.filter { alive.contains($0.key) }
 
         for track in tracks where track.cls.isGrounded {
-            guard let obj = place(track, ego: ego, path: path, k: k, lamps: road?.lamps ?? []) else { continue }
+            guard let obj = place(track, ego: ego, path: path, k: k, lamps: road?.lamps ?? [],
+                                  signals: road?.signals) else { continue }
             objects.append(obj)
         }
         objects.sort { $0.distance < $1.distance }
@@ -151,7 +156,7 @@ public struct WorldModel: Sendable {
     // MARK: - One object
 
     private mutating func place(_ track: Track, ego: EgoState, path: EgoPath, k: CameraIntrinsics,
-                                lamps: [LampReading] = []) -> WorldObject? {
+                                lamps: [LampReading] = [], signals: [SignalReading]? = nil) -> WorldObject? {
         let W = Double(k.width), H = Double(k.height)
         let box = track.box
         let car = config.car
@@ -224,6 +229,12 @@ public struct WorldModel: Sendable {
                 st.lamp = (ego.t, reading.p)
             }
         }
+        // Turn signals: this frame's amber reading for the box, when the frame was read.
+        var turnSignal = st.signals.state(at: ego.t)
+        if track.isUpdated, let signals, let reading = signals.max(by: { $0.box.iou(raw) < $1.box.iou(raw) }),
+           reading.box.iou(raw) > config.lampMatchIoU {
+            turnSignal = st.signals.add(t: ego.t, left: reading.l, right: reading.r)
+        }
         states[track.id] = st
 
         let d = st.range.x
@@ -294,7 +305,11 @@ public struct WorldModel: Sendable {
                            rangeAccel: st.range.a, rangeAccelStd: st.range.accStd, ttc: ttc.map { min($0, 99) }, headway: headway, inPath: inPath,
                            coasting: !track.isUpdated, age: age, trendClosing: trendClosing,
                            shortTrendClosing: shortTrendClosing, lateralRate: lateralRate, sizeClosing: sizeClosing,
-                           brakeLamp: st.lamp.flatMap { ego.t - $0.t < config.lampMemory ? ($0.p * 1000).rounded() / 1000 : nil })
+                           brakeLamp: st.lamp.flatMap { ego.t - $0.t < config.lampMemory ? ($0.p * 1000).rounded() / 1000 : nil },
+                           // A vehicle coming towards us shows its front: amber there is day lights or
+                           // a front indicator, not what the car ahead will do.
+                           // At night lamps blur into glare: only read by day, like the brake lamps.
+                           turnSignal: speed + st.range.v < config.oncomingSpeed || ego.daylight == false ? nil : turnSignal)
     }
 
     /// Least-squares slope of y over t.

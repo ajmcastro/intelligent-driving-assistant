@@ -61,19 +61,23 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     /// Probability that its brake lamps are lit (M4), smoothed over a few readings; nil when not
     /// read in the last second (no lamp model, too small, or off-centre).
     public var brakeLamp: Double?
+    /// Turn signal or hazard lights blinking (M4), from amber readings over the last seconds.
+    public var turnSignal: TurnSignal?
 
     enum CodingKeys: String, CodingKey {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
              coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr", sizeClosing = "tcw",
-             brakeLamp = "bl"
+             brakeLamp = "bl", turnSignal = "ts"
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
                 source: DistanceSource, lateral: Double, halfWidth: Double, rangeRate: Double, rangeAccel: Double,
                 rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool,
                 age: Double? = nil, trendClosing: Double? = nil, shortTrendClosing: Double? = nil,
-                lateralRate: Double? = nil, sizeClosing: Double? = nil, brakeLamp: Double? = nil) {
+                lateralRate: Double? = nil, sizeClosing: Double? = nil, brakeLamp: Double? = nil,
+                turnSignal: TurnSignal? = nil) {
+        self.turnSignal = turnSignal
         self.brakeLamp = brakeLamp
         self.sizeClosing = sizeClosing
         self.age = age

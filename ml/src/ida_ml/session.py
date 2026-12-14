@@ -231,7 +231,7 @@ def detections_table(rows: list[dict]) -> pd.DataFrame:
 
 TRACK_COLUMNS = [
     "t", "ego_v", "ego_yaw", "ego_pitch", "lead", "id", "c", "d", "ds", "src", "x", "hw",
-    "v", "a", "as", "ttc", "hdw", "path", "pred", "bx", "by", "bw", "bh", "bl",
+    "v", "a", "as", "ttc", "hdw", "path", "pred", "bx", "by", "bw", "bh", "bl", "ts",
 ]  # fmt: skip
 
 
@@ -267,15 +267,16 @@ def tracks_table(rows: list[dict]) -> pd.DataFrame:
     return df.sort_values("t", kind="stable").reset_index(drop=True)
 
 
-ROAD_COLUMNS = ["t", "i", "ms", "kind", "c", "p", "pd", "x", "y", "w", "h", "a", "pa"]
+ROAD_COLUMNS = ["t", "i", "ms", "kind", "c", "p", "pd", "x", "y", "w", "h", "a", "pa", "l", "r"]
 LANE_COLUMNS = ["t", "i", "drivable", "line", "p", "pts"]
 MARKING_COLUMNS = ["t", "i", "c", "p", "near", "far"]
 
 
 def road_table(rows: list[dict]) -> pd.DataFrame:
-    """One row per sign, traffic light or brake-lamp reading from ``road.jsonl`` rows.
+    """One row per sign, traffic light, brake-lamp or amber reading from ``road.jsonl`` rows.
 
-    ``kind`` is ``sign``, ``light`` or ``lamp`` (brake lamps of a vehicle ahead, M4); ``c`` is the
+    ``kind`` is ``sign``, ``light``, ``lamp`` (brake lamps of a vehicle ahead, M4) or ``signal``
+    (share of amber pixels ``l``/``r`` in the left/right of a vehicle box, for turn signals); ``c`` is the
     sign class (``speed_limit_50``, ``stop``…), the light state (red/yellow/green/off) or
     ``brake_lamp``; ``p`` the classifier confidence (for lamps: probability they are lit), ``pd``
     the detector's (NaN for lights in older recordings); ``a`` and ``pa`` a light's arrow
@@ -289,10 +290,11 @@ def road_table(rows: list[dict]) -> pd.DataFrame:
         objs = [("sign", o, o.get("c")) for o in r.get("signs") or []]
         objs += [("light", o, o.get("s")) for o in r.get("lights") or []]
         objs += [("lamp", o, "brake_lamp") for o in r.get("lamps") or []]
+        objs += [("signal", o, "amber") for o in r.get("signals") or []]
         if not objs:
             out.append(base)
         for kind, o, c in objs:
-            box = {k: o.get(k) for k in ("p", "pd", "x", "y", "w", "h", "a", "pa")}
+            box = {k: o.get(k) for k in ("p", "pd", "x", "y", "w", "h", "a", "pa", "l", "r")}
             out.append({**base, "kind": kind, "c": c, **box})
     df = pd.DataFrame(out, columns=ROAD_COLUMNS)
     return df.sort_values("t", kind="stable").reset_index(drop=True)

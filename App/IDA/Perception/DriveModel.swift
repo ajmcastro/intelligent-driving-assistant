@@ -132,7 +132,14 @@ final class DriveModel {
             RoadScene.Object(id: o.id, cls: o.cls, distance: o.distance, lateral: o.lateral, halfWidth: o.halfWidth,
                              rangeRate: o.rangeRate, ttc: o.ttc, inPath: o.inPath, isLead: o.id == s.leadID,
                              coasting: o.coasting, severity: severityByObject[o.id],
-                             braking: (o.brakeLamp ?? 0) > 0.6)
+                             braking: (o.brakeLamp ?? 0) > 0.6,
+                             signal: o.turnSignal.map { s in
+                                 switch s {
+                                 case .left: .left
+                                 case .right: .right
+                                 case .hazard: .hazard
+                                 }
+                             })
         }
         // The path takes the colour of an alert on something in it.
         let pathSeverity = out.alerts.active

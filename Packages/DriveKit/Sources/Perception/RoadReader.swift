@@ -198,6 +198,11 @@ public final class RoadReader: @unchecked Sendable {
         public var maxLamps = 2
         public var minLampPixels = 40.0
         public var lampCentre = 0.2...0.8
+        /// Vehicles read for turn signals (amber, no model): at most this many, the largest, at least
+        /// this wide (pixels). Off when false.
+        public var readSignals = true
+        public var maxSignals = 6
+        public var minSignalPixels = 60.0
         public init() {}
     }
 
@@ -350,6 +355,19 @@ public final class RoadReader: @unchecked Sendable {
                 } catch { report("brake lamps", error) }
             }
             frame.lamps = lamps
+        }
+        if options.readSignals {
+            let cars = detections.filter {
+                [.car, .truck, .bus].contains($0.cls) && $0.w * iw >= options.minSignalPixels
+                    && $0.x > 0.005 && $0.x + $0.w < 0.995
+            }
+            .sorted { $0.w * $0.h > $1.w * $1.h }
+            .prefix(options.maxSignals)
+            frame.signals = cars.compactMap { d in
+                AmberMeter.measure(pixelBuffer, x: d.x, y: d.y, w: d.w, h: d.h).map {
+                    SignalReading(l: round4($0.left), r: round4($0.right), x: d.x, y: d.y, w: d.w, h: d.h)
+                }
+            }
         }
         frame.ms = round4((HostClock.now() - start) * 1000)
         return frame

@@ -151,7 +151,7 @@ enum RoadSceneBuilder {
             let size = o.cls.typicalSize
             let length = Float(min(size.length, 14))
             let target = SIMD3<Float>(phone.x + Float(o.lateral), 0, phone.z - Float(o.distance) - length / 2)
-            let key = "\(o.cls.rawValue)|\(o.severity?.rawValue ?? -1)|\(o.coasting)|\(o.isLead)|\(o.braking)"
+            let key = "\(o.cls.rawValue)|\(o.severity?.rawValue ?? -1)|\(o.coasting)|\(o.isLead)|\(o.braking)|\(String(describing: o.signal))"
             if let e = container.findEntity(named: name), var c = e.components[TrackedObjectComponent.self] {
                 c.target = target
                 e.components.set(c)
@@ -221,6 +221,8 @@ enum RoadSceneBuilder {
 
     static let lampName = "lamp"
     static let glowName = "brake-glow"
+    static let blinkLeft = "blink-left"
+    static let blinkRight = "blink-right"
 
     /// Rear lamps facing the camera (the object's +z face): two at the corners and, on cars, the
     /// centre high-mounted one above the rear window.
@@ -230,6 +232,20 @@ enum RoadSceneBuilder {
             lamp.name = lampName
             lamp.position = [side * (w / 2 - 0.22), y, z + 0.015]
             root.addChild(lamp)
+        }
+        // Amber indicators at the outer corners, a little higher; `RoadSceneSystem` blinks them.
+        // With each, a strip on the road along that side, so the signal reads from far.
+        for (side, name) in [(Float(-1), blinkLeft), (1, blinkRight)] {
+            let blink = ModelEntity(mesh: .generateBox(width: 0.36, height: 0.2, depth: 0.06, cornerRadius: 0.05))
+            blink.name = name
+            blink.position = [side * (w / 2 - 0.1), y + 0.2, z + 0.03]
+            let strip = ModelEntity(mesh: .generatePlane(width: 0.45, depth: z * 1.6, cornerRadius: 0.2))
+            strip.name = name
+            strip.position = [side * (w / 2 + 0.4), 0.025, 0]
+            for e in [blink, strip] {
+                e.isEnabled = false
+                root.addChild(e)
+            }
         }
         // Red glow on the road behind the car while it brakes, visible from far.
         let glow = ModelEntity(mesh: .generatePlane(width: w + 0.4, depth: 2.2, cornerRadius: 0.9))
@@ -254,7 +270,8 @@ enum RoadSceneBuilder {
         m.emissiveColor = .init(color: color)
         m.emissiveIntensity = alerted ? 1.4 : 0.35
         if o.coasting { m.blending = .transparent(opacity: 0.45) }
-        for case let model as ModelEntity in e.children where !["pad", lampName, glowName].contains(model.name) {
+        for case let model as ModelEntity in e.children
+        where !["pad", lampName, glowName, blinkLeft, blinkRight].contains(model.name) {
             model.model?.materials = [m]
         }
         // Brake lamps: bright and unlit (they glow) when the car ahead brakes, else a dim tail red.
@@ -265,6 +282,16 @@ enum RoadSceneBuilder {
             model.model?.materials = [lamp]
             model.scale = o.braking ? [1.5, 1.9, 1] : [1, 1, 1]
         }
+        let amber = UnlitMaterial(color: PlatformColor(red: 1, green: 0.62, blue: 0.08, alpha: 1))
+        let left = o.signal == .left || o.signal == .hazard, right = o.signal == .right || o.signal == .hazard
+        for case let blink as ModelEntity in e.children where blink.name == blinkLeft || blink.name == blinkRight {
+            var m = amber
+            if (blink.model?.mesh.bounds.extents.y ?? 0) < 0.01 { m.blending = .transparent(opacity: 0.5) }  // road strip
+            blink.model?.materials = [m]
+            blink.isEnabled = false
+        }
+        // The root carries which sides blink; `RoadSceneSystem` shows them in time.
+        e.components.set(BlinkComponent(left: left && !o.coasting, right: right && !o.coasting))
         if let glow = e.findEntity(named: glowName) as? ModelEntity {
             var g = UnlitMaterial(color: PlatformColor(red: 1, green: 0.1, blue: 0.08, alpha: 1))
             g.blending = .transparent(opacity: 0.32)
@@ -500,6 +527,12 @@ struct PathKeyComponent: Component {
     var key: String
 }
 
+/// A turn-signal lamp: blinks at 1.5 Hz while active.
+struct BlinkComponent: Component {
+    var left: Bool
+    var right: Bool
+}
+
 /// Ego speed for scrolling the lane dashes.
 struct LaneScrollComponent: Component {
     var speed: Float
@@ -518,11 +551,20 @@ struct RoadSceneSystem: System {
 
     func update(context: SceneUpdateContext) {
         let dt = Float(min(context.deltaTime, 0.1))
+        // Indicators blink together, on for the first half of each 0.67 s (1.5 Hz).
+        let lit = ProcessInfo.processInfo.systemUptime.truncatingRemainder(dividingBy: 1 / 1.5) < 0.5 / 1.5
         let k = 1 - exp(-dt / 0.1)
         for e in context.entities(matching: Self.objects, updatingSystemWhen: .rendering) {
             guard let c = e.components[TrackedObjectComponent.self] else { continue }
             e.position += (c.target - e.position) * k
+            if let b = e.components[BlinkComponent.self], b.left || b.right {
+                for child in e.children where child.name == RoadSceneBuilder.blinkLeft || child.name == RoadSceneBuilder.blinkRight {
+                    let on = lit && (child.name == RoadSceneBuilder.blinkLeft ? b.left : b.right)
+                    if child.isEnabled != on { child.isEnabled = on }
+                }
+            }
         }
+
         for lanes in context.entities(matching: Self.lanes, updatingSystemWhen: .rendering) {
             guard let speed = lanes.components[LaneScrollComponent.self]?.speed, speed > 0 else { continue }
             // Dashes per line × period: moving one that passes behind the camera to the far end
@@ -546,6 +588,7 @@ enum RoadSceneSystems {
         TrackedObjectComponent.registerComponent()
         PathKeyComponent.registerComponent()
         LaneScrollComponent.registerComponent()
+        BlinkComponent.registerComponent()
         RoadSceneSystem.registerSystem()
         registered = true
     }

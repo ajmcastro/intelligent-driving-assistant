@@ -138,7 +138,7 @@ struct RecorderView: View {
             return RoadScene(objects: [
                 RoadScene.Object(id: 1, cls: .car, distance: 14, lateral: 0.1, halfWidth: 0.9, rangeRate: -2,
                                  inPath: true, isLead: true, braking: true),
-                RoadScene.Object(id: 2, cls: .car, distance: 22, lateral: -3.4, halfWidth: 0.9),
+                RoadScene.Object(id: 2, cls: .car, distance: 22, lateral: -3.4, halfWidth: 0.9, signal: .right),
                 RoadScene.Object(id: 3, cls: .bus, distance: 35, lateral: 3.5, halfWidth: 1.25, braking: true),
             ], egoSpeed: 12, cameraHeight: app.selectedCar.cameraHeight, pitch: app.selectedCar.pitch)
         }

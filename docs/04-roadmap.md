@@ -379,7 +379,13 @@ recorded and with model-read road. DTLD could still be added to the training dat
    motion (`ida-brakelamp`; plates blurred in each crop). Held-out minutes 93.5 % (on 97 %, off 91 %).
    By day (camera exposure, `EgoState.daylight`), lamps read as off cancel "lead braking": on the four
    drives 9 → 5 lead-braking alerts, the 4 removed all false on the video, none added. No night "on"
-   examples yet, so at night the lamps are ignored. Turn signals not started.
+   examples yet, so at night the lamps are ignored.
+   Turn signals, first version (14 Dec): no model; `AmberMeter` measures the amber share in the left and
+   right thirds of each vehicle box (≥ 60 px wide), `TurnSignalDetector` looks for a blink at 1–2.5 Hz
+   over 2.5 s (confirmed for 0.5 s, held 1 s). By day only, and not on vehicles coming towards us
+   (> 2 m/s). Shown as blinking amber lamps in the 3D view; no alert uses them yet. On the three daytime
+   drives 44 episodes; in a video sample about half were real indicators (cars pulling out or turning),
+   the rest oncoming cars at low speed and red lamps at dusk. Next: use them for cut-ins (M4 task 5).
 6. Risk rules: pedestrian entering road (priority for children and crossings), cyclist close ahead,
    cut-in, animal on road.
 7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,

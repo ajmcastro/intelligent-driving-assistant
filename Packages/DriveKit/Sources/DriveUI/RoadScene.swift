@@ -25,10 +25,16 @@ public struct RoadScene: Sendable, Equatable {
         public var severity: Severity?
         /// Its brake lamps read as lit (M4).
         public var braking: Bool
+        /// Turn signal or hazard lights blinking (M4).
+        public var signal: Signal?
+
+        public enum Signal: Sendable, Equatable { case left, right, hazard }
 
         public init(id: Int, cls: ObjectClass, distance: Double, lateral: Double, halfWidth: Double,
                     rangeRate: Double = 0, ttc: Double? = nil, inPath: Bool = false, isLead: Bool = false,
-                    coasting: Bool = false, severity: Severity? = nil, braking: Bool = false) {
+                    coasting: Bool = false, severity: Severity? = nil, braking: Bool = false,
+                    signal: Signal? = nil) {
+            self.signal = signal
             self.braking = braking
             self.id = id
             self.cls = cls
