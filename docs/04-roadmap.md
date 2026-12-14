@@ -367,6 +367,11 @@ recorded and with model-read road. DTLD could still be added to the training dat
 
 **Tasks**
 1. Pedestrian pose (Vision) on pedestrian crops; real-world height estimate from geometry.
+   Height, first version (14 Dec): `WorldObject.height` (`hm` in tracks.jsonl) is the size the world model
+   already learns from the ground distance while the person is near. Not good enough for children yet: on
+   the drives many adults read 1.1–1.3 m (slopes, kerbs, feet hidden by cars), median 1.2 m on 12 Dec.
+   People on a bicycle/motorbike box are marked `riding` (`ride`) and not treated as pedestrians.
+   Pose not started.
 2. Child vs adult classifier (height + body proportions); "vulnerable pedestrian" flag.
 3. Crossing intent model: features = position relative to kerb/lane/zebra crossing, body orientation,
    velocity toward road, time near kerb. Start with a gradient-boosted model or small temporal network
@@ -395,6 +400,14 @@ recorded and with model-read road. DTLD could still be added to the training dat
    scenario passes at all heat levels, only just in time.
 6. Risk rules: pedestrian entering road (priority for children and crossings), cyclist close ahead,
    animal on road (cut-in: done, see 5).
+   Pedestrian entering, first version (14 Dec): `pedestrian` alert ("Peão a atravessar") for someone on
+   foot whose near side is 0.5–4 m from our path's middle, walking towards it at 0.6–3 m/s, who would be in
+   it no later than 0.5 s after we reach them (within 4 s, under 35 m), while we drive straight; Warning if
+   we reach them within 2 s. Away from a crossing or stop line (8 m) only someone at the kerb (< 2.5 m)
+   moving ≥ 1.2 m/s; not if we already brake enough to stop short. On the four drives 6 alerts: 4 real
+   (crowds and zebra crossings), 1 unclear at night; missed a zebra crossing where we were already
+   braking. Without the crossing condition 7 of 13 were people walking along the pavement. On a hot phone
+   (`--heat serious`) the three on 12 Dec are lost (shorter tracks). No synthetic scenario yet.
 7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,
    turn-signal blink on 3D vehicles (done 14 Dec).
 

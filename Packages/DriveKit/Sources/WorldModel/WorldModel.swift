@@ -145,12 +145,26 @@ public struct WorldModel: Sendable {
                                   signals: road?.signals) else { continue }
             objects.append(obj)
         }
+        Self.markRiders(&objects)
         objects.sort { $0.distance < $1.distance }
         let lead = objects.first { $0.inPath && $0.isVehicle && $0.distance > 0 }
         let ground = markings.update(road, t: ego.t, speed: ego.speed, cameraHeight: config.car.cameraHeight,
                                      pitch: ego.pitch, intrinsics: k)
         return WorldSnapshot(t: ego.t, ego: ego, path: path, objects: objects, leadID: lead?.id, lanes: laneGeometry,
                              markings: ground, heading: mount.heading)
+    }
+
+    /// A person whose box's lower half sits on a bicycle or motorbike box is riding it.
+    static func markRiders(_ objects: inout [WorldObject]) {
+        let rides = objects.filter { $0.cls == .bicycle || $0.cls == .motorcycle }.map(\.box)
+        guard !rides.isEmpty else { return }
+        for i in objects.indices where objects[i].cls == .person {
+            let p = objects[i].box
+            let lower = Detection(cls: .person, p: p.p, x: p.x, y: p.y + p.h / 2, w: p.w, h: p.h / 2)
+            if rides.contains(where: { lower.intersection($0) > 0.3 * lower.w * lower.h }) {
+                objects[i].riding = true
+            }
+        }
     }
 
     // MARK: - One object
@@ -212,7 +226,8 @@ public struct WorldModel: Sendable {
                 let w0 = 1 / (st.learnedRelStd * st.learnedRelStd), w1 = 1 / (rel * rel)
                 st.learnedSize = (old * w0 + measured * w1) / (w0 + w1)
                 st.learnedRelStd = max(0.03, sqrt(1 / (w0 + w1)))
-            } else if abs(measured / prior.size - 1) < 3 * prior.relStd + 0.1 {
+            } else if track.cls == .person ? (0.6...2.3).contains(measured)  // children too
+                        : abs(measured / prior.size - 1) < 3 * prior.relStd + 0.1 {
                 st.learnedSize = measured
                 st.learnedRelStd = rel
             }
@@ -309,7 +324,10 @@ public struct WorldModel: Sendable {
                            // A vehicle coming towards us shows its front: amber there is day lights or
                            // a front indicator, not what the car ahead will do.
                            // At night lamps blur into glare: only read by day, like the brake lamps.
-                           turnSignal: speed + st.range.v < config.oncomingSpeed || ego.daylight == false ? nil : turnSignal)
+                           turnSignal: speed + st.range.v < config.oncomingSpeed || ego.daylight == false ? nil : turnSignal,
+                           // Height once learned to within 10 %; from the ground cue, not the size prior.
+                           height: track.cls == .person && st.learnedRelStd <= 0.1
+                               ? st.learnedSize.map { ($0 * 100).rounded() / 100 } : nil)
     }
 
     /// Least-squares slope of y over t.

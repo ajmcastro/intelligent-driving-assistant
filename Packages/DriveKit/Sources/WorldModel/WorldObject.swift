@@ -63,12 +63,18 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     public var brakeLamp: Double?
     /// Turn signal or hazard lights blinking (M4), from amber readings over the last seconds.
     public var turnSignal: TurnSignal?
+    /// A person's real height (m, M4), learned while their feet were seen close enough for the
+    /// ground distance to be precise; nil until then. Not yet good enough to tell children: on the
+    /// first drives many adults read 1.1–1.3 m (slopes, kerbs, feet hidden), so no rule uses it.
+    public var height: Double?
+    /// A person on a bicycle or motorbike (their box sits on one): a rider, not a pedestrian.
+    public var riding: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
              coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr", sizeClosing = "tcw",
-             brakeLamp = "bl", turnSignal = "ts"
+             brakeLamp = "bl", turnSignal = "ts", height = "hm", riding = "ride"
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
@@ -76,8 +82,10 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
                 rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool,
                 age: Double? = nil, trendClosing: Double? = nil, shortTrendClosing: Double? = nil,
                 lateralRate: Double? = nil, sizeClosing: Double? = nil, brakeLamp: Double? = nil,
-                turnSignal: TurnSignal? = nil) {
+                turnSignal: TurnSignal? = nil, height: Double? = nil, riding: Bool? = nil) {
         self.turnSignal = turnSignal
+        self.height = height
+        self.riding = riding
         self.brakeLamp = brakeLamp
         self.sizeClosing = sizeClosing
         self.age = age
@@ -100,6 +108,9 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
         self.inPath = inPath
         self.coasting = coasting
     }
+
+    /// A person on foot (not riding).
+    public var isPedestrian: Bool { cls == .person && riding != true }
 
     /// Vehicles that can be followed (a lead vehicle).
     public var isVehicle: Bool {

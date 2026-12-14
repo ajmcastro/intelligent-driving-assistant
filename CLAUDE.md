@@ -78,7 +78,8 @@ uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp 
   of each box side, read by `AmberMeter` into `RoadFrame.signals`), `Risk` (M2: `RiskRules` → `AlertEngine` with
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
-  light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`; `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
+  light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians` (needs a crossing nearby
+  unless someone steps out fast at the kerb); `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
   (design system, HUD components, `DetectionOverlay`, `WorldOverlay` AR v2, `AlertPill`, `EdgeGlow`,
   `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk), `Scene3D` (RealityKit car/phone
   scene and `RoadSceneView`, the 3D chase view; `CarModel` loads a bought car model

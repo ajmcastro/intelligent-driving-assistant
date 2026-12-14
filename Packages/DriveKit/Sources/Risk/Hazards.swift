@@ -53,6 +53,8 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
     case laneDeparture = "lane_departure"
     /// A vehicle beside us, close ahead, moving into our path (M4).
     case cutIn = "cut_in"
+    /// A pedestrian walking towards our path, who would be in it when we get there (M4).
+    case pedestrianEntering = "pedestrian"
 
     /// Short pt-PT text for the alert pill and voice.
     public var text: String {
@@ -67,6 +69,7 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .crossingAhead: "Passadeira"
         case .laneDeparture: "Saída de faixa"
         case .cutIn: "Carro a entrar"
+        case .pedestrianEntering: "Peão a atravessar"
         }
     }
 
@@ -83,6 +86,7 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .crossingAhead: "Pedestrian crossing ahead"
         case .laneDeparture: "Lane departure"
         case .cutIn: "Vehicle cutting in"
+        case .pedestrianEntering: "Pedestrian entering the road"
         }
     }
 }
@@ -205,6 +209,28 @@ public struct RiskRules: Sendable {
         public var cutInMinSpeed = 20 / 3.6
         /// Faster sideways (m/s) is the box jumping to another car, not a car moving.
         public var cutInMaxRate = 2.5
+        /// Pedestrians (M4): someone on foot beside our path (near side within `pedMaxGap` m of
+        /// its middle, beyond the alerting gap), walking towards it at `pedRate`–`pedMaxRate` m/s,
+        /// who would be squarely in it (`movingGap`) no later than `pedSlack` s after we reach
+        /// them, which is within `pedHorizon` s. Not while turning (`pedMaxTurnRate`, rad/s): at
+        /// corners and roundabout exits everyone on the pavement sweeps across the image.
+        public var pedMaxTurnRate = 0.08
+        public var pedMaxGap = 4.0
+        public var pedRate = 0.6
+        public var pedMaxRate = 3.0
+        public var pedSlack = 0.5
+        public var pedHorizon = 4.0
+        public var pedMaxDistance = 35.0
+        public var pedMinAge = 0.6
+        /// We reach them within this (s): Warning (tone), else Caution.
+        public var pedWarnTime = 2.0
+        /// Away from a crossing (no zebra crossing or stop line within `pedCrossingReach` m of
+        /// them) people walk along the pavement and wander sideways: on the first drives 7 of 13
+        /// alerts were those, all real ones were at crossings. There they must be at the kerb
+        /// (`pedOffCrossingGap`) and moving fast (`pedOffCrossingRate`): stepping or running out.
+        public var pedCrossingReach = 8.0
+        public var pedOffCrossingGap = 2.5
+        public var pedOffCrossingRate = 1.2
 
         public init() {}
     }
@@ -297,6 +323,7 @@ public struct RiskRules: Sendable {
         }
 
         out += cutIns(w, car: car)
+        out += pedestrians(w, car: car)
 
         if let lead = w.lead, reliable(lead, w) {
             let gap = max(0.1, lead.distance - car.cameraBehindBumper)
@@ -358,6 +385,36 @@ public struct RiskRules: Sendable {
             guard headway < c.cutInHeadway else { continue }
             out.append(Hazard(kind: .cutIn, level: headway < c.cutInWarnHeadway ? .warning : .caution,
                               objectID: o.id, cls: o.cls, distance: bumperGap, ttc: o.ttc, side: o.side, value: inward))
+        }
+        return out
+    }
+
+    /// People walking towards our path who would be in it when we get there (see `pedMaxGap`).
+    func pedestrians(_ w: WorldSnapshot, car: CarProfile) -> [Hazard] {
+        let c = config, speed = w.ego.speed ?? 0
+        guard abs(w.ego.yawRate) < c.pedMaxTurnRate else { return [] }
+        var out: [Hazard] = []
+        for o in w.objects where o.isPedestrian && !o.coasting && (o.age ?? 0) >= c.pedMinAge
+            && o.distance < c.pedMaxDistance && o.distanceStd / o.distance < c.maxRelStd {
+            guard let rate = o.lateralRate else { continue }
+            let gap = WorldModel.pathGap(o, path: w.path)
+            // Already in the path: the forward collision rule's job.
+            guard gap >= c.movingGap, gap < c.pedMaxGap else { continue }
+            let side: Double = o.lateral < w.path.centre(at: o.distance) ? -1 : 1
+            let inward = -side * (rate + w.ego.yawRate * o.distance)
+            guard inward >= c.pedRate, inward < c.pedMaxRate else { continue }
+            let atCrossing = w.markings.contains {
+                o.distance > $0.near - c.pedCrossingReach && o.distance < ($0.far ?? $0.near) + c.pedCrossingReach
+            }
+            guard atCrossing || (gap < c.pedOffCrossingGap && inward >= c.pedOffCrossingRate) else { continue }
+            let bumperGap = max(0.1, o.distance - car.cameraBehindBumper)
+            let reach = bumperGap / speed
+            let inPathAfter = (gap - c.movingGap) / inward
+            guard reach <= c.pedHorizon, inPathAfter <= reach + c.pedSlack else { continue }
+            // Already braking enough to stop short of them: the driver has seen them.
+            if let a = w.ego.accel, -a > 1, -a > speed * speed / (2 * bumperGap) { continue }
+            out.append(Hazard(kind: .pedestrianEntering, level: reach < c.pedWarnTime ? .warning : .caution,
+                              objectID: o.id, cls: o.cls, distance: bumperGap, ttc: reach, side: o.side, value: inward))
         }
         return out
     }

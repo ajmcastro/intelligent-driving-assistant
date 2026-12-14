@@ -150,6 +150,7 @@ public struct AlertEngine: Sendable {
             case .speeding: config.speedingPersist
             case .laneDeparture: 0.3
             case .cutIn: 0.3
+            case .pedestrianEntering: 0.3
             case .redLight, .stopAhead, .crossingAhead: 0.25
             default: config.persist[h.level] ?? 0.2
             }

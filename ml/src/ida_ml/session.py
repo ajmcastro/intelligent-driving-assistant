@@ -232,6 +232,7 @@ def detections_table(rows: list[dict]) -> pd.DataFrame:
 TRACK_COLUMNS = [
     "t", "ego_v", "ego_yaw", "ego_pitch", "lead", "id", "c", "d", "ds", "src", "x", "hw",
     "v", "a", "as", "ttc", "hdw", "path", "pred", "bx", "by", "bw", "bh", "bl", "ts",
+    "hm", "ride",
 ]  # fmt: skip
 
 

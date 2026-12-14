@@ -217,6 +217,7 @@ final class DriveModel {
         case .crossingAhead: return "figure.walk"
         case .laneDeparture: return "road.lanes"
         case .cutIn: return "arrow.triangle.merge"
+        case .pedestrianEntering: return "figure.walk.motion"
         }
     }
 }

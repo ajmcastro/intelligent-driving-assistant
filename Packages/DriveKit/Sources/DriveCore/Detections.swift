@@ -99,11 +99,16 @@ public struct Detection: Codable, Sendable, Equatable {
                                        pitch: pitch, intrinsics: k)
     }
 
-    /// Intersection over union with another box (0…1).
-    public func iou(_ o: Detection) -> Double {
+    /// Area shared with another box (normalised units).
+    public func intersection(_ o: Detection) -> Double {
         let ix = max(0, min(x + w, o.x + o.w) - max(x, o.x))
         let iy = max(0, min(y + h, o.y + o.h) - max(y, o.y))
-        let inter = ix * iy
+        return ix * iy
+    }
+
+    /// Intersection over union with another box (0…1).
+    public func iou(_ o: Detection) -> Double {
+        let inter = intersection(o)
         let union = w * h + o.w * o.h - inter
         return union > 0 ? inter / union : 0
     }
