@@ -22,7 +22,7 @@ swift build
 swift test                                   # all suites (Swift Testing)
 swift test --filter GeometryTests            # one suite; --filter also takes a test name
 swift run ida-replay demo --out ../../data/sessions   # synthetic 20 s drive, no camera needed
-swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady / road-rules / lane-drift / town / arrow-lights / cut-in, with labels.json
+swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady / road-rules / lane-drift / town / arrow-lights / cut-in / pedestrian, with labels.json
 swift run ida-replay risk <session>          # tracker → world model → alerts → data/risk/<name> (tracks + alerts jsonl)
 swift run ida-replay eval ../../data/sessions   # alerts vs labels.json: pass table, warning margins, false alerts / 30 min
 swift run ida-replay check <session>         # stream rates, gaps, sync report

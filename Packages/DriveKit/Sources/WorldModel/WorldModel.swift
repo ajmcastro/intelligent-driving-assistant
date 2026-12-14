@@ -35,6 +35,10 @@ public struct WorldModel: Sendable {
         public var trendWindow = 1.0
         /// Shorter window for a braking car ahead, where the longer one lags too much.
         public var shortTrendWindow = 0.4
+        /// Sideways speed of people also over this window (s), used when faster in the same direction:
+        /// they start walking at once, and over the full second a person stepping off the kerb read
+        /// 0.6 m/s too late (M4). Alone, it was too noisy on the drives.
+        public var personLateralWindow = 0.5
         /// Brake-lamp readings (M4): the box they were read from must overlap the track's this much;
         /// each new reading moves the average this far; older than `lampMemory` (s) is forgotten.
         public var lampMatchIoU = 0.5
@@ -278,6 +282,15 @@ public struct WorldModel: Sendable {
            last.t - first.t >= 0.5 * config.trendWindow {
             trendClosing = -Self.slope(st.history.map { ($0.t, $0.d) })
             lateralRate = Self.slope(st.history.map { ($0.t, $0.x) })
+        }
+        if track.cls == .person {
+            let recent = st.history.filter { ego.t - $0.t <= config.personLateralWindow }
+            if recent.count >= 4, let first = recent.first, let last = recent.last,
+               last.t - first.t >= 0.6 * config.personLateralWindow {
+                // Only to see a start sooner: the faster of the two when they agree on the direction.
+                let short = Self.slope(recent.map { ($0.t, $0.x) })
+                if let long = lateralRate, long * short > 0, abs(short) > abs(long) { lateralRate = short }
+            }
         }
         let recent = st.history.filter { ego.t - $0.t <= config.shortTrendWindow }
         if recent.count >= 4, let first = recent.first, let last = recent.last,

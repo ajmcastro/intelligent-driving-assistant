@@ -44,6 +44,8 @@ public struct DemoSessionBuilder: Sendable {
         case arrowLights = "arrow-lights"
         /// A car in the left lane moves into ours close ahead (cut-in alert, M4).
         case cutIn = "cut-in"
+        /// A person waiting at the kerb crosses a zebra crossing in front of us (M4).
+        case pedestrian
 
         /// Menu title.
         public var title: String {
@@ -57,6 +59,7 @@ public struct DemoSessionBuilder: Sendable {
             case .town: "Town entry, zebra crossing, town exit"
             case .arrowLights: "Arrow traffic lights (alert at the second)"
             case .cutIn: "Car cuts in from the left (alert)"
+            case .pedestrian: "Pedestrian steps onto a zebra crossing (alert)"
             }
         }
     }
@@ -98,6 +101,9 @@ public struct DemoSessionBuilder: Sendable {
     /// The lead car moves sideways into our lane: start (s), duration (s), starting offset (m,
     /// negative = left). Its offset eases from `from` to 0.
     public var leadMerge: (start: Double, duration: Double, from: Double)?
+    /// A person at position `s` along the road (m), standing at `x` (m, positive right) until
+    /// `walkStart` (s), then walking across at `speed` (m/s, negative = to the left).
+    public var pedestrian: (s: Double, x: Double, walkStart: Double, speed: Double)?
     /// Write ground-truth lanes, signs and lights (`road.jsonl`), like the detections.
     public var writesRoad = true
     public var scenarioName = Scenario.following.rawValue
@@ -168,6 +174,16 @@ public struct DemoSessionBuilder: Sendable {
             b.leadStartDistance = 13
             b.leadMerge = (5, 2.5, -3.5)
             b.brakeStart = 100
+        case .pedestrian:
+            b.duration = 16
+            b.hasLead = false
+            b.egoSpeed = 11.1  // 40 km/h, no braking
+            b.brakeStart = 100
+            b.signs = [(.pedestrianCrossing, 146, 3.0)]
+            b.crossings = [(150, 4)]
+            // In the middle of our lane (x = 0) as the bumper reaches the crossing: 3.8 m at 1.4 m/s.
+            let reach = (150 + 2 - b.car.cameraBehindBumper) / b.egoSpeed
+            b.pedestrian = (152, 3.8, reach - 3.8 / 1.4, -1.4)
         case .arrowLights:
             b.duration = 24
             b.hasLead = false
@@ -229,6 +245,16 @@ public struct DemoSessionBuilder: Sendable {
                 .init(shouldWarn: true, kinds: ["cut_in"], eventTime: enters, lead: 0,
                       note: "Car moves in from the left lane \(m.start)–\(m.start + m.duration) s, 13 m ahead."),
                 .init(shouldWarn: false, kinds: ["fcw", "brake", "lead_braking"], note: "Same speed: nothing to brake for."),
+            ])
+        }
+        if scenarioName == Scenario.pedestrian.rawValue, let p = pedestrian {
+            // Their near side (25 cm from their middle) reaches our car's side.
+            let enters = p.walkStart + (abs(p.x) - 0.25 - car.width / 2) / abs(p.speed)
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: true, kinds: ["pedestrian"], eventTime: enters, lead: 1,
+                      note: "Person crosses from the right kerb from \(String(format: "%.1f", p.walkStart)) s, in front of the car \(String(format: "%.1f", enters)) s in."),
+                .init(shouldWarn: false, kinds: ["pedestrian"], to: p.walkStart,
+                      note: "Standing at the kerb: no alert."),
             ])
         }
         if scenarioName == Scenario.laneDrift.rawValue, let d = drift {
@@ -298,6 +324,25 @@ public struct DemoSessionBuilder: Sendable {
         guard let m = leadMerge else { return 0 }
         let u = min(max((t - m.start) / m.duration, 0), 1)
         return m.from * (1 - u * u * (3 - 2 * u))  // smoothstep: eases in and out
+    }
+
+    /// The person's sideways position (m, positive right) at time t, from `pedestrian`.
+    public func pedestrianLateral(_ t: Double) -> Double? {
+        guard let p = pedestrian else { return nil }
+        return p.x + p.speed * max(0, t - p.walkStart)
+    }
+
+    /// The person's box (0.5 m wide, 1.7 m tall) in the image at time t, or nil when off-image.
+    public func pedestrianBox(_ t: Double, intrinsics k: CameraIntrinsics) -> Detection? {
+        guard let p = pedestrian, let x = pedestrianLateral(t) else { return nil }
+        let d = p.s - egoDistance(t), lat = egoLateral(t)
+        guard d > 2.5, let bl = project(x: x - 0.25 - lat, y: car.cameraHeight, z: d, k: k),
+              let tr = project(x: x + 0.25 - lat, y: car.cameraHeight - 1.7, z: d, k: k)
+        else { return nil }
+        let W = Double(width), H = Double(height)
+        let x0 = max(0, bl.x / W), x1 = min(1, tr.x / W), y0 = max(0, tr.y / H), y1 = min(1, bl.y / H)
+        guard x1 > x0, y1 > y0 else { return nil }
+        return Detection(cls: .person, p: 0.85, x: x0, y: y0, w: x1 - x0, h: y1 - y0)
     }
 
     /// Distance from the camera to the rear of the lead car at time t.
@@ -376,6 +421,13 @@ public struct DemoSessionBuilder: Sendable {
                     b.x += rng.normal(px); b.y += rng.normal(py)
                     b.w += rng.normal(px); b.h += rng.normal(py)
                     b.p = min(0.97, 0.85 + rng.normal(0.04))
+                    det.append(b)
+                }
+                if var b = pedestrianBox(t, intrinsics: k), rng.uniform() > 0.04 {
+                    let px = 1.2 / Double(width), py = 1.2 / Double(height)
+                    b.x += rng.normal(px); b.y += rng.normal(py)
+                    b.w += rng.normal(px); b.h += rng.normal(py)
+                    b.p = min(0.95, 0.8 + rng.normal(0.04))
                     det.append(b)
                 }
                 recorder.log(DetectionFrame(t: host, i: i, ms: nil, det: det))
@@ -513,6 +565,22 @@ public struct DemoSessionBuilder: Sendable {
         }
 
         drawSignsAndLights(ctx, t: t, k: k, project: project)
+
+        // Pedestrian: legs, body and head, 1.7 m tall; legs swing while walking.
+        if let p = pedestrian, let x = pedestrianLateral(t), p.s - travelled > near,
+           let foot = project(x: x, y: cam, z: p.s - travelled, k: k),
+           let top = project(x: x, y: cam - 1.7, z: p.s - travelled, k: k) {
+            let hgt = foot.y - top.y, wid = hgt * 0.5 / 1.7
+            let walking = t > p.walkStart
+            let swing = walking ? sin((t - p.walkStart) * 2 * .pi * 0.9) * wid * 0.35 : 0
+            ctx.setFillColor(rgb(0.12, 0.14, 0.25))  // legs
+            ctx.fill(CGRect(x: foot.x - wid * 0.3 + swing, y: foot.y - hgt * 0.47, width: wid * 0.22, height: hgt * 0.47))
+            ctx.fill(CGRect(x: foot.x + wid * 0.08 - swing, y: foot.y - hgt * 0.47, width: wid * 0.22, height: hgt * 0.47))
+            ctx.setFillColor(rgb(0.85, 0.55, 0.1))  // coat
+            ctx.fill(CGRect(x: foot.x - wid / 2, y: top.y + hgt * 0.14, width: wid, height: hgt * 0.42))
+            ctx.setFillColor(rgb(0.86, 0.7, 0.58))  // head
+            ctx.fillEllipse(in: CGRect(x: foot.x - hgt * 0.065, y: top.y, width: hgt * 0.13, height: hgt * 0.14))
+        }
 
         // Lead car (rear face), 1.8 m wide, 1.5 m tall.
         let d = leadDistance(t)

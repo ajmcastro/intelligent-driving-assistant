@@ -217,7 +217,7 @@ public struct RiskRules: Sendable {
         public var pedMaxTurnRate = 0.08
         public var pedMaxGap = 4.0
         public var pedRate = 0.6
-        public var pedMaxRate = 3.0
+        public var pedMaxRate = 4.0  // hurrying across; faster is a box jumping to someone else
         public var pedSlack = 0.5
         public var pedHorizon = 4.0
         public var pedMaxDistance = 35.0

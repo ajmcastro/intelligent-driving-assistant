@@ -417,7 +417,14 @@ recorded and with model-read road. DTLD could still be added to the training dat
    moving ≥ 1.2 m/s; not if we already brake enough to stop short. On the four drives 6 alerts: 4 real
    (crowds and zebra crossings), 1 unclear at night; missed a zebra crossing where we were already
    braking. Without the crossing condition 7 of 13 were people walking along the pavement. On a hot phone
-   (`--heat serious`) the three on 12 Dec are lost (shorter tracks). No synthetic scenario yet.
+   (`--heat serious`) the three on 12 Dec are lost (shorter tracks).
+   Synthetic `pedestrian` scenario (14 Dec): 40 km/h, a person waits at the right kerb by a zebra crossing
+   and walks across at 1.4 m/s, in the middle of our lane as we reach it; must warn ≥ 1 s before their near
+   side reaches our car's side. With the 1 s sideways-speed slope it warned only 0.88 s before (the slope
+   lags a sudden start), so people also get a 0.5 s slope, used when faster in the same direction (alone it
+   was too noisy on the drives), and the speed cap is 4 m/s (someone hurrying across read 3.3–3.7). Now
+   1.28 s at all heat levels. On the four drives 7 alerts: 5 real (one more crowd crossing on 12 Dec), 1
+   unclear and 1 false (a "person" on a lit wall at night, a detector ghost); no other alert changed.
 7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,
    turn-signal blink on 3D vehicles (done 14 Dec).
 
