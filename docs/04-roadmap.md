@@ -163,6 +163,10 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   outnumber red 2:1 over 1.5 s. False 5 → 2 of 9, real 6/6. Left: tail lights of cars ahead at night
   read as red lights; no car is detected around them and neither box shape, growth nor height
   separates them from real lights yet (brake-light model, M4).
+  STOP (14 Dec, second pass): 3 of the 6 false reminders left came from STOP signs 52–58 m away,
+  before the junction's light was in view (it was green). STOP signs now remind from 45 m, and green
+  readings outnumbering red 2:1 count as a green junction. False 6 → 3 of 20, real 6/6. Left: STOP
+  signs at red lights, which the labels count both ways (2 real, 1 false).
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

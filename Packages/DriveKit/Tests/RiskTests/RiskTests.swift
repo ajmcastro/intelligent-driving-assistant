@@ -384,6 +384,21 @@ struct ScenarioRun {
         #expect(last([red, green, green.moved(by: 0.05), green.moved(by: 0.1)], yawRate: 0)?.state != .red)
     }
 
+    /// Mostly green ahead counts as a green junction (no STOP reminder) even when the light picked
+    /// is a red beside the greens.
+    @Test func greensOutnumberingARedMakeAGreenJunction() {
+        let red = LightDetection(state: .red, p: 0.9, x: 0.45, y: 0.2, w: 14 / 1280, h: 40 / 720)
+        let green = LightDetection(state: .green, p: 0.9, x: 0.6, y: 0.2, w: 10 / 1280, h: 28 / 720)
+        var tracker = RoadTracker()
+        var state = RoadState()
+        for i in 0..<15 {
+            let t = Double(i) * 0.1
+            state = tracker.update(RoadFrame(t: t, lights: [red, green, green.moved(by: 0.05), green.moved(by: 0.1)]),
+                                   t: t, intrinsics: k, speed: 8)
+        }
+        #expect(state.greenLightSeen != nil)
+    }
+
     /// A small left arrow far off is often read as an unsure disc. Read as a turn arrow far more
     /// often than as a sure disc, it is taken as a turn arrow, and on its own it gives no red.
     @Test func lightOftenReadAsATurnArrowIsOne() {

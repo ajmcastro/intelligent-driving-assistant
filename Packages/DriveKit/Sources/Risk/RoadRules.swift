@@ -381,6 +381,12 @@ public struct RoadTracker: Sendable {
             let outvoted = greens >= c.greenVotes && Double(greens) > c.greenOverRed * Double(reds)
             if outvoted || turned(within: c.lightTurnWindow, t: t) >= c.lightTurn { pick = nil }
         }
+        // Mostly green ahead: a green light runs the junction (no STOP or crossing reminders),
+        // even when the nearest light picked is another lane's red.
+        let greens = lightVotes.filter { $0.state == .green }.count
+        if greens >= c.greenVotes, Double(greens) > c.greenOverRed * Double(lightVotes.count - greens) {
+            state.greenLightSeen = t
+        }
         if let l = pick {
             if let last = lastLight, last.state == l.state, t - last.t <= 0.5 {
                 let since = state.light?.state == l.state ? state.light!.since : t
@@ -624,7 +630,10 @@ public struct RoadRules: Sendable {
         public var redLightTooLate = 9.0
         /// STOP and crossing signs: approach speed that warrants a reminder (m/s).
         public var stopSpeed = 30 / 3.6
-        public var stopMaxDistance = 60.0
+        /// STOP signs farther than this (m) don't remind yet: the junction's traffic light usually
+        /// comes into view later, and a green one cancels the reminder (3 of the false STOP
+        /// reminders on the first drives came from signs 52–58 m away, the light then green).
+        public var stopMaxDistance = 45.0
         /// A STOP sign counts only when it stood this far (m) right of the camera, or just left of
         /// it (as `RoadTracker.Config.ourSide`, which gates the STOP-line reminder).
         public var stopSide = -2.0...6.0
