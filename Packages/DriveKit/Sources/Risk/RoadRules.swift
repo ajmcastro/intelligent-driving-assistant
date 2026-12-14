@@ -120,6 +120,21 @@ public struct RoadTracker: Sendable {
         /// signs further out are for a side street or the far side of a junction: 12 of the 18
         /// false STOP alerts on the first four drives; the 6 real ones came within 1.2–5.1 m.
         public var ourSide = -2.0...6.0
+        /// A limit sign with a wide plate under it in at least `plateShare` of its readings (and
+        /// `plateMin` of them) is not applied: the plate makes it someone else's (an exit's arrow, a
+        /// lorry symbol) or for later (a distance). On the first drives 6 of 12 false speeding alerts
+        /// came from such signs; the real ones had none. A square plate the sign's width is a blue
+        /// minimum-speed disc and doesn't count.
+        /// A posted limit ends at the next junction: this far (m) past a yield or STOP sign on our
+        /// side, as after a turn (13 Dec: a 30 before a yield was kept for 20 s after it).
+        public var junctionPast = 30.0
+        /// Junction signs count this far (m) right of the camera: wider than `ourSide`, as ending a
+        /// limit by mistake only falls back to the road type's default.
+        public var junctionSide = -2.0...10.0
+        public var plateAspect = 1.4
+        public var plateWidth = 0.6...1.3
+        public var plateShare = 0.5
+        public var plateMin = 2
         public var exitDrop = 30.0
         public var exitMinSpeed = 70.0
         public var exitSlowTo = 20.0
@@ -155,6 +170,8 @@ public struct RoadTracker: Sendable {
         var last: Double
         var cx: Double, cy: Double
         var confirmedID: Int?
+        /// Readings with a wide plate under the sign (see `Config.plateAspect`).
+        var plated = 0
     }
 
     public var config: Config
@@ -191,7 +208,11 @@ public struct RoadTracker: Sendable {
 
     /// A sign that changes the limit applies where it stands: kept here until the car has driven
     /// the sign's distance.
-    private var pending: (cls: SignClass, remaining: Double)?
+    private var pending: (cls: SignClass, remaining: Double, id: Int?)?
+    /// Plated and total readings of each confirmed limit sign, by `SeenSign.id`.
+    private var plates: [Int: (plated: Int, seen: Int)] = [:]
+    /// Distance (m) left to a junction whose yield or STOP sign we saw on our side.
+    private var junctionAhead: Double?
     private var lastUpdate: Double?
     /// Heading turned since the start (rad, from the yaw rate) over the last `junctionWindow`.
     private var headings: [(t: Double, h: Double)] = []
@@ -217,6 +238,8 @@ public struct RoadTracker: Sendable {
         arrowReadings = []
         turnHints = []
         pending = nil
+        plates = [:]
+        junctionAhead = nil
         lastUpdate = nil
         headings = []
         provisional = nil
@@ -238,18 +261,32 @@ public struct RoadTracker: Sendable {
                                 speed: Double? = nil, horizon: Double? = nil, yawRate: Double? = nil) -> RoadState {
         let c = config
         if let yawRate { trackTurns(yawRate, t: t) }
+        if let j = junctionAhead, let last = lastUpdate, t > last {
+            let left = j - max(0, speed ?? 0) * (t - last)
+            if left <= 0 || speed == nil {
+                junctionAhead = nil
+                if state.speedLimit != nil, !state.limitAssumed {
+                    setLimit(state.roadType?.defaultLimit, assumed: true, t: t)
+                }
+            } else {
+                junctionAhead = left
+            }
+        }
         if let p = pending, let last = lastUpdate, t > last {
             let left = p.remaining - max(0, speed ?? 0) * (t - last)
             if left <= 0 || speed == nil {
                 pending = nil
                 let kmh = (speed ?? 0) * 3.6
-                if let v = p.cls.speedLimit, speed != nil, kmh >= c.exitMinSpeed, kmh - Double(v) >= c.exitDrop {
+                if let id = p.id, let pl = plates[id], pl.plated >= c.plateMin,
+                   Double(pl.plated) >= c.plateShare * Double(pl.seen) {
+                    // Someone else's limit: not applied.
+                } else if let v = p.cls.speedLimit, speed != nil, kmh >= c.exitMinSpeed, kmh - Double(v) >= c.exitDrop {
                     provisional = (v, t)
                 } else {
                     apply(p.cls, t: t)
                 }
             } else {
-                pending = (p.cls, left)
+                pending = (p.cls, left, p.id)
             }
         }
         if let p = provisional {
@@ -271,11 +308,13 @@ public struct RoadTracker: Sendable {
                 .min { hypot(candidates[$0].cx - cx, candidates[$0].cy - cy) < hypot(candidates[$1].cx - cx, candidates[$1].cy - cy) }
             var cand = match.map { candidates[$0] } ?? Candidate(cls: s.cls, count: 0, last: t, cx: cx, cy: cy)
             cand.count += 1
+            if s.cls.speedLimit != nil, hasPlate(s, among: road?.signs ?? [], intrinsics: k) { cand.plated += 1 }
             cand.last = t
             cand.cx = cx
             cand.cy = cy
             let distance = s.distance(intrinsics: k)
             let lateral = distance.map { (cx - k.cx / Double(k.width)) * Double(k.width) * $0 / k.fx }
+            if let id = cand.confirmedID { plates[id] = plates[id].map { _ in (cand.plated, cand.count) } }
             if let id = cand.confirmedID, let i = state.signs.firstIndex(where: { $0.id == id }) {
                 state.signs[i].lastSeen = t
                 state.signs[i].distance = distance
@@ -296,11 +335,16 @@ public struct RoadTracker: Sendable {
                 let seen = SeenSign(id: nextID, cls: s.cls, confirmed: t, lastSeen: t, distance: distance,
                                     x: s.x, y: s.y, w: s.w, h: s.h, lateral: lateral)
                 if s.cls == .stop, onOurSide(lateral) { state.stopSignSeen = t }
+                if s.cls == .stop || s.cls == .yield, c.junctionSide.contains(lateral ?? 0), speed != nil,
+                   let d = distance {
+                    junctionAhead = min(junctionAhead ?? .infinity, d + c.junctionPast)
+                }
                 nextID += 1
                 cand.confirmedID = seen.id
                 state.signs.insert(seen, at: 0)
+                if s.cls.speedLimit != nil { plates[seen.id] = (cand.plated, cand.count) }
                 if changesLimit(s.cls), speed != nil, let d = distance {
-                    pending = (s.cls, max(0, d - 2))
+                    pending = (s.cls, max(0, d - 2), seen.id)
                 } else {
                     apply(s.cls, t: t)
                 }
@@ -480,6 +524,19 @@ public struct RoadTracker: Sendable {
         }
     }
 
+    /// Is there a wide plate (an arrow, distance or vehicle plate) right under this sign?
+    func hasPlate(_ s: SignDetection, among signs: [SignDetection], intrinsics k: CameraIntrinsics) -> Bool {
+        let c = config
+        return signs.contains { o in
+            guard o.cls == .other, o.h > 0, s.w > 0 else { return false }
+            let overlap = min(s.x + s.w, o.x + o.w) - max(s.x, o.x)
+            let gap = o.y - (s.y + s.h)
+            let aspect = o.w * Double(k.width) / (o.h * Double(k.height))
+            return overlap > 0.5 * min(s.w, o.w) && gap >= -0.3 * s.h && gap <= 1.2 * s.h
+                && aspect >= c.plateAspect && c.plateWidth.contains(o.w / s.w)
+        }
+    }
+
     /// Is a sign at this sideways position (m) one for our road? Unknown counts as yes.
     func onOurSide(_ lateral: Double?) -> Bool {
         lateral.map { config.ourSide.contains($0) } ?? true
@@ -524,6 +581,9 @@ public struct RoadRules: Sendable {
         public var speedingRelative = 0.05
         /// Over by this much (km/h) is a Warning, not a Caution.
         public var speedingWarning = 20.0
+        /// Over an assumed limit (from the road type, no sign seen) this much (km/h) is needed: the
+        /// real limit may well be higher (13 Dec: 54 in an assumed 50 marked false).
+        public var speedingAssumed = 10.0
         /// Red light: deceleration needed to stop before it that counts (m/s²), speeds and range.
         public var redLightDecel = 1.5
         public var redLightMinSpeed = 20 / 3.6
@@ -571,7 +631,8 @@ public struct RoadRules: Sendable {
 
         if let limit = road.speedLimit, w.ego.speed != nil {
             let kmh = v * 3.6, over = kmh - Double(limit)
-            if over > max(c.speedingAbsolute, c.speedingRelative * Double(limit)) {
+            let tolerance = road.limitAssumed ? c.speedingAssumed : max(c.speedingAbsolute, c.speedingRelative * Double(limit))
+            if over > tolerance {
                 // An assumed (default) limit may be wrong: never more than a Caution.
                 let level: AlertLevel = over >= c.speedingWarning && !road.limitAssumed ? .warning : .caution
                 out.append(hazard(.speeding, level, over))

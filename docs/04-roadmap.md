@@ -150,6 +150,13 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   3–5 m/s for under a second, the driver not slowing; for 5 the box didn't grow (ground distance
   jumping over bumps). Now the box width must also show closing > 1.5 m/s over the short window
   (`WorldObject.sizeClosing`, "tcw"). False lead braking 7 → 4 of 19 (fcw 3 → 1), scenarios unchanged.
+  Speeding (14 Dec): of the 12 false alerts left, 6 came from limit signs with a plate under them
+  (exit arrows ↗ under 60s; checked on crops). A limit sign with a wide plate (aspect ≥ 1.4, about its
+  width) directly under it in half its readings is not applied; a square plate (blue minimum-speed
+  disc under an 80) doesn't count. A posted limit also ends 30 m past a yield or STOP sign on our
+  side (within 10 m right), as after a turn: a 30 before a yield was kept for 20 s. Assumed limits
+  need 10 km/h over. False 12 → 7 of 24, real 2/2. Left: an 80 with a minimum-50 disc (VCI-like
+  road) at 85 km/h, which is over the sign; and 40/60s read while going 6–10 over just after them.
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

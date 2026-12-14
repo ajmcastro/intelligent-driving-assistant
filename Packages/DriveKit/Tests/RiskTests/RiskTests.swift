@@ -501,6 +501,54 @@ struct ScenarioRun {
         #expect(h.first { $0.kind == .speeding }?.level == .caution)
     }
 
+    /// Assumed limits need 10 km/h over; posted ones the usual few.
+    @Test func assumedLimitNeedsALargerOvershoot() {
+        func speeding(_ kmh: Double, assumed: Bool) -> Bool {
+            let w = WorldSnapshot(t: 0, ego: EgoState(t: 0, speed: kmh / 3.6, pitch: 0.03),
+                                  path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil)
+            return RoadRules().evaluate(RoadState(speedLimit: 50, limitAssumed: assumed), world: w, car: .cx5)
+                .contains { $0.kind == .speeding }
+        }
+        #expect(speeding(56, assumed: false))
+        #expect(!speeding(56, assumed: true))
+        #expect(speeding(62, assumed: true))
+    }
+
+    /// Drives past a limit sign (and anything with it) at 15 m/s, then 6 s more.
+    func passing(_ signs: [SignDetection], speed v: Double = 15) -> RoadState {
+        var tracker = RoadTracker()
+        var state = RoadState(), t = 0.0
+        for _ in 0..<3 {
+            state = tracker.update(RoadFrame(t: t, signs: signs), t: t, intrinsics: k, speed: v)
+            t += 0.2
+        }
+        while t < 10 {
+            state = tracker.update(nil, t: t, intrinsics: k, speed: v)
+            t += 0.1
+        }
+        return state
+    }
+
+    /// A wide plate under a limit sign (an exit's arrow) makes it someone else's; a square one (a
+    /// blue minimum-speed disc) doesn't.
+    @Test func limitWithAWidePlateUnderItIsNotApplied() {
+        let limit = sign(.speedLimit60)
+        func plate(aspect: Double) -> SignDetection {
+            let h = 0.03
+            return SignDetection(cls: .other, p: 0.8, pd: 0.7, x: limit.x, y: limit.y + limit.h + 0.003,
+                                 w: h * aspect * Double(k.height) / Double(k.width), h: h)
+        }
+        #expect(passing([limit]).speedLimit == 60)
+        #expect(passing([limit, plate(aspect: 1.9)]).speedLimit == nil)
+        #expect(passing([limit, plate(aspect: 1.0)]).speedLimit == 60)
+    }
+
+    /// A posted limit ends past the next junction's yield sign, as after a turn.
+    @Test func postedLimitEndsPastAYieldSign() {
+        let state = passing([sign(.speedLimit30), sign(.yield, x: 0.6)])
+        #expect(state.speedLimit == nil || state.limitAssumed)
+    }
+
     func world(speed kmh: Double, markings: [GroundMarking]) -> WorldSnapshot {
         WorldSnapshot(t: 10, ego: EgoState(t: 10, speed: kmh / 3.6, pitch: 0.03),
                       path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil, markings: markings)
