@@ -647,6 +647,21 @@ struct ScenarioRun {
         #expect(!kinds(marking(.crossing, near: 30, far: 34), kmh: 20).contains(.crossingAhead))
     }
 
+    /// Paint 10 m across with no crossing sign is lane arrows on a wide road, not a crossing; with
+    /// a crossing sign it counts.
+    @Test func wideCrossingNeedsASign() {
+        let wide = marking(.crossing, near: 20, far: 24, left: -5, right: 5)
+        let rules = RoadRules()
+        #expect(!rules.evaluate(RoadState(), world: world(speed: 50, markings: [wide]), car: .cx5)
+            .contains { $0.kind == .crossingAhead })
+        let signed = RoadState(signs: [SeenSign(id: 1, cls: .pedestrianCrossing, confirmed: 9, lastSeen: 9.5, distance: 25,
+                                                x: 0.7, y: 0.3, w: 0.03, h: 0.05)])
+        #expect(rules.evaluate(signed, world: world(speed: 50, markings: [wide]), car: .cx5)
+            .contains { $0.kind == .crossingAhead })
+        #expect(rules.evaluate(RoadState(), world: world(speed: 50, markings: [marking(.crossing, near: 20, far: 24)]), car: .cx5)
+            .contains { $0.kind == .crossingAhead })
+    }
+
     @Test func markingTrackerPlacesCrossingAndCarriesItUnderTheBonnet() throws {
         var tracker = MarkingTracker()
         let k = CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1280, height: 720)

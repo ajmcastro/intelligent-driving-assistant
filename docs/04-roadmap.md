@@ -167,6 +167,11 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   before the junction's light was in view (it was green). STOP signs now remind from 45 m, and green
   readings outnumbering red 2:1 count as a green junction. False 6 → 3 of 20, real 6/6. Left: STOP
   signs at red lights, which the labels count both ways (2 real, 1 false).
+  Crossings (14 Dec): 7 of the 9 false reminders were painted "crossings" with no crossing sign on
+  motorways and dual carriageways: lane arrows and dashes lined up across 8.3–11.7 m (real ones
+  without a sign ≤ 7.2 m). Paint wider than 8 m now needs a crossing sign. False 9 → 3 of 15, real
+  unchanged; 4 unlabelled reminders also removed, all lane arrows on checking. Left: crossing signs
+  read at 53–62 km/h with no crossing found (like a real one at 58 km/h).
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

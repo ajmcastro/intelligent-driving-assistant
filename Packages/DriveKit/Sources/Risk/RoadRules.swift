@@ -634,6 +634,10 @@ public struct RoadRules: Sendable {
         /// comes into view later, and a green one cancels the reminder (3 of the false STOP
         /// reminders on the first drives came from signs 52–58 m away, the light then green).
         public var stopMaxDistance = 45.0
+        /// Paint wider than this (m) taken for a crossing, with no crossing sign, isn't one: lane
+        /// arrows and dashes lined up across a multi-lane road (all 7 false painted-crossing
+        /// reminders on the first drives were 8.3–11.7 m wide; real ones without a sign ≤ 7.2 m).
+        public var crossingMaxWidth = 8.0
         /// A STOP sign counts only when it stood this far (m) right of the camera, or just left of
         /// it (as `RoadTracker.Config.ourSide`, which gates the STOP-line reminder).
         public var stopSide = -2.0...6.0
@@ -711,7 +715,9 @@ public struct RoadRules: Sendable {
         }
         // A crossing painted ahead, reached within a few seconds.
         var crossingHazard = green
-        if !green, let x = crossings.first, v >= c.crossingMarkingSpeed, (x.near - car.cameraBehindBumper) / v < c.crossingTime {
+        let crossingSign = road.signs.contains { $0.cls == .pedestrianCrossing || $0.cls == .children }
+        if !green, let x = crossings.first, v >= c.crossingMarkingSpeed, (x.near - car.cameraBehindBumper) / v < c.crossingTime,
+           crossingSign || x.right - x.left < c.crossingMaxWidth {
             out.append(hazard(.crossingAhead, .info, distance: x.near - car.cameraBehindBumper, v * 3.6))
             crossingHazard = true
         }
