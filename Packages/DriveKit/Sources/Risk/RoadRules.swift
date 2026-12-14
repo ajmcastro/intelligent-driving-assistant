@@ -13,6 +13,9 @@ public struct SeenSign: Sendable, Codable, Equatable, Identifiable {
     public var distance: Double?
     /// Box when last seen (normalised), for the AR tag before it docks into the HUD.
     public var x: Double, y: Double, w: Double, h: Double
+    /// Of all its sightings, the sideways position (m, positive right of the camera) closest to
+    /// where signs for our road stand (`RoadTracker.Config.ourSide`).
+    public var lateral: Double?
 }
 
 /// The traffic light that applies to the car: roughly ahead, state confirmed over two frames.
@@ -113,6 +116,10 @@ public struct RoadTracker: Sendable {
         /// usually for an exit slip road (on the 13 Dec motorway stretch, 60/40 and 70/50 pairs
         /// for every exit). It applies only if the car slows to within `exitSlowTo` of it in
         /// `exitWatch` seconds after the sign; otherwise it is dropped.
+        /// Signs for our road stand this far (m) right of the camera, or just left of it. STOP
+        /// signs further out are for a side street or the far side of a junction: 12 of the 18
+        /// false STOP alerts on the first four drives; the 6 real ones came within 1.2–5.1 m.
+        public var ourSide = -2.0...6.0
         public var exitDrop = 30.0
         public var exitMinSpeed = 70.0
         public var exitSlowTo = 20.0
@@ -268,9 +275,12 @@ public struct RoadTracker: Sendable {
             cand.cx = cx
             cand.cy = cy
             let distance = s.distance(intrinsics: k)
+            let lateral = distance.map { (cx - k.cx / Double(k.width)) * Double(k.width) * $0 / k.fx }
             if let id = cand.confirmedID, let i = state.signs.firstIndex(where: { $0.id == id }) {
                 state.signs[i].lastSeen = t
                 state.signs[i].distance = distance
+                state.signs[i].lateral = closerToOurSide(state.signs[i].lateral, lateral)
+                if s.cls == .stop, onOurSide(state.signs[i].lateral) { state.stopSignSeen = t }
                 (state.signs[i].x, state.signs[i].y, state.signs[i].w, state.signs[i].h) = (s.x, s.y, s.w, s.h)
             } else if cand.confirmedID == nil, cand.count >= c.confirmations,
                       let i = state.signs.firstIndex(where: { $0.cls == s.cls }) {
@@ -280,10 +290,12 @@ public struct RoadTracker: Sendable {
                 cand.confirmedID = state.signs[i].id
                 state.signs[i].lastSeen = t
                 state.signs[i].distance = distance
+                state.signs[i].lateral = closerToOurSide(state.signs[i].lateral, lateral)
                 (state.signs[i].x, state.signs[i].y, state.signs[i].w, state.signs[i].h) = (s.x, s.y, s.w, s.h)
             } else if cand.confirmedID == nil, cand.count >= c.confirmations {
                 let seen = SeenSign(id: nextID, cls: s.cls, confirmed: t, lastSeen: t, distance: distance,
-                                    x: s.x, y: s.y, w: s.w, h: s.h)
+                                    x: s.x, y: s.y, w: s.w, h: s.h, lateral: lateral)
+                if s.cls == .stop, onOurSide(lateral) { state.stopSignSeen = t }
                 nextID += 1
                 cand.confirmedID = seen.id
                 state.signs.insert(seen, at: 0)
@@ -465,9 +477,19 @@ public struct RoadTracker: Sendable {
             // A new kind of road: its default limit replaces any earlier sign's.
             state.roadType = type
             setLimit(type.defaultLimit, assumed: true, t: t)
-        } else if cls == .stop {
-            state.stopSignSeen = t
         }
+    }
+
+    /// Is a sign at this sideways position (m) one for our road? Unknown counts as yes.
+    func onOurSide(_ lateral: Double?) -> Bool {
+        lateral.map { config.ourSide.contains($0) } ?? true
+    }
+
+    /// Of two sideways positions, the one closer to where our road's signs stand.
+    private func closerToOurSide(_ a: Double?, _ b: Double?) -> Double? {
+        guard let a, let b else { return a ?? b }
+        func off(_ x: Double) -> Double { max(0, config.ourSide.lowerBound - x, x - config.ourSide.upperBound) }
+        return off(b) < off(a) ? b : a
     }
 
     /// Integrates the heading and ends a sign's limit once the car has turned at a junction after it.
@@ -511,6 +533,9 @@ public struct RoadRules: Sendable {
         /// STOP and crossing signs: approach speed that warrants a reminder (m/s).
         public var stopSpeed = 30 / 3.6
         public var stopMaxDistance = 60.0
+        /// A STOP sign counts only when it stood this far (m) right of the camera, or just left of
+        /// it (as `RoadTracker.Config.ourSide`, which gates the STOP-line reminder).
+        public var stopSide = -2.0...6.0
         public var crossingSpeed = 50 / 3.6
         /// Crossings and stop lines seen on the road: reminder when this close in time (s) and
         /// above this speed; a STOP's line counts for this long after the sign (s).
@@ -590,7 +615,8 @@ public struct RoadRules: Sendable {
         }
         for s in road.signs where w.t - s.lastSeen < 1.5 {
             switch s.cls {
-            case .stop where !stopHazard && v >= c.stopSpeed && (s.distance ?? 0) < c.stopMaxDistance:
+            case .stop where !stopHazard && v >= c.stopSpeed && (s.distance ?? 0) < c.stopMaxDistance
+                && c.stopSide.contains(s.lateral ?? 0):
                 out.append(hazard(.stopAhead, .caution, distance: s.distance, v * 3.6))
                 stopHazard = true
             case .pedestrianCrossing where !crossingHazard && v >= c.crossingSpeed,

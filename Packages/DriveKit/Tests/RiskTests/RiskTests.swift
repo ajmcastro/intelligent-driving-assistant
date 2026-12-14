@@ -524,6 +524,22 @@ struct ScenarioRun {
             .contains { $0.kind == .stopAhead })
     }
 
+    /// A STOP sign far to the right (a side street's) or on the left (the far side of a junction)
+    /// is not ours: no reminder, and its stop line doesn't count either.
+    @Test func stopSignOnlyCountsBesideOurRoad() {
+        func seen(x: Double) -> RoadState {
+            var tracker = RoadTracker()
+            var s = RoadState()
+            for t in [9.8, 10.0] { s = tracker.update(RoadFrame(t: t, signs: [sign(.stop, x: x)]), t: t, intrinsics: k) }
+            return s
+        }
+        let ours = seen(x: 0.6), side = seen(x: 0.93), left = seen(x: 0.1)
+        #expect(ours.stopSignSeen != nil && side.stopSignSeen == nil && left.stopSignSeen == nil)
+        let w = world(speed: 50, markings: [])
+        #expect(RoadRules().evaluate(ours, world: w, car: .cx5).contains { $0.kind == .stopAhead })
+        #expect(!RoadRules().evaluate(side, world: w, car: .cx5).contains { $0.kind == .stopAhead })
+    }
+
     /// At a junction run by a green light (seen in the last few seconds), the STOP sign under it
     /// and the crossing need no reminder; once the light hasn't been seen for a while they do again.
     @Test func noStopOrCrossingReminderUnderAGreenLight() {

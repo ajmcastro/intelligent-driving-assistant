@@ -134,6 +134,10 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   labelled false speeding alerts stay 12 / 24. Still open: small overshoots (5–10 km/h) just after a
   sign that was for a slip road, and 80s read from signs 7–8 m to the left (other carriageway?). An
   arrow-plate class in the sign model would settle the slip-road case.
+  STOP (14 Dec): 18 of 20 false STOP reminders were still given. 12 were signs of side streets or of the
+  far side of a junction: at their closest still > 6 m to the right, or on the left. Fix: a STOP sign
+  (and the stop line after it) counts only when it stands between 2 m left and 6 m right of the camera
+  (`SeenSign.lateral`). False 18 → 6, real 6/6 kept (they came within 1.2–5.1 m).
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the
