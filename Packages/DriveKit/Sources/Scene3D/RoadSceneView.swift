@@ -151,7 +151,7 @@ enum RoadSceneBuilder {
             let size = o.cls.typicalSize
             let length = Float(min(size.length, 14))
             let target = SIMD3<Float>(phone.x + Float(o.lateral), 0, phone.z - Float(o.distance) - length / 2)
-            let key = "\(o.cls.rawValue)|\(o.severity?.rawValue ?? -1)|\(o.coasting)|\(o.isLead)"
+            let key = "\(o.cls.rawValue)|\(o.severity?.rawValue ?? -1)|\(o.coasting)|\(o.isLead)|\(o.braking)"
             if let e = container.findEntity(named: name), var c = e.components[TrackedObjectComponent.self] {
                 c.target = target
                 e.components.set(c)
@@ -191,10 +191,13 @@ enum RoadSceneBuilder {
             cabin.position = [0, 0.18 + h * 0.5 + h * 0.17, l * 0.06]
             root.addChild(body)
             root.addChild(cabin)
+            addLamps(to: root, width: w, height: 0.18 + h * 0.42, rear: l / 2,
+                     centre: [0, 0.18 + h * 0.5 + h * 0.34, l * 0.06 + l * 0.26])
         case .bus, .truck, .train:
             let body = ModelEntity(mesh: .generateBox(width: w, height: h - 0.35, depth: l, cornerRadius: 0.2))
             body.position = [0, 0.35 + (h - 0.35) / 2, 0]
             root.addChild(body)
+            addLamps(to: root, width: w, height: 0.8, rear: l / 2, centre: nil)
         case .person, .animal:
             let body = ModelEntity(mesh: .generateBox(width: Float(s.width), height: h, depth: Float(s.length),
                                                       cornerRadius: Float(min(s.width, s.length)) * 0.45))
@@ -216,6 +219,31 @@ enum RoadSceneBuilder {
         return root
     }
 
+    static let lampName = "lamp"
+    static let glowName = "brake-glow"
+
+    /// Rear lamps facing the camera (the object's +z face): two at the corners and, on cars, the
+    /// centre high-mounted one above the rear window.
+    static func addLamps(to root: Entity, width w: Float, height y: Float, rear z: Float, centre: SIMD3<Float>?) {
+        for side: Float in [-1, 1] {
+            let lamp = ModelEntity(mesh: .generateBox(width: 0.32, height: 0.13, depth: 0.04, cornerRadius: 0.03))
+            lamp.name = lampName
+            lamp.position = [side * (w / 2 - 0.22), y, z + 0.015]
+            root.addChild(lamp)
+        }
+        // Red glow on the road behind the car while it brakes, visible from far.
+        let glow = ModelEntity(mesh: .generatePlane(width: w + 0.4, depth: 2.2, cornerRadius: 0.9))
+        glow.name = glowName
+        glow.position = [0, 0.02, z + 1.2]
+        root.addChild(glow)
+        if let c = centre {
+            let bar = ModelEntity(mesh: .generateBox(width: 0.42, height: 0.06, depth: 0.04, cornerRadius: 0.02))
+            bar.name = lampName
+            bar.position = c
+            root.addChild(bar)
+        }
+    }
+
     static func style(_ e: Entity, _ o: RoadScene.Object, theme: DriveTheme) {
         let color = PlatformColor(theme.color(for: o))
         let alerted = (o.severity ?? .neutral) >= .caution
@@ -226,8 +254,22 @@ enum RoadSceneBuilder {
         m.emissiveColor = .init(color: color)
         m.emissiveIntensity = alerted ? 1.4 : 0.35
         if o.coasting { m.blending = .transparent(opacity: 0.45) }
-        for case let model as ModelEntity in e.children where model.name != "pad" {
+        for case let model as ModelEntity in e.children where !["pad", lampName, glowName].contains(model.name) {
             model.model?.materials = [m]
+        }
+        // Brake lamps: bright and unlit (they glow) when the car ahead brakes, else a dim tail red.
+        var lamp = UnlitMaterial(color: o.braking ? PlatformColor(red: 1, green: 0.12, blue: 0.1, alpha: 1)
+                                                  : PlatformColor(red: 0.35, green: 0.04, blue: 0.04, alpha: 1))
+        if o.coasting { lamp.blending = .transparent(opacity: 0.45) }
+        for case let model as ModelEntity in e.children where model.name == lampName {
+            model.model?.materials = [lamp]
+            model.scale = o.braking ? [1.5, 1.9, 1] : [1, 1, 1]
+        }
+        if let glow = e.findEntity(named: glowName) as? ModelEntity {
+            var g = UnlitMaterial(color: PlatformColor(red: 1, green: 0.1, blue: 0.08, alpha: 1))
+            g.blending = .transparent(opacity: 0.32)
+            glow.model?.materials = [g]
+            glow.isEnabled = o.braking && !o.coasting
         }
         if let pad = e.findEntity(named: "pad") as? ModelEntity {
             var p = UnlitMaterial(color: color)

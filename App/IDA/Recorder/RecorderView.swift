@@ -131,7 +131,20 @@ struct RecorderView: View {
 
     private var show3D: Bool { main3D && !model.savesPower }
 
-    private var liveScene: RoadScene? { model.perception.enabled && isFresh ? model.drive.scene : nil }
+    private var liveScene: RoadScene? {
+        #if targetEnvironment(simulator)
+        // No camera in the Simulator: a sample scene to check the 3D view (car ahead braking).
+        if RecorderModel.fakeCamera, model.isRecording {
+            return RoadScene(objects: [
+                RoadScene.Object(id: 1, cls: .car, distance: 14, lateral: 0.1, halfWidth: 0.9, rangeRate: -2,
+                                 inPath: true, isLead: true, braking: true),
+                RoadScene.Object(id: 2, cls: .car, distance: 22, lateral: -3.4, halfWidth: 0.9),
+                RoadScene.Object(id: 3, cls: .bus, distance: 35, lateral: 3.5, halfWidth: 1.25, braking: true),
+            ], egoSpeed: 12, cameraHeight: app.selectedCar.cameraHeight, pitch: app.selectedCar.pitch)
+        }
+        #endif
+        return model.perception.enabled && isFresh ? model.drive.scene : nil
+    }
 
     /// Picture-in-picture: the 3D scene over the camera, or the camera over the 3D scene. Tap to swap.
     /// This is only the panel's frame, label and tap area; `videoLayers` draws the picture in it.

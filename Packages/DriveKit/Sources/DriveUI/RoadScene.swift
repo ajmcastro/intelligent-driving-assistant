@@ -23,10 +23,13 @@ public struct RoadScene: Sendable, Equatable {
         public var coasting: Bool
         /// Set when the object is the subject of an alert.
         public var severity: Severity?
+        /// Its brake lamps read as lit (M4).
+        public var braking: Bool
 
         public init(id: Int, cls: ObjectClass, distance: Double, lateral: Double, halfWidth: Double,
                     rangeRate: Double = 0, ttc: Double? = nil, inPath: Bool = false, isLead: Bool = false,
-                    coasting: Bool = false, severity: Severity? = nil) {
+                    coasting: Bool = false, severity: Severity? = nil, braking: Bool = false) {
+            self.braking = braking
             self.id = id
             self.cls = cls
             self.distance = distance
