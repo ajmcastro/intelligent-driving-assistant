@@ -443,6 +443,14 @@ recorded and with model-read road. DTLD could still be added to the training dat
    alerts from about 40 m.
 7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,
    turn-signal blink on 3D vehicles (done 14 Dec).
+   Predicted-path ribbons, first version (14 Dec): `RoadScene.predictedPath` gives where a road user
+   will be over the next 2 s (people, animals) or 1.5 s (riders, vehicles) at its current speed, over
+   the ground (our speed plus its range rate forward, its sideways speed without our turning). Only for
+   things moving sideways at ≥ 0.5 m/s within 40 m: people, animals and riders anywhere; vehicles moving
+   towards our path from within 4.5 m of it, or that an alert is about. Drawn in the 3D view as a fading
+   arrow on the road in the object's colour (one shared mesh, turned and stretched, so nothing is
+   built while driving). Checked with an offscreen render (`IDA_RENDER_DIR=<dir> swift test --filter
+   RenderSnapshot`); in the Simulator the 3D panel lags the video by seconds, so not judged there.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

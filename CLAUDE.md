@@ -84,7 +84,8 @@ uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp 
   unless someone steps out fast at the kerb); `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
   (design system, HUD components, `DetectionOverlay`, `WorldOverlay` AR v2, `AlertPill`, `EdgeGlow`,
   `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk), `Scene3D` (RealityKit car/phone
-  scene and `RoadSceneView`, the 3D chase view; `CarModel` loads a bought car model
+  scene and `RoadSceneView`, the 3D chase view, with M4 predicted-path arrows from `RoadScene.predictedPath`;
+  `IDA_RENDER_DIR=<dir> swift test --filter RenderSnapshot` renders it to a PNG offscreen; `CarModel` loads a bought car model
   from `App/IDA/CarModels/car-<id>.usdz` when present, made by `tools/blender/export_car.py`, see
   `models/README.md`; otherwise `StylisedCar` builds one). CLIs `ida-replay`, `ida-anonymize` are macOS.
 - The app's `PerceptionModel` (`App/IDA/Perception/`) wraps the engine for SwiftUI; the camera queue

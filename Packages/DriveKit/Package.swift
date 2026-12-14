@@ -59,6 +59,7 @@ let package = Package(
         .testTarget(name: "PerceptionTests", dependencies: ["DriveCore", "Perception"]),
         .testTarget(name: "TrackingTests", dependencies: ["DriveCore", "Tracking"]),
         .testTarget(name: "RiskTests", dependencies: ["DriveCore", "Tracking", "WorldModel", "Risk", "Replay"]),
+        .testTarget(name: "Scene3DTests", dependencies: ["DriveCore", "DriveUI", "Scene3D"]),
     ],
     swiftLanguageModes: [.v6]
 )

@@ -139,7 +139,9 @@ final class DriveModel {
                                  case .right: .right
                                  case .hazard: .hazard
                                  }
-                             })
+                             },
+                             // Over the ground: turning sweeps everything sideways by yaw rate × distance.
+                             lateralRate: o.lateralRate.map { $0 + s.ego.yawRate * o.distance })
         }
         // The path takes the colour of an alert on something in it.
         let pathSeverity = out.alerts.active

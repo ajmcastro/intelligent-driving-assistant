@@ -28,12 +28,16 @@ public struct RoadScene: Sendable, Equatable {
         /// Turn signal or hazard lights blinking (M4).
         public var signal: Signal?
 
+        /// Sideways speed (m/s, positive right), when tracked long enough to know.
+        public var lateralRate: Double?
+
         public enum Signal: Sendable, Equatable { case left, right, hazard }
 
         public init(id: Int, cls: ObjectClass, distance: Double, lateral: Double, halfWidth: Double,
                     rangeRate: Double = 0, ttc: Double? = nil, inPath: Bool = false, isLead: Bool = false,
                     coasting: Bool = false, severity: Severity? = nil, braking: Bool = false,
-                    signal: Signal? = nil) {
+                    signal: Signal? = nil, lateralRate: Double? = nil) {
+            self.lateralRate = lateralRate
             self.signal = signal
             self.braking = braking
             self.id = id
@@ -161,6 +165,31 @@ public struct RoadScene: Sendable, Equatable {
     }
 
     public var lead: Object? { objects.first(where: \.isLead) }
+
+    /// Where a road user is heading (M4): points every 0.25 s over the next 2 s (people and
+    /// animals) or 1.5 s (riders and vehicles), as offsets in metres from where it is now,
+    /// forward along the road and sideways (right positive). The road's frame, not our moving
+    /// car's: someone crossing draws a line across the road. Only for things moving sideways
+    /// (≥ 0.5 m/s) that matter: people, animals and riders anywhere within 40 m; vehicles moving
+    /// towards our path from beside it, or that an alert is about (a cut-in).
+    public func predictedPath(_ o: Object) -> [SIMD2<Double>]? {
+        guard !o.coasting, o.distance < 40, let rate = o.lateralRate, abs(rate) >= 0.5 else { return nil }
+        let walks = o.cls == .person || o.cls == .animal
+        let rides = o.cls == .bicycle || o.cls == .motorcycle
+        if !walks && !rides {
+            guard o.cls.isGrounded else { return nil }
+            let offset = o.lateral - pathCentre(at: o.distance)
+            let towards = offset * rate < 0 && abs(offset) < 4.5
+            guard towards || (o.severity ?? .neutral) >= .caution else { return nil }
+        }
+        // Over the ground: our speed plus how fast the gap changes. People's range rate is noisy
+        // and they mostly cross, so their forward speed is capped at a brisk walk.
+        var forward = (egoSpeed ?? 0) + o.rangeRate
+        if walks { forward = max(-2.5, min(2.5, forward)) }
+        let side = max(-4, min(4, rate))
+        let horizon = walks ? 2.0 : 1.5
+        return stride(from: 0.0, through: horizon + 0.001, by: 0.25).map { SIMD2(forward * $0, side * $0) }
+    }
 
     /// The ego lane's centre at z when both lines are seen.
     public func laneCentre(at z: Double) -> Double? {

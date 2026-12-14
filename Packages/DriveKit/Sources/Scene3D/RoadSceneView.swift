@@ -168,6 +168,9 @@ enum RoadSceneBuilder {
                 style(e, o, theme: theme)
                 container.addChild(e)
             }
+            if let e = container.findEntity(named: name) {
+                updateRibbon(e, o, path: scene.predictedPath(o), length: length, theme: theme)
+            }
         }
         for child in container.children where !seen.contains(child.name) {
             child.removeFromParent()
@@ -305,6 +308,51 @@ enum RoadSceneBuilder {
             pad.isEnabled = o.isLead || alerted
         }
     }
+
+    // MARK: - Predicted paths (M4)
+
+    static let ribbonName = "ribbon"
+
+    /// A fading arrow on the road from the object towards where it will be (`RoadScene.predictedPath`),
+    /// a child of the object so it moves with it. The path is straight (constant speed), so one unit
+    /// arrow mesh is shared and only turned and stretched: no meshes are built while driving.
+    static func updateRibbon(_ e: Entity, _ o: RoadScene.Object, path: [SIMD2<Double>]?, length _: Float,
+                             theme: DriveTheme) {
+        let old = e.findEntity(named: ribbonName) as? ModelEntity
+        // Scene frame: sideways is +x, forward is −z.
+        let end = path?.last.map { SIMD3<Float>(Float($0.y), 0, -Float($0.x)) } ?? .zero
+        let reach = simd_length(end)
+        guard reach > 0.3, let mesh = unitArrow, let tex = fadeTexture(near: 0.9, far: 0.35) else {
+            old?.removeFromParent()
+            return
+        }
+        let ribbon: ModelEntity
+        if let old {
+            ribbon = old
+        } else {
+            ribbon = ModelEntity(mesh: mesh)
+            ribbon.name = ribbonName
+            e.addChild(ribbon)
+        }
+        let key = "\(o.severity?.rawValue ?? -1)|\(o.cls.rawValue)"
+        if ribbon.components[PathKeyComponent.self]?.key != key {
+            ribbon.components.set(PathKeyComponent(key: key))
+            ribbon.model?.materials = [faded(PlatformColor(theme.color(for: o)), tex)]
+        }
+        let width: Float = o.cls == .person || o.cls == .animal ? 1.0 : 0.9
+        ribbon.transform = Transform(scale: [width, 1, reach], rotation: simd_quatf(from: [0, 0, -1], to: end / reach),
+                                     translation: [0, 0.06, 0])  // above the ego path (0.02)
+    }
+
+    /// An arrow 1 m wide and 1 m long on the ground, from the origin towards −z: a shaft, then a
+    /// head 1.8 wide over the last 30 %. `u` runs along it for the fade.
+    static let unitArrow: MeshResource? = {
+        var rows: [(SIMD3<Float>, SIMD3<Float>, Float)] = []
+        for (z, w) in [(Float(0), Float(0.5)), (0.7, 0.5), (0.7, 0.9), (1, 0.02)] {
+            rows.append(([-w, 0, -z], [w, 0, -z], z))
+        }
+        return strip(rows)
+    }()
 
     // MARK: - Ego path
 
