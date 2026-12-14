@@ -41,7 +41,9 @@ public enum SessionRiskRunner {
                 let standing = standstill.update(session.location(at: frame.t), at: frame.t)
                 let rates = AnalysisRates.live(thermal: heat, standing: standing)
                 guard pacer.detect.due(frame.t, rate: rates.detect) else { continue }
-                if !pacer.lanes.due(frame.t, rate: rates.lanes) {
+                // A recording made on a hot phone has lane reads on only some frames: pace those,
+                // or the pacer spends its turn on a frame the phone never read.
+                if road?.lanesRead == false || !pacer.lanes.due(frame.t, rate: rates.lanes) {
                     road?.lanes = []
                     road?.markings = nil
                     road?.drivable = nil

@@ -98,6 +98,21 @@ public struct MarkingTracker: Sendable {
                     && abs(markings[i].near - g.near) < tolerance
                     && min(markings[i].right, g.right) > max(markings[i].left, g.left)
             }.min { abs(markings[$0].near - g.near) < abs(markings[$1].near - g.near) }
+            // The same paint is read as a crossing when its far edge is found and as a stop line
+            // when not: a stop-line reading at a crossing's near edge also counts for the crossing,
+            // and a new crossing takes over the sightings of a stop line at its near edge. Otherwise
+            // its sightings split between two markings and, at the lane model's live rate, it was
+            // often not confirmed in time (crossing reminders 23 → 18 of 24 at nominal heat).
+            let twin = markings.indices.first { i in
+                markings[i].kind != g.kind && !matched.contains(markings[i].id)
+                    && abs(markings[i].near - g.near) < tolerance
+                    && min(markings[i].right, g.right) > max(markings[i].left, g.left)
+            }
+            if g.kind == .stopLine, let j = twin, markings[j].kind == .crossing {
+                markings[j].sightings += 1
+                markings[j].lastSeen = t
+                matched.insert(markings[j].id)
+            }
             if let i = best {
                 let a = c.alpha
                 var o = markings[i]
@@ -111,8 +126,9 @@ public struct MarkingTracker: Sendable {
                 markings[i] = o
                 matched.insert(o.id)
             } else {
+                let earlier = g.kind == .crossing ? twin.map { markings[$0].sightings } ?? 0 : 0
                 let o = GroundMarking(id: nextID, kind: g.kind, near: g.near, far: g.far, left: g.left, right: g.right,
-                                      p: m.p, lastSeen: t, sightings: 1)
+                                      p: m.p, lastSeen: t, sightings: 1 + earlier)
                 nextID += 1
                 markings.append(o)
                 matched.insert(o.id)

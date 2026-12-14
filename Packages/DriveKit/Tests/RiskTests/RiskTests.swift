@@ -592,6 +592,31 @@ struct ScenarioRun {
         #expect(g?.kind == .stopLine)
     }
 
+    /// A crossing whose far edge is missed on alternate reads is seen as a stop line then: the two
+    /// readings together confirm it.
+    @Test func crossingReadAlsoAsAStopLineIsConfirmed() {
+        var tracker = MarkingTracker()
+        let k = CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1280, height: 720)
+        let h = 1.3, pitch = 0.0
+        func row(_ z: Double) -> Double {
+            Geometry.project(x: 0, y: h, z: z, pitch: pitch, intrinsics: k)!.y / Double(k.height)
+        }
+        func frame(_ near: Double, far: Bool) -> RoadFrame {
+            RoadFrame(t: 0, markings: [RoadMarking(kind: far ? .crossing : .stopLine, p: 0.8,
+                                                   near: [[0.2, row(near)], [0.8, row(near)]],
+                                                   far: far ? [[0.3, row(near + 4)], [0.7, row(near + 4)]] : nil)])
+        }
+        // Stop line, crossing: confirmed as a crossing on its first crossing reading.
+        _ = tracker.update(frame(20, far: false), t: 0, speed: 10, cameraHeight: h, pitch: pitch, intrinsics: k)
+        var out = tracker.update(frame(19, far: true), t: 0.1, speed: 10, cameraHeight: h, pitch: pitch, intrinsics: k)
+        #expect(out.contains { $0.kind == .crossing })
+        // Crossing, stop line: the stop-line reading confirms the crossing.
+        tracker.reset()
+        _ = tracker.update(frame(20, far: true), t: 0, speed: 10, cameraHeight: h, pitch: pitch, intrinsics: k)
+        out = tracker.update(frame(19, far: false), t: 0.1, speed: 10, cameraHeight: h, pitch: pitch, intrinsics: k)
+        #expect(out.contains { $0.kind == .crossing })
+    }
+
     @Test func townScenarioWarnsSpeedingAndCrossingThenRaisesLimit() throws {
         let b = DemoSessionBuilder.scenario(.town)
         let run = ScenarioRun(b)

@@ -138,6 +138,14 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   far side of a junction: at their closest still > 6 m to the right, or on the left. Fix: a STOP sign
   (and the stop line after it) counts only when it stands between 2 m left and 6 m right of the camera
   (`SeenSign.lateral`). False 18 → 6, real 6/6 kept (they came within 1.2–5.1 m).
+  Crossings when hot (14 Dec): reminders kept at nominal / serious / critical heat were 18 / 12 / 2 of
+  24 (23 at full rate). The same paint is read as a crossing when its far edge is found and as a
+  stop line when not, and the two split its sightings; now a stop-line read at a crossing's near edge
+  counts for it. Crossings get their own 6 s cooldown (two real ones 12 s apart on 13 Dec), and
+  `ida-replay --heat` paces only frames the phone read lanes on. Now 23 / 22 / 10 of 24; one found
+  crossing (13 Dec 1439 s, zebra and sign) wasn't reminded before. Critical heat still loses most.
+  Lane departure and following too close: no measurable cue separates the labelled real from false
+  ones (lane changes look like drifts without the indicator); both are silent Cautions, kept as is.
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

@@ -64,6 +64,9 @@ public struct AlertEngine: Sendable {
         public var speedingPersist = 2.0
         /// Seconds before the same road alert (speeding, stop, crossing, lane) may repeat.
         public var roadCooldown = 15.0
+        /// Crossings come close together in town (13 Dec: two 12 s apart); a crossing passed can't
+        /// remind again, so the next one may come sooner.
+        public var crossingCooldown = 6.0
         public var minDisplay = 1.5
         public var release = 0.7
         public var cooldown = 4.0
@@ -174,7 +177,8 @@ public struct AlertEngine: Sendable {
                 active[key] = nil
                 let cooldown = switch key.kind {
                 case .shortHeadway: config.headwayCooldown
-                case .speeding, .stopAhead, .crossingAhead, .laneDeparture: config.roadCooldown
+                case .crossingAhead: config.crossingCooldown
+                case .speeding, .stopAhead, .laneDeparture: config.roadCooldown
                 default: config.cooldown
                 }
                 cooldownUntil[key] = t + cooldown
