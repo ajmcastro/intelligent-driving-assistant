@@ -158,6 +158,15 @@ public struct RiskRules: Sendable {
         public var brakeNeeded = 5.0
         public var fcwReaction = 1.0
         public var brakeReaction = 0.5
+        /// A vehicle we are not sure is oncoming can't close much faster than we drive (m/s): more
+        /// is a measuring error (it would be reversing towards us).
+        public var closingOverSpeed = 0.5
+        /// Something whose sideways drift takes it this far clear of our path (m, beyond the
+        /// alerting gap) by the time we would reach it is passed, not hit: parked cars, buses at
+        /// stops, people on the pavement, a car crossing ahead.
+        public var passClearMargin = 0.3
+        /// Looking no further ahead than this (s) for that.
+        public var passHorizon = 3.0
 
         public init() {}
     }
@@ -181,8 +190,34 @@ public struct RiskRules: Sendable {
         // it is close enough for the bend not to matter.
         if closing > 0.75 * v, abs(w.path.curvature) * o.distance * o.distance / 2 > 1 { return false }
         guard closing > v + config.oncomingMargin else { return true }
-        return (o.age ?? .infinity) >= 2 * config.minAge && abs(w.path.curvature) < 0.005
+        return oncoming(o, w)
+    }
+
+    /// Coming towards us squarely in a straight path (its closing speed may then exceed ours).
+    func oncoming(_ o: WorldObject, _ w: WorldSnapshot) -> Bool {
+        -o.rangeRate > (w.ego.speed ?? 0) + config.oncomingMargin
+            && (o.age ?? .infinity) >= 2 * config.minAge && abs(w.path.curvature) < 0.005
             && abs(o.lateral - w.path.centre(at: o.distance)) < 0.6
+    }
+
+    /// Closing speed to believe: the range filter's, but no more than the plain distance trend
+    /// (over the last second, or a shorter window for a braking car ahead), and for vehicles not
+    /// much more than our own speed. On the first drives the filter's figure overshot after a
+    /// few jumpy distances (nose dipping, bumps) and gave most false collision alerts.
+    func closing(_ o: WorldObject, _ w: WorldSnapshot, short: Bool = false) -> Double {
+        var c = -o.rangeRate
+        if let trend = short ? o.shortTrendClosing : o.trendClosing { c = min(c, trend) }
+        if o.isVehicle, !oncoming(o, w) { c = min(c, (w.ego.speed ?? 0) + config.closingOverSpeed) }
+        return c
+    }
+
+    /// Will its sideways drift take it clear of our path before we get there?
+    func passesClear(_ o: WorldObject, _ w: WorldSnapshot, in t: Double) -> Bool {
+        guard let rate = o.lateralRate else { return false }
+        var later = o
+        later.lateral += rate * min(t, config.passHorizon)
+        let standing = (w.ego.speed ?? 0) + o.rangeRate < config.standingSpeed
+        return WorldModel.pathGap(later, path: w.path) > (standing ? config.standingGap : config.movingGap) + config.passClearMargin
     }
 
     /// Squarely enough in our path to alert for (see `movingGap`).
@@ -198,13 +233,16 @@ public struct RiskRules: Sendable {
         guard speed >= c.minSpeed else { return out }
 
         for o in w.objects where o.inPath && o.distanceStd / o.distance < c.maxRelStd && reliable(o, w) {
-            let closing = -o.rangeRate
+            let closing = closing(o, w)
             let gap = max(0.1, o.distance - car.cameraBehindBumper)
             func hazard(_ kind: HazardKind, _ level: AlertLevel, _ value: Double) -> Hazard {
                 Hazard(kind: kind, level: level, objectID: o.id, cls: o.cls, distance: gap, ttc: o.ttc,
                        side: o.side, value: value)
             }
-            guard closing > c.minClosing, let ttc = o.ttc else { continue }
+            // The calmer of the model's time to collision and the one from the believed closing speed.
+            guard closing > c.minClosing, let modelTTC = o.ttc else { continue }
+            let ttc = max(modelTTC, gap / closing)
+            if passesClear(o, w, in: ttc) { continue }
             // Deceleration needed to match the object's speed before reaching it: v² / 2s.
             let needed = closing * closing / (2 * gap)
             // Already braking hard enough to stop short: the driver has seen it.
@@ -229,7 +267,7 @@ public struct RiskRules: Sendable {
             // A braking lead car shows first as fast closing while following closely: range noise
             // hides acceleration for about a second, closing speed much less (brake lights, M4, will
             // add an earlier cue). Clearly significant deceleration also counts.
-            let closing = -lead.rangeRate
+            let closing = closing(lead, w, short: true)
             // Where we will be after one second of reaction time, if it keeps braking as measured
             // (beyond what brakes can do, the figure is box jitter and is left out).
             let braking = lead.rangeAccel > -c.maxRealAccel ? max(0, -lead.rangeAccel) : 0
@@ -239,11 +277,11 @@ public struct RiskRules: Sendable {
             // not be braking enough already.
             let driving = speed - closing > 2
             let handled = w.ego.accel.map { -$0 > 1 && -$0 > closing * closing / (2 * gap) } ?? false
-            let closingFast = -lead.rangeRate > c.leadClosingSpeed && (lead.headway ?? 99) < c.leadClosingHeadway
-            let decelerating = lead.significantClosingAccel < c.leadBrakeAccel && lead.rangeRate < -1.5
+            let closingFast = closing > c.leadClosingSpeed && (lead.headway ?? 99) < c.leadClosingHeadway
+            let decelerating = lead.significantClosingAccel < c.leadBrakeAccel && closing > 1.5
                 && lead.rangeAccel > -c.maxRealAccel && (lead.age ?? .infinity) >= 1
             if closingFast || decelerating, matters, driving, !handled, lead.ttc != nil,
-               lead.distance < c.leadBrakeMaxDistance {
+               lead.distance < c.leadBrakeMaxDistance, !passesClear(lead, w, in: gap / max(closing, 0.1)) {
                 // Close behind a braking car there is little time: Warning (with tone), else Caution.
                 let close = (lead.headway ?? 99) < 2 || (lead.ttc ?? 99) < 4
                 out.append(Hazard(kind: .leadBraking, level: close ? .warning : .caution, objectID: lead.id, cls: lead.cls,

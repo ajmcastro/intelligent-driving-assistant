@@ -113,6 +113,15 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   arrow far more often than surely as a disc is a turn arrow (`RoadTracker` turn hints, from every
   detection), a lone guessed turn arrow gives no red, and a green straight-on arrow beats a red disc.
   Red-light false alarms 9 → 6, real ones 6/6 kept. The other 6 (older drives) read surely as discs.
+  Collision alerts (14 Dec): most false forward-collision and lead-braking alerts came from the range
+  filter's closing speed overshooting after a few jumpy distances (nose dipping, bumps), and from things
+  we drove past (parked cars, buses at stops, people on the pavement, a bus crossing ahead). Fix: the
+  closing speed is capped by the plain distance trend (1 s; 0.4 s for a braking car ahead, so the
+  lead-braking scenario still warns ≥ 1.5 s ahead on all 30 noise seeds) and, for a vehicle not surely
+  oncoming, by our own speed + 0.5 m/s; an object whose sideways drift clears our path before we reach it
+  doesn't alert (`WorldObject.trendClosing`, `lateralRate`). False alarms: fcw 21 → 3, lead braking
+  19 → 7, brake 2 → 0; no new collision alerts anywhere on the four drives. No real collision alert was
+  labelled yet, so missed ones can't be counted.
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

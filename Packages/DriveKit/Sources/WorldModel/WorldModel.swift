@@ -31,6 +31,10 @@ public struct WorldModel: Sendable {
         public var gateSigma = 5.0
         /// Box growth is fitted over this window (s).
         public var scaleWindow = 0.8
+        /// Window (s) for the plain distance trend and sideways drift (`WorldObject.trendClosing`).
+        public var trendWindow = 1.0
+        /// Shorter window for a braking car ahead, where the longer one lags too much.
+        public var shortTrendWindow = 0.4
         /// Objects farther than this are ignored.
         public var maxDistance = 150.0
 
@@ -68,6 +72,8 @@ public struct WorldModel: Sendable {
         var learnedRelStd = 1.0
         /// Slowly varying error of the latest measurement (m).
         var bias = 0.0
+        /// Measured distance and lateral position over the last `trendWindow` seconds.
+        var history: [(t: Double, d: Double, x: Double)] = []
     }
 
     /// One distance measurement: value, total error (for weighting) and frame-to-frame jitter.
@@ -205,6 +211,23 @@ public struct WorldModel: Sendable {
         guard d > 0.5, d < config.maxDistance else { return nil }
 
         let lateral = (box.x + box.w / 2 - k.cx / W) * W * d / k.fx
+        var trendClosing: Double?, shortTrendClosing: Double?, lateralRate: Double?
+        if let f = fused, track.isUpdated {
+            let x = (box.x + box.w / 2 - k.cx / W) * W * f.d / k.fx
+            st.history.removeAll { ego.t - $0.t > config.trendWindow || $0.t > ego.t }
+            st.history.append((ego.t, f.d, x))
+            states[track.id] = st
+        }
+        if st.history.count >= 5, let first = st.history.first, let last = st.history.last,
+           last.t - first.t >= 0.5 * config.trendWindow {
+            trendClosing = -Self.slope(st.history.map { ($0.t, $0.d) })
+            lateralRate = Self.slope(st.history.map { ($0.t, $0.x) })
+        }
+        let recent = st.history.filter { ego.t - $0.t <= config.shortTrendWindow }
+        if recent.count >= 4, let first = recent.first, let last = recent.last,
+           last.t - first.t >= 0.5 * config.shortTrendWindow {
+            shortTrendClosing = -Self.slope(recent.map { ($0.t, $0.d) })
+        }
         let halfWidth = box.w * W * d / k.fx / 2
         let bumper = max(0.1, d - car.cameraBehindBumper)
         let growth = Self.growthRate(track, window: config.scaleWindow, k: k)
@@ -246,7 +269,17 @@ public struct WorldModel: Sendable {
                            distanceStd: sqrt(st.range.posStd * st.range.posStd + st.bias * st.bias),
                            source: source, lateral: lateral, halfWidth: halfWidth, rangeRate: st.range.v,
                            rangeAccel: st.range.a, rangeAccelStd: st.range.accStd, ttc: ttc.map { min($0, 99) }, headway: headway, inPath: inPath,
-                           coasting: !track.isUpdated, age: age)
+                           coasting: !track.isUpdated, age: age, trendClosing: trendClosing,
+                           shortTrendClosing: shortTrendClosing, lateralRate: lateralRate)
+    }
+
+    /// Least-squares slope of y over t.
+    static func slope(_ p: [(t: Double, y: Double)]) -> Double {
+        let n = Double(p.count)
+        let mt = p.reduce(0) { $0 + $1.t } / n, my = p.reduce(0) { $0 + $1.y } / n
+        let num = p.reduce(0) { $0 + ($1.t - mt) * ($1.y - my) }
+        let den = p.reduce(0) { $0 + ($1.t - mt) * ($1.t - mt) }
+        return den > 1e-9 ? num / den : 0
     }
 
     /// Is the object in the corridor? A box beside the path also shows the vehicle's side: its

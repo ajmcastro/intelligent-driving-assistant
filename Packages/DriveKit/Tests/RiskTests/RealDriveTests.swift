@@ -180,4 +180,40 @@ import Testing
         #expect(!world.mount.measured)
         #expect(WorldModel(config: .init(car: .cx5)).mount.heading == 0)
     }
+
+    // Causes of the false collision alerts on the first four drives (reviewed 12–14 Dec).
+
+    @Test func closingSpeedIsCheckedAgainstTheDistanceTrend() {
+        // The filter says 8 m/s after a few jumpy distances; the last second's trend says 2.
+        var jumpy = object(distance: 12, closing: 8)
+        jumpy.trendClosing = 2
+        jumpy.shortTrendClosing = 2
+        #expect(kinds(jumpy).isEmpty)
+        // Both agree: a real standing car.
+        var real = object(distance: 12, closing: 8)
+        real.trendClosing = 7.8
+        #expect(!kinds(real).isEmpty)
+    }
+
+    @Test func aCarAheadCannotCloseMuchFasterThanWeDrive() {
+        // 5.5 m/s closing at 4 m/s would be a car reversing towards us (not fast enough to be
+        // oncoming): a measuring error. Closing at our own speed, it needs little braking.
+        #expect(kinds(object(distance: 12, closing: 5.5), speed: 4).isEmpty)
+        #expect(!kinds(object(distance: 12, closing: 5.5), speed: 9).isEmpty)
+    }
+
+    @Test func somethingWeDrivePastDoesNotAlert() {
+        // Half in the path now, drifting outwards 1 m/s: clear of it by the time we get there.
+        var parked = object(distance: 15, closing: 10, lateral: 1.2)
+        parked.lateralRate = 1.0
+        #expect(kinds(parked).isEmpty)
+        // A car crossing ahead that will have cleared our path.
+        var crossing = object(distance: 15, closing: 10, lateral: 0.5)
+        crossing.lateralRate = -2.5
+        #expect(kinds(crossing).isEmpty)
+        // Squarely ahead and staying there.
+        var ahead = object(distance: 15, closing: 10, lateral: 0.1)
+        ahead.lateralRate = 0.1
+        #expect(kinds(ahead).contains(.brakeNow))
+    }
 }

@@ -45,18 +45,32 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     public var coasting: Bool
     /// How long the object has been tracked (s): speeds of brand-new tracks are guesses.
     public var age: Double?
+    /// Closing speed (m/s, positive = getting closer) from a straight-line fit of the measured
+    /// distances over the last second. The range filter assumes steady acceleration and
+    /// overshoots after a few jumpy readings; this doesn't. Nil until there are enough readings.
+    public var trendClosing: Double?
+    /// The same over a shorter window (`WorldModel.Config.shortTrendWindow`): follows a braking
+    /// car sooner, with more noise.
+    public var shortTrendClosing: Double?
+    /// Sideways speed (m/s, positive = moving right in the image) over the same second: something
+    /// we are driving past drifts outwards as we close in.
+    public var lateralRate: Double?
 
     enum CodingKeys: String, CodingKey {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
-             coasting = "pred", age
+             coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr"
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
                 source: DistanceSource, lateral: Double, halfWidth: Double, rangeRate: Double, rangeAccel: Double,
                 rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool,
-                age: Double? = nil) {
+                age: Double? = nil, trendClosing: Double? = nil, shortTrendClosing: Double? = nil,
+                lateralRate: Double? = nil) {
         self.age = age
+        self.trendClosing = trendClosing
+        self.shortTrendClosing = shortTrendClosing
+        self.lateralRate = lateralRate
         self.id = id
         self.cls = cls
         self.box = box
