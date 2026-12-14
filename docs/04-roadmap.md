@@ -371,7 +371,17 @@ recorded and with model-read road. DTLD could still be added to the training dat
    already learns from the ground distance while the person is near. Not good enough for children yet: on
    the drives many adults read 1.1–1.3 m (slopes, kerbs, feet hidden by cars), median 1.2 m on 12 Dec.
    People on a bicycle/motorbike box are marked `riding` (`ride`) and not treated as pedestrians.
-   Pose not started.
+   Pose, first version (14 Dec): Vision's built-in body-pose request on the 4 tallest people (≥ 60 px), at
+   the lane model's rate (≤ 10/s), each on a crop with a 100 % margin around the box (tight crops gave a
+   pose for 5 % of people, this 43 %); joints saved in `road.jsonl` (`poses`, `Session.poses` in Python).
+   `FacingEstimator` turns each pose into a facing angle (0° towards the camera, ±180° away, +90° towards
+   the image's right): shoulder width over torso height and which shoulder is where give towards/away,
+   and the side the person shows (their left joints seen with more confidence than their right) plus the
+   nose give left/right; averaged per track over 1 s (`face` in tracks.jsonl), for 27 % of the larger
+   people on 12 Dec. At both zebra-crossing alerts the people faced our path 1–2 s before it; in crowds
+   and at night they are too small. Tried in the pedestrian rule (instead of, or as well as, "near a
+   crossing"): no better on the four drives (facing is missing for most false ones), so the rule doesn't use
+   it yet; kept for the intent model. About 12–15 ms per read on the Mac; not yet measured on the phone.
 2. Child vs adult classifier (height + body proportions); "vulnerable pedestrian" flag.
 3. Crossing intent model: features = position relative to kerb/lane/zebra crossing, body orientation,
    velocity toward road, time near kerb. Start with a gradient-boosted model or small temporal network

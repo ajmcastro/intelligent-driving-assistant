@@ -85,6 +85,8 @@ public struct WorldModel: Sendable {
         var lamp: (t: Double, p: Double)?
         /// Blinking amber lamps (turn signals).
         var signals = TurnSignalDetector()
+        /// A person's facing, from body poses.
+        var facing = FacingEstimator()
     }
 
     /// One distance measurement: value, total error (for weighting) and frame-to-frame jitter.
@@ -142,7 +144,7 @@ public struct WorldModel: Sendable {
 
         for track in tracks where track.cls.isGrounded {
             guard let obj = place(track, ego: ego, path: path, k: k, lamps: road?.lamps ?? [],
-                                  signals: road?.signals) else { continue }
+                                  signals: road?.signals, poses: road?.poses) else { continue }
             objects.append(obj)
         }
         Self.markRiders(&objects)
@@ -170,7 +172,8 @@ public struct WorldModel: Sendable {
     // MARK: - One object
 
     private mutating func place(_ track: Track, ego: EgoState, path: EgoPath, k: CameraIntrinsics,
-                                lamps: [LampReading] = [], signals: [SignalReading]? = nil) -> WorldObject? {
+                                lamps: [LampReading] = [], signals: [SignalReading]? = nil,
+                                poses: [PoseReading]? = nil) -> WorldObject? {
         let W = Double(k.width), H = Double(k.height)
         let box = track.box
         let car = config.car
@@ -250,6 +253,12 @@ public struct WorldModel: Sendable {
            reading.box.iou(raw) > config.lampMatchIoU {
             turnSignal = st.signals.add(t: ego.t, left: reading.l, right: reading.r)
         }
+        // Facing: this frame's pose for the box, when poses were read.
+        var facing = st.facing.state(at: ego.t)
+        if track.cls == .person, track.isUpdated, let poses,
+           let reading = poses.max(by: { $0.box.iou(raw) < $1.box.iou(raw) }), reading.box.iou(raw) > config.lampMatchIoU {
+            facing = st.facing.add(t: ego.t, FacingEstimator.angle(reading, imageAspect: W / H))
+        }
         states[track.id] = st
 
         let d = st.range.x
@@ -325,6 +334,7 @@ public struct WorldModel: Sendable {
                            // a front indicator, not what the car ahead will do.
                            // At night lamps blur into glare: only read by day, like the brake lamps.
                            turnSignal: speed + st.range.v < config.oncomingSpeed || ego.daylight == false ? nil : turnSignal,
+                           facing: facing,
                            // Height once learned to within 10 %; from the ground cue, not the size prior.
                            height: track.cls == .person && st.learnedRelStd <= 0.1
                                ? st.learnedSize.map { ($0 * 100).rounded() / 100 } : nil)

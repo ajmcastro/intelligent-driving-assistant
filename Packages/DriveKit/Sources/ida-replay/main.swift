@@ -25,6 +25,7 @@ let usage = """
           --out <folder>    output (default data/detections/<session name>)
           --confidence <p>  lowest confidence kept (default 0.35)
           --no-video        skip the annotated video
+          --from S --seconds N   only that part of the drive
           --road [folder]   also read lanes, lights and signs → road.jsonl (models from App/IDA/Models)
                                                      Writes detections.jsonl and annotated.mov, and
                                                      compares with the live detections if present

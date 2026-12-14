@@ -51,6 +51,10 @@ func runDetect(_ args: [String]) async throws {
             width: reader.width, height: reader.height, codec: .hevc, bitRate: 8_000_000, expectsRealTime: false))
     }
     let car = session.meta.car
+    // --from/--seconds: only part of the drive (seconds from the first frame); frames before are decoded and skipped.
+    let t0 = session.frames[0].t
+    let from = option("--from", in: args).flatMap(Double.init) ?? 0
+    let until = option("--seconds", in: args).flatMap(Double.init).map { from + $0 } ?? .infinity
 
     print("Detecting with \(detector.modelName) on \(session.frames.count) frames…")
     var results: [DetectionFrame] = []
@@ -60,6 +64,8 @@ func runDetect(_ args: [String]) async throws {
     while let frame = try reader.next() {
         guard frame.index < session.frames.count else { break }
         let t = session.frames[frame.index].t
+        if t - t0 < from { continue }
+        if t - t0 > until { break }
         let begin = HostClock.now()
         let det = try await detector.detect(frame.pixelBuffer)
         let ms = (HostClock.now() - begin) * 1000

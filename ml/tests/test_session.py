@@ -8,6 +8,7 @@ from ida_ml.session import (
     DETECTION_COLUMNS,
     LANE_COLUMNS,
     MARKING_COLUMNS,
+    POSE_COLUMNS,
     ROAD_COLUMNS,
     TRACK_COLUMNS,
     NotAnonymizedError,
@@ -178,6 +179,10 @@ def test_road_signs_lights_and_lanes(tmp_path: Path) -> None:
                  "far": [[0.3, 0.7], [0.7, 0.7]]},
                 {"c": "stop_line", "p": 0.6, "near": [[0.4, 0.9], [0.6, 0.9]]},
             ],
+            "poses": [
+                {"p": 0.8, "x": 0.1, "y": 0.4, "w": 0.03, "h": 0.15,
+                 "j": {"nose": [0.5, 0.08, 0.9], "leftShoulder": [0.7, 0.2, 0.8]}},
+            ],
         },
     ]  # fmt: skip
     (folder / "road.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
@@ -198,3 +203,7 @@ def test_road_signs_lights_and_lanes(tmp_path: Path) -> None:
     assert list(marks.columns) == MARKING_COLUMNS
     assert marks["c"].tolist() == ["crossing", "stop_line"]
     assert marks["far"].iloc[0] == [[0.3, 0.7], [0.7, 0.7]] and marks["far"].iloc[1] is None
+    poses = s.poses
+    assert list(poses.columns) == POSE_COLUMNS
+    assert poses["joint"].tolist() == ["nose", "leftShoulder"] and poses["jx"].iloc[1] == 0.7
+    assert (poses["t"] == 100.05).all() and poses["h"].iloc[0] == 0.15

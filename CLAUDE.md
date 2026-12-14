@@ -30,6 +30,7 @@ swift run ida-replay events <session> --from 12 --seconds 2 --kinds motion,locat
 swift run ida-replay brakes <session>
 swift run ida-replay detect <session>        # detector on every frame → data/detections/<name> (jsonl + annotated.mov), vs live
 swift run ida-replay detect <session> --road --no-video   # also lanes/lights/signs (App/IDA/Models) → road.jsonl
+swift run ida-replay detect <session> --road --from 1135 --seconds 20   # only part of the drive
 swift run ida-replay risk <session> --road ../../data/detections/<name>   # risk with model-read road instead of recorded
 swift run -c release ida-replay markings <image-folder>   # crossing/stop-line finder on still images → JSON lines
 swift run -c release ida-anonymize <session> --out ../../data/anonymized   # needs the plate model and IDAObjectDetector (or --no-plates / --no-people)
@@ -75,7 +76,8 @@ uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp 
   TTC, ego path from yaw rate, lead vehicle; M3: `LaneTracker` fits lane lines in metres,
   `MarkingTracker` puts crossings/stop lines on the ground; M4: per-track brake-lamp probability `brakeLamp`
   from `RoadFrame.lamps`, and `turnSignal` from `TurnSignalDetector`: blink at 1–2.5 Hz in the amber share
-  of each box side, read by `AmberMeter` into `RoadFrame.signals`), `Risk` (M2: `RiskRules` → `AlertEngine` with
+  of each box side, read by `AmberMeter` into `RoadFrame.signals`; person `facing` angle from `FacingEstimator`
+  on Vision body poses read by `PoseReader` into `RoadFrame.poses`), `Risk` (M2: `RiskRules` → `AlertEngine` with
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
   light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians` (needs a crossing nearby

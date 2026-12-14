@@ -203,6 +203,11 @@ public final class RoadReader: @unchecked Sendable {
         public var readSignals = true
         public var maxSignals = 6
         public var minSignalPixels = 60.0
+        /// People read for body pose (M4): at most this many, the tallest, at least this tall
+        /// (pixels), at the lane model's rate. Off when false.
+        public var readPoses = true
+        public var maxPoses = 4
+        public var minPosePixels = 60.0
         public init() {}
     }
 
@@ -216,6 +221,8 @@ public final class RoadReader: @unchecked Sendable {
     public var options: Options
     private var lanePacer = Pacer()
     private var signPacer = Pacer()
+    private var posePacer = Pacer()
+    private let poseReader = PoseReader()
     /// Model errors already logged (each kind once, so a failing model doesn't flood the log).
     private var logged = Set<String>()
 
@@ -279,6 +286,7 @@ public final class RoadReader: @unchecked Sendable {
         if lights != nil { parts.append(arrows != nil ? "lights + arrows" : "lights") }
         if signDetector != nil, signClassifier != nil { parts.append("signs") }
         if brakeLamps != nil { parts.append("brake lamps") }
+        if options.readPoses { parts.append("pose") }
         return parts.joined(separator: " · ")
     }
 
@@ -367,6 +375,16 @@ public final class RoadReader: @unchecked Sendable {
                 AmberMeter.measure(pixelBuffer, x: d.x, y: d.y, w: d.w, h: d.h).map {
                     SignalReading(l: round4($0.left), r: round4($0.right), x: d.x, y: d.y, w: d.w, h: d.h)
                 }
+            }
+        }
+        if options.readPoses, posePacer.due(t, rate: min(rates.lanes, 10)) {
+            let people = detections.filter {
+                $0.cls == .person && $0.h * ih >= options.minPosePixels && $0.x > 0.005 && $0.x + $0.w < 0.995
+            }
+            .sorted { $0.h > $1.h }
+            .prefix(options.maxPoses)
+            if !people.isEmpty {
+                do { frame.poses = try await poseReader.read(pixelBuffer, boxes: Array(people)) } catch { report("pose", error) }
             }
         }
         frame.ms = round4((HostClock.now() - start) * 1000)

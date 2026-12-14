@@ -69,12 +69,15 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     public var height: Double?
     /// A person on a bicycle or motorbike (their box sits on one): a rider, not a pedestrian.
     public var riding: Bool?
+    /// Which way a person's body faces (M4, degrees, body pose averaged over a second): 0 = towards
+    /// the camera, ±180 = away, +90 = towards the image's right; nil if unclear.
+    public var facing: Double?
 
     enum CodingKeys: String, CodingKey {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
              coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr", sizeClosing = "tcw",
-             brakeLamp = "bl", turnSignal = "ts", height = "hm", riding = "ride"
+             brakeLamp = "bl", turnSignal = "ts", height = "hm", riding = "ride", facing = "face"
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
@@ -82,7 +85,8 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
                 rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool,
                 age: Double? = nil, trendClosing: Double? = nil, shortTrendClosing: Double? = nil,
                 lateralRate: Double? = nil, sizeClosing: Double? = nil, brakeLamp: Double? = nil,
-                turnSignal: TurnSignal? = nil, height: Double? = nil, riding: Bool? = nil) {
+                turnSignal: TurnSignal? = nil, facing: Double? = nil, height: Double? = nil, riding: Bool? = nil) {
+        self.facing = facing
         self.turnSignal = turnSignal
         self.height = height
         self.riding = riding

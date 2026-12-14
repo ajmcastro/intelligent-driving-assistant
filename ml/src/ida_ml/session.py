@@ -145,6 +145,12 @@ class Session:
         rows = read_jsonl(self.path / "road.jsonl")
         return markings_table(rows) if rows else pd.DataFrame(columns=MARKING_COLUMNS)
 
+    @cached_property
+    def poses(self) -> pd.DataFrame:
+        """Body poses of people (M4), one row per joint (see :func:`poses_table`)."""
+        rows = read_jsonl(self.path / "road.jsonl")
+        return poses_table(rows) if rows else pd.DataFrame(columns=POSE_COLUMNS)
+
     @property
     def start_time(self) -> float | None:
         return None if self.frames.empty else float(self.frames["t"].iloc[0])
@@ -232,7 +238,7 @@ def detections_table(rows: list[dict]) -> pd.DataFrame:
 TRACK_COLUMNS = [
     "t", "ego_v", "ego_yaw", "ego_pitch", "lead", "id", "c", "d", "ds", "src", "x", "hw",
     "v", "a", "as", "ttc", "hdw", "path", "pred", "bx", "by", "bw", "bh", "bl", "ts",
-    "hm", "ride",
+    "hm", "ride", "face",
 ]  # fmt: skip
 
 
@@ -271,6 +277,7 @@ def tracks_table(rows: list[dict]) -> pd.DataFrame:
 ROAD_COLUMNS = ["t", "i", "ms", "kind", "c", "p", "pd", "x", "y", "w", "h", "a", "pa", "l", "r"]
 LANE_COLUMNS = ["t", "i", "drivable", "line", "p", "pts"]
 MARKING_COLUMNS = ["t", "i", "c", "p", "near", "far"]
+POSE_COLUMNS = ["t", "i", "pose", "p", "x", "y", "w", "h", "joint", "jx", "jy", "jc"]
 
 
 def road_table(rows: list[dict]) -> pd.DataFrame:
@@ -299,6 +306,27 @@ def road_table(rows: list[dict]) -> pd.DataFrame:
             out.append({**base, "kind": kind, "c": c, **box})
     df = pd.DataFrame(out, columns=ROAD_COLUMNS)
     return df.sort_values("t", kind="stable").reset_index(drop=True)
+
+
+def poses_table(rows: list[dict]) -> pd.DataFrame:
+    """One row per joint of each body pose in ``road.jsonl`` rows (M4, Vision's body-pose request on
+    a person's box). ``pose`` numbers the poses within a frame; ``p``, ``x``…``h`` are the pose's
+    confidence and the person's box (normalised, top-left origin); ``joint`` is Vision's name
+    (``nose``, ``leftShoulder``…, left = the person's own left) and ``jx``/``jy``/``jc`` its position
+    relative to the box (0…1, top-left origin) and confidence. Frames without poses are left out."""
+    out = []
+    for r in rows:
+        for n, o in enumerate(r.get("poses") or []):
+            base = {
+                "t": float(r["t"]),
+                "i": r.get("i"),
+                "pose": n,
+                **{k: o.get(k) for k in ("p", "x", "y", "w", "h")},
+            }
+            for name, (jx, jy, jc) in (o.get("j") or {}).items():
+                out.append({**base, "joint": name, "jx": jx, "jy": jy, "jc": jc})
+    df = pd.DataFrame(out, columns=POSE_COLUMNS)
+    return df.sort_values(["t", "pose"], kind="stable").reset_index(drop=True)
 
 
 def lanes_table(rows: list[dict]) -> pd.DataFrame:

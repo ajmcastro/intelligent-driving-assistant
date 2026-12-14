@@ -267,6 +267,30 @@ public struct SignalReading: Codable, Sendable, Equatable {
     public var box: Detection { Detection(cls: .car, p: 1, x: x, y: y, w: w, h: h) }
 }
 
+/// A person's body pose (M4, Vision's body-pose request on their box). Joints are keyed by name
+/// ("nose", "leftShoulder", … as Vision names them, left = the person's own left) and hold
+/// `[x, y, confidence]`, x and y relative to the box (0…1, top-left origin).
+public struct PoseReading: Codable, Sendable, Equatable {
+    public var p: Double
+    public var x: Double
+    public var y: Double
+    public var w: Double
+    public var h: Double
+    public var j: [String: [Double]]
+
+    public init(p: Double, x: Double, y: Double, w: Double, h: Double, j: [String: [Double]]) {
+        (self.p, self.x, self.y, self.w, self.h, self.j) = (p, x, y, w, h, j)
+    }
+
+    public var box: Detection { Detection(cls: .person, p: p, x: x, y: y, w: w, h: h) }
+
+    /// A joint seen with at least `minConfidence`, in box coordinates.
+    public func joint(_ name: String, minConfidence: Double = 0.2) -> (x: Double, y: Double)? {
+        guard let v = j[name], v.count == 3, v[2] >= minConfidence else { return nil }
+        return (v[0], v[1])
+    }
+}
+
 public struct RoadFrame: Codable, Sendable, Equatable {
     public var t: Double
     public var i: Int?
@@ -286,6 +310,8 @@ public struct RoadFrame: Codable, Sendable, Equatable {
     public var lamps: [LampReading]?
     /// Amber readings of the vehicles in view, for turn signals (M4).
     public var signals: [SignalReading]?
+    /// Body poses of the larger people in view (M4); nil when not read.
+    public var poses: [PoseReading]?
 
     public init(t: Double, i: Int? = nil, ms: Double? = nil, signs: [SignDetection] = [], lights: [LightDetection] = [],
                 lanes: [LanePolyline] = [], drivable: Double? = nil, markings: [RoadMarking]? = nil) {
