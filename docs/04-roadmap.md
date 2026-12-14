@@ -157,6 +157,12 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   side (within 10 m right), as after a turn: a 30 before a yield was kept for 20 s. Assumed limits
   need 10 km/h over. False 12 → 7 of 24, real 2/2. Left: an 80 with a minimum-50 disc (VCI-like
   road) at 85 km/h, which is over the sign; and 40/60s read while going 6–10 over just after them.
+  Red light (14 Dec): of the 5 false alerts left, 2 came while turning at a junction (40° and 15° in
+  3 s; real ones ≤ 5°): the reds were the other road's. One was a red beside our green (58 green
+  readings to 13 red). Now a red is ignored after turning ≥ 10° in 3 s, or when green readings ahead
+  outnumber red 2:1 over 1.5 s. False 5 → 2 of 9, real 6/6. Left: tail lights of cars ahead at night
+  read as red lights; no car is detected around them and neither box shape, growth nor height
+  separates them from real lights yet (brake-light model, M4).
 - [ ] M2: Depth Anything V2 Small, task 3 (heat and fps cost on the phone; keep only if it helps the
   distance error).
 - [ ] M2: 3D scene ≥ 30 fps next to perception, detection fps unchanged; time to first frame of the

@@ -365,6 +365,25 @@ struct ScenarioRun {
         #expect(chosen([(.red, .circle, 40), (.green, .straight, 36)], tracker: &t)?.state == .green)
     }
 
+    /// While turning (in the junction already) a red ahead is the other road's; and a red seen
+    /// among many more greens is another lane's.
+    @Test func redIsIgnoredWhileTurningOrOutvotedByGreens() {
+        let red = LightDetection(state: .red, p: 0.9, x: 0.45, y: 0.2, w: 14 / 1280, h: 40 / 720)
+        let green = LightDetection(state: .green, p: 0.9, x: 0.6, y: 0.2, w: 10 / 1280, h: 28 / 720)
+        func last(_ lights: [LightDetection], yawRate: Double) -> RelevantLight? {
+            var tracker = RoadTracker()
+            var out: RelevantLight?
+            for i in 0..<30 {
+                let t = Double(i) * 0.1
+                out = tracker.update(RoadFrame(t: t, lights: lights), t: t, intrinsics: k, speed: 8, yawRate: yawRate).light
+            }
+            return out
+        }
+        #expect(last([red], yawRate: 0)?.state == .red)
+        #expect(last([red], yawRate: 0.3)?.state != .red)  // 0.3 rad/s: 50° in 3 s
+        #expect(last([red, green, green.moved(by: 0.05), green.moved(by: 0.1)], yawRate: 0)?.state != .red)
+    }
+
     /// A small left arrow far off is often read as an unsure disc. Read as a turn arrow far more
     /// often than as a sure disc, it is taken as a turn arrow, and on its own it gives no red.
     @Test func lightOftenReadAsATurnArrowIsOne() {
@@ -693,5 +712,13 @@ struct ScenarioRun {
         // A sign as big as a distant car's box is not painted on it.
         let farCar = Detection(cls: .car, p: 0.9, x: 0.79, y: 0.34, w: 0.03, h: 0.04)
         #expect(!DrivePipeline.isOnVehicle(roadside, [farCar]))
+    }
+}
+
+extension LightDetection {
+    func moved(by dx: Double) -> LightDetection {
+        var l = self
+        l.x += dx
+        return l
     }
 }

@@ -145,6 +145,16 @@ public struct RoadTracker: Sendable {
         /// Lights must be in this horizontal band of the image to apply to us.
         public var lightBand = 0.22...0.78
         public var lightHold = 1.0
+        /// Turning this much (degrees) in `lightTurnWindow` s means we are already in the junction:
+        /// the red lights then in view are for the road we turn into (2 of the false red-light
+        /// alerts on the first drives; the real ones turned at most 5°).
+        public var lightTurn = 10.0
+        public var lightTurnWindow = 3.0
+        /// Green readings ahead outnumbering red ones this much over `lightVoteWindow` (and at
+        /// least `greenVotes` of them): the red is another lane's (12 Dec: 58 green, 13 red).
+        public var greenOverRed = 2.0
+        public var greenVotes = 5
+        public var lightVoteWindow = 1.5
         /// Arrow confidence below which the arrow counts as unknown.
         public var minArrowP = 0.7
         /// Confident readings of the same arrow after which the light keeps it through unsure frames.
@@ -216,6 +226,8 @@ public struct RoadTracker: Sendable {
     private var lastUpdate: Double?
     /// Heading turned since the start (rad, from the yaw rate) over the last `junctionWindow`.
     private var headings: [(t: Double, h: Double)] = []
+    /// Red and green readings ahead, for `Config.greenOverRed`.
+    private var lightVotes: [(t: Double, state: LightState)] = []
     /// A much lower limit passed at speed, waiting for the car to slow (see `Config.exitDrop`).
     private var provisional: (limit: Int, t: Double)?
     /// Signs from the latest run of the sign models (a few times a second).
@@ -242,6 +254,7 @@ public struct RoadTracker: Sendable {
         junctionAhead = nil
         lastUpdate = nil
         headings = []
+        lightVotes = []
         provisional = nil
         recentSigns = (-.infinity, [])
     }
@@ -356,7 +369,19 @@ public struct RoadTracker: Sendable {
         if t - recentSigns.t > 0.5 || t < recentSigns.t { recentSigns.signs = [] }
         recordTurnHints(road?.lights ?? [], t: t, intrinsics: k)
         let lights = (road?.lights ?? []).filter { isTrafficLight($0, horizon: horizon, intrinsics: k) }
-        if let l = relevantLight(lights, t: t, intrinsics: k, speed: speed) {
+        lightVotes.removeAll { t - $0.t > c.lightVoteWindow || $0.t > t }
+        for l in lights where l.p >= c.minLightP && c.lightBand.contains(l.x + l.w / 2)
+            && (l.state == .red || l.state == .green) {
+            lightVotes.append((t, l.state))
+        }
+        var pick = relevantLight(lights, t: t, intrinsics: k, speed: speed)
+        if pick?.state == .red {
+            let greens = lightVotes.filter { $0.state == .green }.count
+            let reds = lightVotes.count - greens
+            let outvoted = greens >= c.greenVotes && Double(greens) > c.greenOverRed * Double(reds)
+            if outvoted || turned(within: c.lightTurnWindow, t: t) >= c.lightTurn { pick = nil }
+        }
+        if let l = pick {
             if let last = lastLight, last.state == l.state, t - last.t <= 0.5 {
                 let since = state.light?.state == l.state ? state.light!.since : t
                 state.light = RelevantLight(state: l.state, distance: l.distance(intrinsics: k), since: since,
@@ -564,6 +589,13 @@ public struct RoadTracker: Sendable {
         if turned >= c.junctionTurn {
             setLimit(state.roadType?.defaultLimit, assumed: true, t: t)
         }
+    }
+
+    /// Heading change (degrees) over the last `window` seconds, from the yaw rate.
+    private func turned(within window: Double, t: Double) -> Double {
+        guard let now = headings.last else { return 0 }
+        let recent = headings.filter { t - $0.t <= window }
+        return (recent.map { abs(now.h - $0.h) }.max() ?? 0) * 180 / .pi
     }
 
     private mutating func setLimit(_ v: Int?, assumed: Bool, t: Double) {
