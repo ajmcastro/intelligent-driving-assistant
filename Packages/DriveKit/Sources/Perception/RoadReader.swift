@@ -193,6 +193,11 @@ public final class RoadReader: @unchecked Sendable {
         /// Arrows need a bigger light: a lamp is about a third of the housing's height.
         public var minArrowPixels = 28.0
         public var minSignPixels = 12.0
+        /// Vehicles read for brake lamps: at most this many, at least this wide (pixels), with
+        /// their centre in the middle of the image (the ones that can be followed).
+        public var maxLamps = 2
+        public var minLampPixels = 40.0
+        public var lampCentre = 0.2...0.8
         public init() {}
     }
 
@@ -201,6 +206,8 @@ public final class RoadReader: @unchecked Sendable {
     public let arrows: CropClassifier?
     public let signDetector: SignDetector?
     public let signClassifier: CropClassifier?
+    /// Brake lamps on / off of the vehicles ahead (M4).
+    public let brakeLamps: CropClassifier?
     public var options: Options
     private var lanePacer = Pacer()
     private var signPacer = Pacer()
@@ -215,9 +222,12 @@ public final class RoadReader: @unchecked Sendable {
     public static let lightModelName = "IDALightState"
     public static let arrowModelName = "IDALightArrow"
     public static let signClassifierName = "IDASignClassifier"
+    public static let brakeLampModelName = "IDABrakeLamp"
 
     public init(lanes: LaneSegmenter?, lights: CropClassifier?, signDetector: SignDetector?,
-                signClassifier: CropClassifier?, arrows: CropClassifier? = nil, options: Options = Options()) {
+                signClassifier: CropClassifier?, arrows: CropClassifier? = nil, brakeLamps: CropClassifier? = nil,
+                options: Options = Options()) {
+        self.brakeLamps = brakeLamps
         self.arrows = arrows
         self.lanes = lanes
         self.lights = lights
@@ -250,8 +260,11 @@ public final class RoadReader: @unchecked Sendable {
         let arrows = await get(arrowModelName) { try await CropClassifier(modelURL: $0, margin: 0.25) }
         let signs = await get(SignDetector.bundledModelName) { try await SignDetector(modelURL: $0) }
         let signCls = await get(signClassifierName) { try await CropClassifier(modelURL: $0, margin: 0.15) }
-        guard lanes != nil || lights != nil || (signs != nil && signCls != nil) else { return nil }
-        return RoadReader(lanes: lanes, lights: lights, signDetector: signs, signClassifier: signCls, arrows: arrows)
+        // Margin as the training crops (ml/src/ida_ml/brakelamp.py MARGIN).
+        let lamps = await get(brakeLampModelName) { try await CropClassifier(modelURL: $0, margin: 0.05) }
+        guard lanes != nil || lights != nil || (signs != nil && signCls != nil) || lamps != nil else { return nil }
+        return RoadReader(lanes: lanes, lights: lights, signDetector: signs, signClassifier: signCls, arrows: arrows,
+                          brakeLamps: lamps)
     }
 
     /// Which parts are available, for the status line ("lanes · lights · signs").
@@ -260,6 +273,7 @@ public final class RoadReader: @unchecked Sendable {
         if lanes != nil { parts.append("lanes") }
         if lights != nil { parts.append(arrows != nil ? "lights + arrows" : "lights") }
         if signDetector != nil, signClassifier != nil { parts.append("signs") }
+        if brakeLamps != nil { parts.append("brake lamps") }
         return parts.joined(separator: " · ")
     }
 
@@ -319,6 +333,23 @@ public final class RoadReader: @unchecked Sendable {
                       let cls = SignClass(rawValue: r.label) else { continue }
                 frame.signs.append(SignDetection(cls: cls, p: round4(r.p), pd: round4(b.p), x: b.x, y: b.y, w: b.w, h: b.h))
             }
+        }
+        if let brakeLamps {
+            let cars = detections.filter {
+                [.car, .truck, .bus].contains($0.cls) && $0.w * iw >= options.minLampPixels
+                    && options.lampCentre.contains($0.x + $0.w / 2) && $0.x > 0.005 && $0.x + $0.w < 0.995
+            }
+            .sorted { $0.w * $0.h > $1.w * $1.h }
+            .prefix(options.maxLamps)
+            var lamps: [LampReading] = []
+            for d in cars {
+                do {
+                    guard let r = try await brakeLamps.classify(pixelBuffer, x: d.x, y: d.y, w: d.w, h: d.h) else { continue }
+                    let on = r.label == "on" ? r.p : 1 - r.p
+                    lamps.append(LampReading(p: round4(on), x: d.x, y: d.y, w: d.w, h: d.h))
+                } catch { report("brake lamps", error) }
+            }
+            frame.lamps = lamps
         }
         frame.ms = round4((HostClock.now() - start) * 1000)
         return frame

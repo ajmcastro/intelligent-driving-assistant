@@ -14,6 +14,8 @@ public struct RecordedSession: Sendable {
     public let detections: [DetectionFrame]
     /// Lanes, lights and signs seen live (M3); empty for older sessions.
     public let road: [RoadFrame]
+    /// Day or night from the frames' exposure (`DaylightEstimator.timeline`).
+    public let daylight: [(t: Double, isDay: Bool)]
 
     public init(folder: URL) throws {
         self.folder = folder
@@ -28,6 +30,14 @@ public struct RecordedSession: Sendable {
         detections = try JSONLines.readIfPresent(DetectionFrame.self, from: url(SessionLayout.detections))
             .sorted { $0.t < $1.t }
         road = try JSONLines.readIfPresent(RoadFrame.self, from: url(SessionLayout.road)).sorted { $0.t < $1.t }
+        daylight = DaylightEstimator.timeline(frames)
+    }
+
+    /// Whether it was daylight at `t`; nil when the frames hold no exposure.
+    public func isDay(at t: Double) -> Bool? {
+        guard !daylight.isEmpty else { return nil }
+        let i = Self.firstIndex(daylight, atOrAfter: t + 1e-9, time: \.t)
+        return daylight[max(0, i - 1)].isDay
     }
 
     /// The road frame analysed together with the detection frame at `t` (same timestamp), if any.

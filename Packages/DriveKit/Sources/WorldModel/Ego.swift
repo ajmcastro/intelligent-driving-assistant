@@ -12,8 +12,13 @@ public struct EgoState: Sendable, Codable, Equatable {
     public var pitch: Double
     /// Forward acceleration in m/s² (negative = braking) from the accelerometer, nil when unknown.
     public var accel: Double?
+    /// Daylight, from the camera's exposure (`DaylightEstimator`); nil when unknown. Cues that
+    /// only work by day (brake lamps against tail lights) check it.
+    public var daylight: Bool?
 
-    public init(t: Double, speed: Double?, yawRate: Double = 0, pitch: Double, accel: Double? = nil) {
+    public init(t: Double, speed: Double?, yawRate: Double = 0, pitch: Double, accel: Double? = nil,
+                daylight: Bool? = nil) {
+        self.daylight = daylight
         self.accel = accel
         self.t = t
         self.speed = speed

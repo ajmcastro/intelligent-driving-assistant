@@ -226,7 +226,7 @@ final class RecorderModel {
     private func runDrivePipeline(_ frame: DetectionFrame, road: RoadFrame?) {
         guard let k = intrinsics ?? camera.cameraInfo.map(RecorderView.fallbackIntrinsics) else { return }
         let ego = EgoEstimator.ego(at: frame.t, location: location, recentMotion: motionHistory.recent(until: frame.t),
-                                   fallbackPitch: drive.car.pitch)
+                                   fallbackPitch: drive.car.pitch, daylight: daylight.withLock { $0.isDay })
         let out = drive.process(frame, road: road, ego: ego, roll: roll, intrinsics: k)
         if let recorder = active.current {
             recorder.log(TracksFrame(out.snapshot), stream: SessionLayout.tracks)

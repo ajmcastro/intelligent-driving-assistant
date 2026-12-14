@@ -7,7 +7,7 @@ import Foundation
 /// ≈ 9–11, dusk ≈ 6, lit streets at night ≈ 2–4. Smoothed over a few seconds, with a gap between
 /// the two thresholds so the theme does not flip back and forth.
 public struct DaylightEstimator: Sendable {
-    public private(set) var isDay: Bool
+    public var isDay: Bool
     public private(set) var ev100: Double?
     public var dayAbove = 7.5
     public var nightBelow = 5.5
@@ -37,5 +37,23 @@ public struct DaylightEstimator: Sendable {
         if isDay, smoothed < nightBelow { isDay = false }
         if !isDay, smoothed > dayAbove { isDay = true }
         return isDay
+    }
+
+    /// Day or night along a recording, from its frames' exposure, read 10 times a second as the
+    /// recorder does: `(t, isDay)` whenever it changes, starting with the first frame.
+    public static func timeline(_ frames: [FrameRecord]) -> [(t: Double, isDay: Bool)] {
+        var est = DaylightEstimator()
+        var out: [(t: Double, isDay: Bool)] = []
+        var next = -Double.infinity
+        for f in frames where f.t >= next {
+            next = f.t + 0.1
+            // The first reading sets the level: start from it rather than from "day".
+            if est.ev100 == nil, let e = f.exposureS, let iso = f.iso, let ev = ev100(exposure: e, iso: iso, aperture: est.aperture) {
+                est.isDay = ev > (est.dayAbove + est.nightBelow) / 2
+            }
+            let day = est.update(exposure: f.exposureS, iso: f.iso)
+            if out.last?.isDay != day { out.append((f.t, day)) }
+        }
+        return out
     }
 }

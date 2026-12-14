@@ -130,6 +130,9 @@ public struct RiskRules: Sendable {
         /// The box must grow too (`WorldObject.sizeClosing`, m/s): on the first drives 5 of 8
         /// lead-braking alerts were ground-distance jumps over bumps, with the box not growing.
         public var leadSizeClosing = 1.5
+        /// Brake lamps (M4) read below this probability by day mean the lead car isn't braking:
+        /// a closing gap is then our own speed or box jitter. Unknown or night: no effect.
+        public var leadLampOff = 0.2
         public var leadClosingHeadway = 1.5
         /// Distance uncertainty above this share of the distance makes the object too uncertain.
         public var maxRelStd = 0.35
@@ -268,8 +271,8 @@ public struct RiskRules: Sendable {
                                   distance: gap, ttc: lead.ttc, side: lead.side, value: hw))
             }
             // A braking lead car shows first as fast closing while following closely: range noise
-            // hides acceleration for about a second, closing speed much less (brake lights, M4, will
-            // add an earlier cue). Clearly significant deceleration also counts.
+            // hides acceleration for about a second, closing speed much less. By day its brake
+            // lamps (M4) must not read as off. Clearly significant deceleration also counts.
             let closing = closing(lead, w, short: true)
             // Where we will be after one second of reaction time, if it keeps braking as measured
             // (beyond what brakes can do, the figure is box jitter and is left out).
@@ -284,7 +287,8 @@ public struct RiskRules: Sendable {
             let decelerating = lead.significantClosingAccel < c.leadBrakeAccel && closing > 1.5
                 && lead.rangeAccel > -c.maxRealAccel && (lead.age ?? .infinity) >= 1
             let grows = lead.sizeClosing.map { $0 > c.leadSizeClosing } ?? true
-            if closingFast || decelerating, grows, matters, driving, !handled, lead.ttc != nil,
+            let lampsOff = w.ego.daylight == true && (lead.brakeLamp.map { $0 < c.leadLampOff } ?? false)
+            if closingFast || decelerating, grows, !lampsOff, matters, driving, !handled, lead.ttc != nil,
                lead.distance < c.leadBrakeMaxDistance, !passesClear(lead, w, in: gap / max(closing, 0.1)) {
                 // Close behind a braking car there is little time: Warning (with tone), else Caution.
                 let close = (lead.headway ?? 99) < 2 || (lead.ttc ?? 99) < 4

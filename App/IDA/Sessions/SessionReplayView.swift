@@ -143,7 +143,7 @@ final class ReplayModel {
         guard let session else { return }
         let ego = EgoEstimator.ego(at: frame.t, location: session.location(at: frame.t),
                                    recentMotion: Array(session.motions(from: frame.t - 0.3, to: frame.t)),
-                                   fallbackPitch: drive.car.pitch)
+                                   fallbackPitch: drive.car.pitch, daylight: session.isDay(at: frame.t))
         let roll = session.motion(at: frame.t).map { Geometry.roll(deviceGravity: $0.gravity) } ?? drive.car.roll
         drive.process(frame, road: road, ego: ego, roll: roll, intrinsics: intrinsics, sound: isPlaying)
     }

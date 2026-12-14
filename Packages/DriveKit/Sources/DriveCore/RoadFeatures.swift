@@ -235,6 +235,22 @@ public struct RoadMarking: Codable, Sendable, Equatable {
 
 /// Road features seen in one analysed frame (a line of `road.jsonl`), in image space. The world
 /// model turns them into metres. Written live and read back in replay, like `detections.jsonl`.
+/// Brake lamps of a vehicle ahead (M4): the classifier's probability that they are lit, and the
+/// vehicle's box (normalised, top-left origin) it was read from.
+public struct LampReading: Codable, Sendable, Equatable {
+    public var p: Double
+    public var x: Double
+    public var y: Double
+    public var w: Double
+    public var h: Double
+
+    public init(p: Double, x: Double, y: Double, w: Double, h: Double) {
+        (self.p, self.x, self.y, self.w, self.h) = (p, x, y, w, h)
+    }
+
+    public var box: Detection { Detection(cls: .car, p: p, x: x, y: y, w: w, h: h) }
+}
+
 public struct RoadFrame: Codable, Sendable, Equatable {
     public var t: Double
     public var i: Int?
@@ -250,6 +266,8 @@ public struct RoadFrame: Codable, Sendable, Equatable {
     /// False when the lane model was skipped for this frame (it runs less often than the detector):
     /// no lanes then means "not looked", not "none there". Nil when it ran.
     public var lanesRead: Bool?
+    /// Brake lamps of the vehicles ahead (M4); nil without the lamp model.
+    public var lamps: [LampReading]?
 
     public init(t: Double, i: Int? = nil, ms: Double? = nil, signs: [SignDetection] = [], lights: [LightDetection] = [],
                 lanes: [LanePolyline] = [], drivable: Double? = nil, markings: [RoadMarking]? = nil) {

@@ -18,9 +18,10 @@ import Testing
                     inPath: true, coasting: coasting, age: age)
     }
 
-    func kinds(_ o: WorldObject, speed: Double = 13, yaw: Double = 0, accel: Double? = 0, curvature: Double = 0)
-        -> [HazardKind] {
-        let w = WorldSnapshot(t: 0, ego: EgoState(t: 0, speed: speed, yawRate: yaw, pitch: 0.03, accel: accel),
+    func kinds(_ o: WorldObject, speed: Double = 13, yaw: Double = 0, accel: Double? = 0, curvature: Double = 0,
+               daylight: Bool? = nil) -> [HazardKind] {
+        let w = WorldSnapshot(t: 0, ego: EgoState(t: 0, speed: speed, yawRate: yaw, pitch: 0.03, accel: accel,
+                                                  daylight: daylight),
                               path: EgoPath(curvature: curvature, halfWidth: 1.2), objects: [o], leadID: o.id)
         return RiskRules().evaluate(w, car: .cx5).map(\.kind)
     }
@@ -210,6 +211,25 @@ import Testing
         #expect(!kinds(lead(sizeClosing: 0.3), speed: 14).contains(.leadBraking))
         #expect(kinds(lead(sizeClosing: 4.5), speed: 14).contains(.leadBraking))
         #expect(kinds(lead(sizeClosing: nil), speed: 14).contains(.leadBraking))  // box at the edge: not checked
+    }
+
+    /// By day, brake lamps read as off overrule a closing gap; at night, or unread, they don't.
+    @Test func leadBrakingNeedsItsBrakeLampsByDay() {
+        func lead(lamp: Double?) -> WorldObject {
+            var o = object(distance: 15, closing: 5)
+            o.rangeRate = -5
+            o.headway = 1.0
+            o.trendClosing = 5
+            o.shortTrendClosing = 5
+            o.sizeClosing = 4.5
+            o.brakeLamp = lamp
+            return o
+        }
+        #expect(!kinds(lead(lamp: 0.05), speed: 14, daylight: true).contains(.leadBraking))
+        #expect(kinds(lead(lamp: 0.9), speed: 14, daylight: true).contains(.leadBraking))
+        #expect(kinds(lead(lamp: nil), speed: 14, daylight: true).contains(.leadBraking))
+        #expect(kinds(lead(lamp: 0.05), speed: 14, daylight: false).contains(.leadBraking))
+        #expect(kinds(lead(lamp: 0.05), speed: 14).contains(.leadBraking))
     }
 
     @Test func aCarAheadCannotCloseMuchFasterThanWeDrive() {

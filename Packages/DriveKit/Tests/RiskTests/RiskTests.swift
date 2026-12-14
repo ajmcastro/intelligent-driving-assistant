@@ -752,3 +752,17 @@ extension LightDetection {
         return l
     }
 }
+
+/// Day and night along a recording from its exposure.
+@Suite struct DaylightTimelineTests {
+    @Test func switchesWithTheExposureAndStartsFromTheFirstReading() {
+        // f/1.78 at 1/1000 s, ISO 50 ≈ EV 12.6 (day); 1/30 s at ISO 2000 ≈ EV 2.2 (night).
+        var frames = (0..<300).map { FrameRecord(i: $0, t: Double($0) / 30, exposureS: 1 / 30, iso: 2000) }
+        frames += (300..<900).map { FrameRecord(i: $0, t: Double($0) / 30, exposureS: 0.001, iso: 50) }
+        let line = DaylightEstimator.timeline(frames)
+        #expect(line.first?.isDay == false)
+        #expect(line.count == 2)
+        #expect(line.last?.isDay == true)
+        #expect((10.0...14.0).contains(line.last!.t))  // smoothed over a few seconds
+    }
+}

@@ -58,18 +58,23 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     /// Closing speed (m/s) from the growth of the box's width over the short window: unlike the
     /// ground distance it doesn't jump when the car pitches over a bump. Nil near the image edge.
     public var sizeClosing: Double?
+    /// Probability that its brake lamps are lit (M4), smoothed over a few readings; nil when not
+    /// read in the last second (no lamp model, too small, or off-centre).
+    public var brakeLamp: Double?
 
     enum CodingKeys: String, CodingKey {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
-             coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr", sizeClosing = "tcw"
+             coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr", sizeClosing = "tcw",
+             brakeLamp = "bl"
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
                 source: DistanceSource, lateral: Double, halfWidth: Double, rangeRate: Double, rangeAccel: Double,
                 rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool,
                 age: Double? = nil, trendClosing: Double? = nil, shortTrendClosing: Double? = nil,
-                lateralRate: Double? = nil, sizeClosing: Double? = nil) {
+                lateralRate: Double? = nil, sizeClosing: Double? = nil, brakeLamp: Double? = nil) {
+        self.brakeLamp = brakeLamp
         self.sizeClosing = sizeClosing
         self.age = age
         self.trendClosing = trendClosing

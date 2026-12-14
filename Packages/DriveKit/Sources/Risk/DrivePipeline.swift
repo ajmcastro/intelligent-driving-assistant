@@ -105,7 +105,7 @@ public enum EgoEstimator {
     ///   - recentMotion: motion samples from the last ~0.3 s (yaw rate is averaged over them).
     ///   - fallbackPitch: calibrated pitch, used when there is no motion data.
     public static func ego(at t: Double, location: LocationSample?, recentMotion: [MotionSample],
-                           fallbackPitch: Double) -> EgoState {
+                           fallbackPitch: Double, daylight: Bool? = nil) -> EgoState {
         var speed: Double?
         if let loc = location, loc.speed >= 0, t - loc.t < 3 { speed = loc.speed }
         let yaw = recentMotion.isEmpty ? 0
@@ -115,6 +115,6 @@ public enum EgoEstimator {
         // measured against GPS speed changes on the first real drives (correlation 0.94).
         let accel = recentMotion.isEmpty ? nil
             : 9.81 * recentMotion.map(\.az).reduce(0, +) / Double(recentMotion.count)
-        return EgoState(t: t, speed: speed, yawRate: yaw, pitch: pitch, accel: accel)
+        return EgoState(t: t, speed: speed, yawRate: yaw, pitch: pitch, accel: accel, daylight: daylight)
     }
 }

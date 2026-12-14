@@ -35,6 +35,11 @@ public struct WorldModel: Sendable {
         public var trendWindow = 1.0
         /// Shorter window for a braking car ahead, where the longer one lags too much.
         public var shortTrendWindow = 0.4
+        /// Brake-lamp readings (M4): the box they were read from must overlap the track's this much;
+        /// each new reading moves the average this far; older than `lampMemory` (s) is forgotten.
+        public var lampMatchIoU = 0.5
+        public var lampSmoothing = 0.5
+        public var lampMemory = 1.0
         /// Objects farther than this are ignored.
         public var maxDistance = 150.0
 
@@ -74,6 +79,8 @@ public struct WorldModel: Sendable {
         var bias = 0.0
         /// Measured distance and lateral position over the last `trendWindow` seconds.
         var history: [(t: Double, d: Double, x: Double, logW: Double?)] = []
+        /// Smoothed brake-lamp probability and when it was last read.
+        var lamp: (t: Double, p: Double)?
     }
 
     /// One distance measurement: value, total error (for weighting) and frame-to-frame jitter.
@@ -130,7 +137,7 @@ public struct WorldModel: Sendable {
         states = states.filter { alive.contains($0.key) }
 
         for track in tracks where track.cls.isGrounded {
-            guard let obj = place(track, ego: ego, path: path, k: k) else { continue }
+            guard let obj = place(track, ego: ego, path: path, k: k, lamps: road?.lamps ?? []) else { continue }
             objects.append(obj)
         }
         objects.sort { $0.distance < $1.distance }
@@ -143,7 +150,8 @@ public struct WorldModel: Sendable {
 
     // MARK: - One object
 
-    private mutating func place(_ track: Track, ego: EgoState, path: EgoPath, k: CameraIntrinsics) -> WorldObject? {
+    private mutating func place(_ track: Track, ego: EgoState, path: EgoPath, k: CameraIntrinsics,
+                                lamps: [LampReading] = []) -> WorldObject? {
         let W = Double(k.width), H = Double(k.height)
         let box = track.box
         let car = config.car
@@ -205,6 +213,17 @@ public struct WorldModel: Sendable {
             }
         }
         if fused != nil { st.bias = bias }
+        // Brake lamps read from this frame's box: a short running average (one reading can be a
+        // reflection or a blink).
+        let raw = track.lastObservation?.box ?? track.box
+        if track.isUpdated, let reading = lamps.max(by: { $0.box.iou(raw) < $1.box.iou(raw) }),
+           reading.box.iou(raw) > config.lampMatchIoU {
+            if let old = st.lamp, ego.t - old.t < config.lampMemory {
+                st.lamp = (ego.t, old.p + config.lampSmoothing * (reading.p - old.p))
+            } else {
+                st.lamp = (ego.t, reading.p)
+            }
+        }
         states[track.id] = st
 
         let d = st.range.x
@@ -274,7 +293,8 @@ public struct WorldModel: Sendable {
                            source: source, lateral: lateral, halfWidth: halfWidth, rangeRate: st.range.v,
                            rangeAccel: st.range.a, rangeAccelStd: st.range.accStd, ttc: ttc.map { min($0, 99) }, headway: headway, inPath: inPath,
                            coasting: !track.isUpdated, age: age, trendClosing: trendClosing,
-                           shortTrendClosing: shortTrendClosing, lateralRate: lateralRate, sizeClosing: sizeClosing)
+                           shortTrendClosing: shortTrendClosing, lateralRate: lateralRate, sizeClosing: sizeClosing,
+                           brakeLamp: st.lamp.flatMap { ego.t - $0.t < config.lampMemory ? ($0.p * 1000).rounded() / 1000 : nil })
     }
 
     /// Least-squares slope of y over t.

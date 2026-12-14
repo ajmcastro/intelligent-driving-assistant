@@ -54,7 +54,7 @@ public enum SessionRiskRunner {
             }
             let ego = EgoEstimator.ego(at: frame.t, location: session.location(at: frame.t),
                                        recentMotion: Array(session.motions(from: frame.t - 0.3, to: frame.t)),
-                                       fallbackPitch: car.pitch)
+                                       fallbackPitch: car.pitch, daylight: session.isDay(at: frame.t))
             let out = pipeline.process(frame, road: road, ego: ego, intrinsics: k)
             tracks.append(TracksFrame(out.snapshot))
             if out.snapshot.lanes?.left != nil { laneFrames.left += 1 }

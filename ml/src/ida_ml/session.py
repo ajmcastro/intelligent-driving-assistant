@@ -231,7 +231,7 @@ def detections_table(rows: list[dict]) -> pd.DataFrame:
 
 TRACK_COLUMNS = [
     "t", "ego_v", "ego_yaw", "ego_pitch", "lead", "id", "c", "d", "ds", "src", "x", "hw",
-    "v", "a", "as", "ttc", "hdw", "path", "pred", "bx", "by", "bw", "bh",
+    "v", "a", "as", "ttc", "hdw", "path", "pred", "bx", "by", "bw", "bh", "bl",
 ]  # fmt: skip
 
 
@@ -243,8 +243,9 @@ def tracks_table(rows: list[dict]) -> pd.DataFrame:
     forward from the camera), ``ds`` (its 1-sigma), ``src`` (ground/size/fused/predicted), ``x``
     (lateral m, + right), ``hw`` (half width m), ``v`` (range rate m/s, < 0 closing), ``a`` and
     ``as`` (range acceleration and its 1-sigma), ``ttc`` and ``hdw`` (s), ``path`` (in the ego
-    path), ``pred`` (predicted, not detected), ``bx, by, bw, bh`` (filtered box, normalised).
-    Frames with no objects are kept as one row with ``id`` missing.
+    path), ``pred`` (predicted, not detected), ``bx, by, bw, bh`` (filtered box, normalised),
+    ``bl`` (probability its brake lamps are lit, M4; missing when not read). Frames with no
+    objects are kept as one row with ``id`` missing.
     """
     out = []
     for r in rows:
@@ -272,20 +273,22 @@ MARKING_COLUMNS = ["t", "i", "c", "p", "near", "far"]
 
 
 def road_table(rows: list[dict]) -> pd.DataFrame:
-    """One row per sign or traffic light from ``road.jsonl`` rows.
+    """One row per sign, traffic light or brake-lamp reading from ``road.jsonl`` rows.
 
-    ``kind`` is ``sign`` or ``light``; ``c`` is the sign class (``speed_limit_50``, ``stop``…) or
-    the light state (red/yellow/green/off); ``p`` the classifier confidence, ``pd`` the detector's
-    (NaN for lights in older recordings); ``a`` and ``pa`` a light's arrow (circle/left/straight…)
-    and its confidence, missing when it was too small to read. Boxes are normalised, top-left
-    origin. Frames with nothing read are kept as one row with ``kind`` missing, so ``ms`` covers
-    every analysed frame.
+    ``kind`` is ``sign``, ``light`` or ``lamp`` (brake lamps of a vehicle ahead, M4); ``c`` is the
+    sign class (``speed_limit_50``, ``stop``…), the light state (red/yellow/green/off) or
+    ``brake_lamp``; ``p`` the classifier confidence (for lamps: probability they are lit), ``pd``
+    the detector's (NaN for lights in older recordings); ``a`` and ``pa`` a light's arrow
+    (circle/left/straight…) and its confidence, missing when it was too small to read. Boxes are
+    normalised, top-left origin. Frames with nothing read are kept as one row with ``kind``
+    missing, so ``ms`` covers every analysed frame.
     """
     out = []
     for r in rows:
         base = {"t": float(r["t"]), "i": r.get("i"), "ms": r.get("ms")}
         objs = [("sign", o, o.get("c")) for o in r.get("signs") or []]
         objs += [("light", o, o.get("s")) for o in r.get("lights") or []]
+        objs += [("lamp", o, "brake_lamp") for o in r.get("lamps") or []]
         if not objs:
             out.append(base)
         for kind, o, c in objs:
