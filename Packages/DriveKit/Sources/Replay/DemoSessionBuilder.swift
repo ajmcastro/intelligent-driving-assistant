@@ -46,6 +46,11 @@ public struct DemoSessionBuilder: Sendable {
         case cutIn = "cut-in"
         /// A person waiting at the kerb crosses a zebra crossing in front of us (M4).
         case pedestrian
+        /// 60 km/h past two cyclists going our way: one at the right edge of our lane (alert: we
+        /// would pass under 1.5 m from it), one on the hard shoulder (no alert) (M4).
+        case cyclist
+        /// 70 km/h: a dog on the verge (no alert), then one standing at the edge of our lane (alert) (M4).
+        case animal
 
         /// Menu title.
         public var title: String {
@@ -60,6 +65,8 @@ public struct DemoSessionBuilder: Sendable {
             case .arrowLights: "Arrow traffic lights (alert at the second)"
             case .cutIn: "Car cuts in from the left (alert)"
             case .pedestrian: "Pedestrian steps onto a zebra crossing (alert)"
+            case .cyclist: "Passing cyclists, one too close (alert)"
+            case .animal: "Dog at the edge of the lane (alert)"
             }
         }
     }
@@ -104,6 +111,27 @@ public struct DemoSessionBuilder: Sendable {
     /// A person at position `s` along the road (m), standing at `x` (m, positive right) until
     /// `walkStart` (s), then walking across at `speed` (m/s, negative = to the left).
     public var pedestrian: (s: Double, x: Double, walkStart: Double, speed: Double)?
+    /// Cyclists and animals: kind, position along the road at t = 0 (m), sideways position of
+    /// their middle (m, positive right), forward speed (m/s).
+    public var roadUsers: [RoadUser] = []
+
+    public struct RoadUser: Sendable {
+        public enum Kind: Sendable { case cyclist, dog }
+        public var kind: Kind
+        public var s: Double
+        public var x: Double
+        public var speed: Double
+        public init(_ kind: Kind, s: Double, x: Double, speed: Double = 0) {
+            self.kind = kind
+            self.s = s
+            self.x = x
+            self.speed = speed
+        }
+
+        /// Width and height (m) of what the detector boxes: a bicycle seen from behind, a dog side on.
+        var size: (w: Double, h: Double) { kind == .cyclist ? (0.6, 1.05) : (0.8, 0.6) }
+    }
+
     /// Write ground-truth lanes, signs and lights (`road.jsonl`), like the detections.
     public var writesRoad = true
     public var scenarioName = Scenario.following.rawValue
@@ -184,6 +212,20 @@ public struct DemoSessionBuilder: Sendable {
             // In the middle of our lane (x = 0) as the bumper reaches the crossing: 3.8 m at 1.4 m/s.
             let reach = (150 + 2 - b.car.cameraBehindBumper) / b.egoSpeed
             b.pedestrian = (152, 3.8, reach - 3.8 / 1.4, -1.4)
+        case .cyclist:
+            b.duration = 18
+            b.hasLead = false
+            b.egoSpeed = 16.7  // 60 km/h, no braking
+            b.brakeStart = 100
+            // Near side 1.3 m from the middle of our lane: 0.4 m from the car's side. The second
+            // one's near side is 2.7 m out: 1.8 m to spare.
+            b.roadUsers = [.init(.cyclist, s: 70, x: 1.6, speed: 5), .init(.cyclist, s: 180, x: 3.0, speed: 5)]
+        case .animal:
+            b.duration = 16
+            b.hasLead = false
+            b.egoSpeed = 19.4  // 70 km/h, no braking
+            b.brakeStart = 100
+            b.roadUsers = [.init(.dog, s: 80, x: 3.8), .init(.dog, s: 260, x: 1.2)]
         case .arrowLights:
             b.duration = 24
             b.hasLead = false
@@ -255,6 +297,24 @@ public struct DemoSessionBuilder: Sendable {
                       note: "Person crosses from the right kerb from \(String(format: "%.1f", p.walkStart)) s, in front of the car \(String(format: "%.1f", enters)) s in."),
                 .init(shouldWarn: false, kinds: ["pedestrian"], to: p.walkStart,
                       note: "Standing at the kerb: no alert."),
+            ])
+        }
+        if scenarioName == Scenario.cyclist.rawValue, roadUsers.count == 2 {
+            let pass = roadUsers.map { (($0.s - car.cameraBehindBumper) / (egoSpeed - $0.speed)) }
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: true, kinds: ["cyclist"], eventTime: pass[0], lead: 2, to: pass[0] + 1,
+                      note: "Cyclist at the right edge of our lane, passed \(String(format: "%.1f", pass[0])) s in with 0.4 m to spare."),
+                .init(shouldWarn: false, kinds: ["cyclist"], from: pass[0] + 1,
+                      note: "Cyclist on the hard shoulder: 1.8 m to spare."),
+                .init(shouldWarn: false, kinds: ["fcw", "brake"], note: "Nothing in our path."),
+            ])
+        }
+        if scenarioName == Scenario.animal.rawValue, roadUsers.count == 2 {
+            let pass = roadUsers.map { ($0.s - car.cameraBehindBumper) / egoSpeed }
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: false, kinds: ["animal"], to: pass[0] + 0.5, note: "Dog on the verge."),
+                .init(shouldWarn: true, kinds: ["animal"], eventTime: pass[1], lead: 2.5, from: pass[0] + 0.5,
+                      note: "Dog standing at the edge of our lane, reached \(String(format: "%.1f", pass[1])) s in."),
             ])
         }
         if scenarioName == Scenario.laneDrift.rawValue, let d = drift {
@@ -345,6 +405,24 @@ public struct DemoSessionBuilder: Sendable {
         return Detection(cls: .person, p: 0.85, x: x0, y: y0, w: x1 - x0, h: y1 - y0)
     }
 
+    /// A cyclist's or animal's box at time t (normalised), or nil when too close or off-image.
+    /// For a cyclist also the rider's (0.5 m wide, from 0.5 to 1.75 m above the road).
+    public func roadUserBoxes(_ u: RoadUser, _ t: Double, intrinsics k: CameraIntrinsics) -> [Detection] {
+        let d = u.s + u.speed * t - egoDistance(t), x = u.x - egoLateral(t), cam = car.cameraHeight
+        let W = Double(width), H = Double(height)
+        func box(_ cls: ObjectClass, _ hw: Double, _ bottom: Double, _ top: Double) -> Detection? {
+            guard d > 2.5, let bl = project(x: x - hw, y: cam - bottom, z: d, k: k),
+                  let tr = project(x: x + hw, y: cam - top, z: d, k: k) else { return nil }
+            let x0 = max(0, bl.x / W), x1 = min(1, tr.x / W), y0 = max(0, tr.y / H), y1 = min(1, bl.y / H)
+            guard x1 > x0, y1 > y0 else { return nil }
+            return Detection(cls: cls, p: 0.85, x: x0, y: y0, w: x1 - x0, h: y1 - y0)
+        }
+        switch u.kind {
+        case .cyclist: return [box(.bicycle, 0.3, 0, 1.05), box(.person, 0.25, 0.5, 1.75)].compactMap { $0 }
+        case .dog: return [box(.animal, 0.4, 0, 0.6)].compactMap { $0 }
+        }
+    }
+
     /// Distance from the camera to the rear of the lead car at time t.
     public func leadDistance(_ t: Double) -> Double {
         leadStartDistance + leadMotion.state(at: t).x - egoDistance(t)
@@ -429,6 +507,15 @@ public struct DemoSessionBuilder: Sendable {
                     b.w += rng.normal(px); b.h += rng.normal(py)
                     b.p = min(0.95, 0.8 + rng.normal(0.04))
                     det.append(b)
+                }
+                for u in roadUsers {
+                    for var b in roadUserBoxes(u, t, intrinsics: k) where rng.uniform() > 0.04 {
+                        let px = 1.2 / Double(width), py = 1.2 / Double(height)
+                        b.x += rng.normal(px); b.y += rng.normal(py)
+                        b.w += rng.normal(px); b.h += rng.normal(py)
+                        b.p = min(0.95, 0.75 + rng.normal(0.05))
+                        det.append(b)
+                    }
                 }
                 recorder.log(DetectionFrame(t: host, i: i, ms: nil, det: det))
             }
@@ -580,6 +667,35 @@ public struct DemoSessionBuilder: Sendable {
             ctx.fill(CGRect(x: foot.x - wid / 2, y: top.y + hgt * 0.14, width: wid, height: hgt * 0.42))
             ctx.setFillColor(rgb(0.86, 0.7, 0.58))  // head
             ctx.fillEllipse(in: CGRect(x: foot.x - hgt * 0.065, y: top.y, width: hgt * 0.13, height: hgt * 0.14))
+        }
+
+        // Cyclists (wheel, frame, rider) and dogs (body, legs, head), furthest first.
+        for u in roadUsers.sorted(by: { $0.s + $0.speed * t > $1.s + $1.speed * t }) {
+            let z = u.s + u.speed * t - travelled
+            guard z > near, let foot = project(x: u.x, y: cam, z: z, k: k) else { continue }
+            let m = CGFloat(k.fx / z)  // pixels per metre at that distance
+            switch u.kind {
+            case .cyclist:
+                ctx.setFillColor(rgb(0.08, 0.08, 0.08))  // rear wheel, seen edge on
+                ctx.fill(CGRect(x: foot.x - 0.03 * m, y: foot.y - 0.68 * m, width: 0.06 * m, height: 0.68 * m))
+                ctx.setFillColor(rgb(0.1, 0.35, 0.75))  // frame and handlebar
+                ctx.fill(CGRect(x: foot.x - 0.3 * m, y: foot.y - 1.05 * m, width: 0.6 * m, height: 0.05 * m))
+                ctx.fill(CGRect(x: foot.x - 0.04 * m, y: foot.y - 0.95 * m, width: 0.08 * m, height: 0.4 * m))
+                ctx.setFillColor(rgb(0.15, 0.15, 0.2))  // legs
+                ctx.fill(CGRect(x: foot.x - 0.2 * m, y: foot.y - 0.95 * m, width: 0.12 * m, height: 0.5 * m))
+                ctx.fill(CGRect(x: foot.x + 0.08 * m, y: foot.y - 0.95 * m, width: 0.12 * m, height: 0.5 * m))
+                ctx.setFillColor(rgb(0.75, 0.9, 0.1))  // hi-vis jacket
+                ctx.fill(CGRect(x: foot.x - 0.24 * m, y: foot.y - 1.55 * m, width: 0.48 * m, height: 0.6 * m))
+                ctx.setFillColor(rgb(0.9, 0.9, 0.92))  // helmet
+                ctx.fillEllipse(in: CGRect(x: foot.x - 0.11 * m, y: foot.y - 1.77 * m, width: 0.22 * m, height: 0.22 * m))
+            case .dog:
+                ctx.setFillColor(rgb(0.45, 0.3, 0.15))
+                ctx.fill(CGRect(x: foot.x - 0.35 * m, y: foot.y - 0.5 * m, width: 0.6 * m, height: 0.22 * m))  // body
+                for lx in [-0.33, -0.2, 0.08, 0.2] {
+                    ctx.fill(CGRect(x: foot.x + lx * m, y: foot.y - 0.3 * m, width: 0.06 * m, height: 0.3 * m))
+                }
+                ctx.fill(CGRect(x: foot.x + 0.2 * m, y: foot.y - 0.6 * m, width: 0.2 * m, height: 0.17 * m))  // head
+            }
         }
 
         // Lead car (rear face), 1.8 m wide, 1.5 m tall.

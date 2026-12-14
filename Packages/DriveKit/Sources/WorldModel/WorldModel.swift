@@ -68,7 +68,8 @@ public struct WorldModel: Sendable {
         case .bus: SizePrior(size: 2.55, relStd: 0.05, useHeight: false)
         case .train: SizePrior(size: 2.60, relStd: 0.10, useHeight: false)
         case .motorcycle: SizePrior(size: 0.80, relStd: 0.25, useHeight: false)
-        case .bicycle: SizePrior(size: 1.70, relStd: 0.15, useHeight: true)
+        // The bicycle alone (COCO boxes don't include the rider): 1.1 m median on the first drives.
+        case .bicycle: SizePrior(size: 1.10, relStd: 0.2, useHeight: true)
         case .person: SizePrior(size: 1.70, relStd: 0.12, useHeight: true)
         case .animal: SizePrior(size: 0.8, relStd: 0.6, useHeight: true)
         case .trafficLight, .stopSign: nil

@@ -22,7 +22,7 @@ swift build
 swift test                                   # all suites (Swift Testing)
 swift test --filter GeometryTests            # one suite; --filter also takes a test name
 swift run ida-replay demo --out ../../data/sessions   # synthetic 20 s drive, no camera needed
-swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady / road-rules / lane-drift / town / arrow-lights / cut-in / pedestrian, with labels.json
+swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady / road-rules / lane-drift / town / arrow-lights / cut-in / pedestrian / cyclist / animal, with labels.json
 swift run ida-replay risk <session>          # tracker → world model → alerts → data/risk/<name> (tracks + alerts jsonl)
 swift run ida-replay eval ../../data/sessions   # alerts vs labels.json: pass table, warning margins, false alerts / 30 min
 swift run ida-replay check <session>         # stream rates, gaps, sync report
@@ -80,7 +80,7 @@ uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp 
   on Vision body poses read by `PoseReader` into `RoadFrame.poses`), `Risk` (M2: `RiskRules` → `AlertEngine` with
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
-  light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians` (needs a crossing nearby
+  light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians`, cyclist-passing (1.5 m) and animal-on-road rules in `RiskRules.cyclists`/`animals` (pedestrians need a crossing nearby
   unless someone steps out fast at the kerb); `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
   (design system, HUD components, `DetectionOverlay`, `WorldOverlay` AR v2, `AlertPill`, `EdgeGlow`,
   `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk), `Scene3D` (RealityKit car/phone

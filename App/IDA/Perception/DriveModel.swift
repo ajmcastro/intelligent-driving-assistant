@@ -218,6 +218,8 @@ final class DriveModel {
         case .laneDeparture: return "road.lanes"
         case .cutIn: return "arrow.triangle.merge"
         case .pedestrianEntering: return "figure.walk.motion"
+        case .cyclistAhead: return "bicycle"
+        case .animalOnRoad: return "pawprint.fill"
         }
     }
 }

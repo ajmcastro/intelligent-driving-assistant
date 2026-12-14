@@ -409,7 +409,7 @@ recorded and with model-read road. DTLD could still be added to the training dat
    earlier cost about 10 more false alerts (sideways speed from boxes is noisy). Synthetic `cut-in`
    scenario passes at all heat levels, only just in time.
 6. Risk rules: pedestrian entering road (priority for children and crossings), cyclist close ahead,
-   animal on road (cut-in: done, see 5).
+   animal on road (cut-in: done, see 5; first versions of the others below).
    Pedestrian entering, first version (14 Dec): `pedestrian` alert ("Peão a atravessar") for someone on
    foot whose near side is 0.5–4 m from our path's middle, walking towards it at 0.6–3 m/s, who would be in
    it no later than 0.5 s after we reach them (within 4 s, under 35 m), while we drive straight; Warning if
@@ -425,6 +425,22 @@ recorded and with model-read road. DTLD could still be added to the training dat
    was too noisy on the drives), and the speed cap is 4 m/s (someone hurrying across read 3.3–3.7). Now
    1.28 s at all heat levels. On the four drives 7 alerts: 5 real (one more crowd crossing on 12 Dec), 1
    unclear and 1 false (a "person" on a lit wall at night, a detector ghost); no other alert changed.
+   Cyclists and animals, first version (14 Dec): `cyclist` alert ("Ciclista: 1,5 m") for a bicycle with
+   someone on it (a riding person's box on it: parked bikes have none), going our way, that we close on
+   at ≥ 1 m/s and would reach within 4 s (≤ 60 m), passing less than 1.5 m from our car's side (the
+   Código da Estrada minimum for overtaking a cyclist; in our lane counts too), above 15 km/h and not
+   turning; Warning under 2 s with less than 0.5 m. `animal` alert ("Animal na estrada") for an animal
+   whose distance comes from where it touches the road (a flying bird's box gives none), its near side
+   within 1.5 m of our path's middle, or walking into the path by the time we arrive, within 5 s and
+   80 m, above 15 km/h; Warning under 2.5 s. The four drives have no real case of either: the nearest
+   were a cyclist crossing a junction ahead at 11 km/h, dogs and pigeons on pavements, a bird in the
+   sky and a tree at night; both rules stay silent on them (also with `--heat serious`) and no other
+   alert changed. Checked on synthetic `cyclist` (60 km/h past a cyclist 0.4 m from our side, alert
+   3.4 s before, none for one 1.8 m clear) and `animal` (70 km/h, a dog at the edge of our lane, alert
+   3.4 s before, none for one on the verge) at all heat levels. The bicycle size prior was the bike
+   plus rider (1.7 m); COCO boxes the bike alone, 1.1 m on the drives, so it is now 1.1 m (the
+   distance jumped between the two cues). A real dog is not seen by the detector at 80 m: expect
+   alerts from about 40 m.
 7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,
    turn-signal blink on 3D vehicles (done 14 Dec).
 

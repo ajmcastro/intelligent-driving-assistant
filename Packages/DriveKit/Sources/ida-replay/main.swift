@@ -19,7 +19,8 @@ let usage = """
       ida-replay demo   [--out <folder>] [--duration s] [--car cx5|cx60|mx5|kodiaq|pajero]
                         [--scenario <name>|all]      Generate synthetic demo session(s); scenarios:
                                                      following, stopped-traffic, lead-braking, steady,
-                                                     road-rules, lane-drift, town, arrow-lights, cut-in, pedestrian
+                                                     road-rules, lane-drift, town, arrow-lights, cut-in, pedestrian,
+                                                     cyclist, animal
       ida-replay detect <session> [options]          Run the object detector on every frame
           --model <path>    Core ML detector (default models/detector/yolo11s-coco.mlpackage)
           --out <folder>    output (default data/detections/<session name>)

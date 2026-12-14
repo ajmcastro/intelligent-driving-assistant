@@ -55,6 +55,11 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
     case cutIn = "cut_in"
     /// A pedestrian walking towards our path, who would be in it when we get there (M4).
     case pedestrianEntering = "pedestrian"
+    /// A cyclist ahead going our way that we are closing on and would pass with less than 1.5 m
+    /// to spare (the legal minimum when overtaking a cyclist in Portugal) (M4).
+    case cyclistAhead = "cyclist"
+    /// An animal on or at the edge of the road ahead (M4).
+    case animalOnRoad = "animal"
 
     /// Short pt-PT text for the alert pill and voice.
     public var text: String {
@@ -70,6 +75,8 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .laneDeparture: "Saída de faixa"
         case .cutIn: "Carro a entrar"
         case .pedestrianEntering: "Peão a atravessar"
+        case .cyclistAhead: "Ciclista: 1,5 m"
+        case .animalOnRoad: "Animal na estrada"
         }
     }
 
@@ -87,6 +94,8 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .laneDeparture: "Lane departure"
         case .cutIn: "Vehicle cutting in"
         case .pedestrianEntering: "Pedestrian entering the road"
+        case .cyclistAhead: "Cyclist ahead: pass with 1.5 m"
+        case .animalOnRoad: "Animal on the road"
         }
     }
 }
@@ -231,6 +240,38 @@ public struct RiskRules: Sendable {
         public var pedCrossingReach = 8.0
         public var pedOffCrossingGap = 2.5
         public var pedOffCrossingRate = 1.2
+        /// Cyclists (M4): a bicycle with someone on it (a riding person's box on it: parked bikes
+        /// have none), going our way (taken as at least `cycMinOwnSpeed` m/s), that we close on at
+        /// `cycMinClosing` m/s or more and would reach within `cycHorizon` s, no further than
+        /// `cycMaxDistance` m, whose near side is less than `cycClearance` m from our car's side
+        /// (in our lane counts too): the Código da Estrada asks for 1.5 m when overtaking. Above
+        /// `cycMinSpeed` (m/s) and not turning (`cycMaxTurnRate`, rad/s). Warning when we would
+        /// reach it within `cycWarnTime` s with less than `cycWarnClearance` m.
+        public var cycMaxDistance = 60.0
+        public var cycMinAge = 1.0
+        public var cycMinOwnSpeed = 1.5
+        public var cycMinClosing = 1.0
+        public var cycHorizon = 4.0
+        public var cycClearance = 1.5
+        public var cycMinSpeed = 15 / 3.6
+        public var cycMaxTurnRate = 0.1
+        public var cycWarnTime = 2.0
+        public var cycWarnClearance = 0.5
+        /// Animals (M4): an animal standing on the road (its distance from where it touches the
+        /// road: a flying bird's box gives none) whose near side is within `animalGap` m of our
+        /// path's middle (about half a metre past our car's side), or walking towards it so as to
+        /// be in it when we arrive, which is within `animalHorizon` s, no further than
+        /// `animalMaxDistance` m, above `animalMinSpeed` (m/s). Warning within `animalWarnTime` s.
+        /// On the first drives every "animal" was beside the road (dogs and pigeons on pavements),
+        /// a bird in the sky, or a tree at night.
+        public var animalGap = 1.5
+        public var animalMaxGap = 4.0
+        public var animalMinAge = 0.5
+        public var animalMaxDistance = 80.0
+        public var animalHorizon = 5.0
+        public var animalMinSpeed = 15 / 3.6
+        public var animalMaxTurnRate = 0.1
+        public var animalWarnTime = 2.5
 
         public init() {}
     }
@@ -324,6 +365,8 @@ public struct RiskRules: Sendable {
 
         out += cutIns(w, car: car)
         out += pedestrians(w, car: car)
+        out += cyclists(w, car: car)
+        out += animals(w, car: car)
 
         if let lead = w.lead, reliable(lead, w) {
             let gap = max(0.1, lead.distance - car.cameraBehindBumper)
@@ -415,6 +458,68 @@ public struct RiskRules: Sendable {
             if let a = w.ego.accel, -a > 1, -a > speed * speed / (2 * bumperGap) { continue }
             out.append(Hazard(kind: .pedestrianEntering, level: reach < c.pedWarnTime ? .warning : .caution,
                               objectID: o.id, cls: o.cls, distance: bumperGap, ttc: reach, side: o.side, value: inward))
+        }
+        return out
+    }
+
+    /// Cyclists we are catching up with and would pass too close (see `cycMaxDistance`).
+    func cyclists(_ w: WorldSnapshot, car: CarProfile) -> [Hazard] {
+        let c = config, speed = w.ego.speed ?? 0
+        guard speed >= c.cycMinSpeed, abs(w.ego.yawRate) < c.cycMaxTurnRate else { return [] }
+        let riders = w.objects.filter { $0.riding == true }.map(\.box)
+        var out: [Hazard] = []
+        for o in w.objects where o.cls == .bicycle && !o.coasting && (o.age ?? 0) >= c.cycMinAge
+            && o.distance < c.cycMaxDistance && o.distanceStd / o.distance < c.maxRelStd {
+            // Someone on it: their box's lower half overlaps the bicycle's.
+            guard riders.contains(where: { r in
+                let lower = Detection(cls: .person, p: r.p, x: r.x, y: r.y + r.h / 2, w: r.w, h: r.h / 2)
+                return lower.intersection(o.box) > 0.3 * lower.w * lower.h
+            }) else { continue }
+            // Its closing speed is noisy (a narrow box); going our way, it can't close faster than
+            // we drive. Clearly faster is oncoming, in its own lane.
+            var closing = -o.rangeRate
+            if let trend = o.trendClosing { closing = min(closing, trend) }
+            guard closing < speed + c.oncomingMargin else { continue }
+            closing = min(closing, speed - c.cycMinOwnSpeed)
+            guard closing >= c.cycMinClosing else { continue }
+            let clearance = WorldModel.pathGap(o, path: w.path) - car.width / 2
+            guard clearance < c.cycClearance else { continue }
+            let bumperGap = max(0.1, o.distance - car.cameraBehindBumper)
+            let reach = bumperGap / closing
+            guard reach <= c.cycHorizon else { continue }
+            // Already slowing to its speed: the driver has seen it.
+            if let a = w.ego.accel, -a > 1, -a > closing * closing / (2 * bumperGap) { continue }
+            let warn = reach < c.cycWarnTime && clearance < c.cycWarnClearance
+            out.append(Hazard(kind: .cyclistAhead, level: warn ? .warning : .caution, objectID: o.id, cls: o.cls,
+                              distance: bumperGap, ttc: reach, side: o.side, value: clearance))
+        }
+        return out
+    }
+
+    /// Animals on the road ahead, or walking onto it (see `animalGap`).
+    func animals(_ w: WorldSnapshot, car: CarProfile) -> [Hazard] {
+        let c = config, speed = w.ego.speed ?? 0
+        guard speed >= c.animalMinSpeed, abs(w.ego.yawRate) < c.animalMaxTurnRate else { return [] }
+        var out: [Hazard] = []
+        for o in w.objects where o.cls == .animal && !o.coasting && (o.age ?? 0) >= c.animalMinAge
+            && (o.source == .ground || o.source == .fused)
+            && o.distance < c.animalMaxDistance && o.distanceStd / o.distance < c.maxRelStd {
+            let bumperGap = max(0.1, o.distance - car.cameraBehindBumper)
+            let reach = bumperGap / speed
+            guard reach <= c.animalHorizon else { continue }
+            let gap = WorldModel.pathGap(o, path: w.path)
+            guard gap < c.animalMaxGap else { continue }
+            if gap >= c.animalGap {
+                // Beside the road: only if walking into our path by the time we get there.
+                guard let rate = o.lateralRate else { continue }
+                let side: Double = o.lateral < w.path.centre(at: o.distance) ? -1 : 1
+                let inward = -side * (rate + w.ego.yawRate * o.distance)
+                guard inward >= c.pedRate, inward < c.pedMaxRate,
+                      (gap - c.movingGap) / inward <= reach + c.pedSlack else { continue }
+            }
+            if let a = w.ego.accel, -a > 1, -a > speed * speed / (2 * bumperGap) { continue }
+            out.append(Hazard(kind: .animalOnRoad, level: reach < c.animalWarnTime ? .warning : .caution,
+                              objectID: o.id, cls: o.cls, distance: bumperGap, ttc: reach, side: o.side, value: gap))
         }
         return out
     }
