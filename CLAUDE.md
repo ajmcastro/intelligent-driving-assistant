@@ -92,7 +92,10 @@ uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp 
   pt-PT voice. While recording, the recorder logs `tracks.jsonl` and `alerts.jsonl`.
 - `App/IDA.xcodeproj` is a hand-written project (no XcodeGen) whose `IDA/` folder is a synchronised
   group: new Swift files there are picked up automatically. Package targets must be added to the
-  pbxproj by hand. Info.plist keys are `INFOPLIST_KEY_*` build settings.
+  pbxproj by hand. Info.plist keys are `INFOPLIST_KEY_*` build settings. The "Stamp build" script phase
+  writes `IDABuildCommit` (short hash, `+` if uncommitted changes) and `IDABuildDate` into the built
+  Info.plist (script sandboxing is off for the app target so it can run git); the home screen and
+  `DeviceInfo.appVersion` (saved in each session's `meta.json`) show them.
 - Signing: `App/Config/Base.xcconfig` optionally includes the git-ignored
   `App/Config/Signing.local.xcconfig` (copy the `.example`; sets `DEVELOPMENT_TEAM` and
   `IDA_BUNDLE_PREFIX`). Never commit team IDs or Apple IDs.

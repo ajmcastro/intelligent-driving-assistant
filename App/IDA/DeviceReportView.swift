@@ -1,4 +1,5 @@
 import Capture
+import DriveCore
 import DriveUI
 import SwiftUI
 
@@ -44,6 +45,7 @@ struct DeviceReportView: View {
         HStack(spacing: 10) {
             StatusChip(r.deviceModel, systemImage: "iphone.gen3")
             StatusChip("iOS \(r.systemVersion)", systemImage: "gearshape")
+            StatusChip("IDA \(DeviceInfo.appVersion)", systemImage: "app.badge")
             StatusChip(r.hasLiDAR ? "LiDAR" : "No LiDAR", systemImage: "dot.radiowaves.left.and.right",
                        severity: r.hasLiDAR ? .info : .neutral)
             StatusChip(r.multiCamSupported ? "Multi-cam" : "Single cam", systemImage: "camera.on.rectangle",

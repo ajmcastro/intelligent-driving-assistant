@@ -88,6 +88,7 @@
 				1DA000000000000000000702 /* Sources */,
 				1DA000000000000000000501 /* Frameworks */,
 				1DA000000000000000000703 /* Resources */,
+				1DA000000000000000000704 /* Stamp build */,
 			);
 			buildRules = (
 			);
@@ -161,6 +162,25 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		1DA000000000000000000704 /* Stamp build */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Stamp build";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nplist=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nrepo=\"${SRCROOT}/..\"\ncommit=$(git -C \"$repo\" rev-parse --short HEAD 2>/dev/null || echo unknown)\nif [ -n \"$(git -C \"$repo\" status --porcelain --untracked-files=no 2>/dev/null)\" ]; then commit=\"${commit}+\"; fi\ndate=$(date -u +%Y-%m-%dT%H:%M:%SZ)\nfor kv in \"IDABuildCommit:$commit\" \"IDABuildDate:$date\"; do\n  key=${kv%%:*}; value=${kv#*:}\n  /usr/libexec/PlistBuddy -c \"Set :$key $value\" \"$plist\" 2>/dev/null || /usr/libexec/PlistBuddy -c \"Add :$key string $value\" \"$plist\"\ndone\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		1DA000000000000000000702 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -224,6 +244,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = IDA;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
@@ -259,6 +280,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = IDA;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";

@@ -61,6 +61,17 @@ struct HomeView: View {
         }
     }
 
+    /// "v0.1.0 (1) · d395853 · built 14 Dec 2026, 15:40": which build is installed.
+    static var buildLine: String {
+        let info = Bundle.main.infoDictionary
+        var parts = ["v\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"]
+        if let commit = DeviceInfo.buildCommit { parts.append(commit) }
+        if let date = DeviceInfo.buildDate {
+            parts.append("built " + date.formatted(date: .abbreviated, time: .shortened))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private var hero: some View {
         ZStack(alignment: .topLeading) {
             // SwiftUI keeps this screen alive under a full-screen cover or a pushed page, and
@@ -80,6 +91,10 @@ struct HomeView: View {
                 Text("Intelligent Driving Assistant")
                     .font(DriveFont.label(14))
                     .foregroundStyle(theme.textSecondary)
+                Text(Self.buildLine)
+                    .font(DriveFont.label(11))
+                    .foregroundStyle(theme.textSecondary.opacity(0.7))
+                    .padding(.top, 2)
             }
             .padding(.leading, 28)
             .padding(.top, 20)
