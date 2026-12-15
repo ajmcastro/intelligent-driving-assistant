@@ -32,6 +32,13 @@ struct CutInTests {
         #expect(hazards(car(lateral: -2.4)).isEmpty)
     }
 
+    /// A "train" (a tram on its rails, or a wall misread as one) never cuts in.
+    @Test func aTrainIsNotACutIn() {
+        var o = car(lateral: -1.6)
+        o.cls = .train
+        #expect(hazards(o).isEmpty)
+    }
+
     @Test func closeIsAWarningFurtherACaution() throws {
         let near = try #require(hazards(car(lateral: -1.6, distance: 9)).first)  // 7.1 m: 0.5 s
         #expect(near.level == .warning)

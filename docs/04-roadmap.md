@@ -558,6 +558,12 @@ recorded and with model-read road. DTLD could still be added to the training dat
    remind nor arm the STOP-line reminder (`stopMinAspect` in both configs). False STOP 11 → 5 of 27, real
    all 11 kept; all false 52 → 46. 0.87 leaves 3 but the angled real one sits at the edge (lost at 0.88).
    Hot phone (signs read 4/s): false 30 → 29, but that angled sign is lost (real STOP 5 → 4 of 11).
+   Cut-ins, third look (15 Dec): of the 7 false still given, one was a "train" box 950 px wide (not a
+   vehicle, 1216 s on the CX-60 drive); trains (trams, or misreads) no longer count as cutting in: false
+   7 → 6, all false 46 → 45. Two were us changing lanes; skipping cars on the side we drift towards
+   (lane-line lateral speed over 0.2–0.5 m/s) removed 2–3 false but lost 2–3 real, since a car cutting in
+   hides the line we measure against, so not kept. The other four (a second car right after a real cut-in,
+   one placed 11 m to the side when first seen, two slow ones in town) show no common cue.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

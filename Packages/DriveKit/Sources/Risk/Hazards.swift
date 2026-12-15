@@ -418,7 +418,8 @@ public struct RiskRules: Sendable {
         let c = config, speed = w.ego.speed ?? 0
         guard abs(w.ego.yawRate) < c.cutInMaxTurnRate, speed >= c.cutInMinSpeed else { return [] }
         var out: [Hazard] = []
-        for o in w.objects where o.isVehicle && !o.coasting && (o.age ?? 0) >= c.cutInMinAge
+        // Trains (trams, or a wall misread as one) keep to their rails.
+        for o in w.objects where o.isVehicle && o.cls != .train && !o.coasting && (o.age ?? 0) >= c.cutInMinAge
             && o.distance < c.cutInMaxDistance && o.distanceStd / o.distance < c.maxRelStd {
             // Coming towards us: its own lane, not ours.
             guard speed + o.rangeRate > -c.oncomingMargin, let rate = o.lateralRate else { continue }
