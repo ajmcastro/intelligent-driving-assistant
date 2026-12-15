@@ -517,6 +517,21 @@ recorded and with model-read road. DTLD could still be added to the training dat
      wider strips (0.4–0.45 of the box) or rows down to the bumper dilute the lamp (8–12 of 22), a
      soft amber score gives 14 of 22. Next step if needed: a small learned per-side lamp
      classifier like `IDABrakeLamp`, which needs more labelled blinking cars than these 22.
+   First CX-60 drive (15 Dec, build 60c82d3, 23 min mostly town, camera height measured 1.12 m, phone
+   "serious" hot 63 % of the time): recording clean, live vs replay detections agree 96.6 %. 53 moments
+   labelled. Real alerts all kept except one cut-in (1012 s, a car entering our lane, no alert); false
+   ones still given 21 of 28:
+   - Pedestrian crossing ahead (info): real 7 of 7, but false 11 of 11 still given.
+   - Stop sign: real 3 of 3; false 4 of 4, at least two of them a stop sign for the side road (traffic
+     from the right), not for us.
+   - Cut-in: 2 real, 1 kept; false 3 of 8 still given, one on a parked car and one on a "train" box
+     (not a vehicle, 1216 s).
+   - Collision: the false one (310 s) was on a person box 2 % of the frame wide.
+   - Lane departure: one false, while taking an exit to the right.
+   - Turn signals: 2 right blinks missed (570.8 s, 572.8 s), quiet on 11 of 11.
+   - Pose crops: `face` on 58 % of person frames; no `kid` tracks among 193 people.
+   All five drives: should-warn 81 of 95 (3 pedestrian labels left out), 87 false in 16.4 min;
+   turn signals 16 of 25 blinking, 50 of 52 quiet. Hot phone (`--heat serious`): 64 of 94, 40 false.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
