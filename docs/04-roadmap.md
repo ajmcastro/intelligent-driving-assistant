@@ -574,9 +574,12 @@ recorded and with model-read road. DTLD could still be added to the training dat
    Headway (15 Dec): the false headway alerts were leads measured at about half their distance: at the
    measured range their boxes made them 0.55–1.09 m wide (the real one 1.32 m). No headway alert now for a
    car, truck or bus under 1.2 m wide at its measured distance (`headwayMinWidth`): false 5 → 0 of 9, real
-   kept; all false 41 → 36 (hot phone 28 → 25). Across whole drives the CX-5 distances agree with the
-   width-implied ones (median ratio 0.99–1.14), but on the CX-60 drive they run 22 % short (0.78): its
-   calibration (camera height 1.12 m, pitch −0.055) needs a look.
+   kept; all false 41 → 36 (hot phone 28 → 25).
+   CX-60 calibration checked (15 Dec): fine. Lane widths on straight stretches above 43 km/h, which scale
+   with camera height as distances do, read median 3.36 m on the CX-60 drive and 3.42–3.53 m on the CX-5
+   ones. Cars 10–30 m ahead read 0.78–0.84 of the distance a 1.8 m width implies on every drive (CX-60
+   0.81), so that gap is common to all cars (box or width prior), not the CX-60's mount; a first
+   whole-drive comparison that suggested 22 % short on the CX-60 only mixed different distance ranges.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
