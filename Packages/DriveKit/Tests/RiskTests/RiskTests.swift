@@ -313,6 +313,26 @@ struct ScenarioRun {
         #expect(s.signs.isEmpty)
     }
 
+    /// A lower limit far right of the road (an exit's or slip road's) is not applied; the same sign
+    /// beside our road is.
+    @Test func lowerLimitFarOffTheRoadIsNotOurs() {
+        var tracker = RoadTracker()
+        var s = RoadState()
+        var t = 0.0
+        func pass(_ cls: SignClass, x: Double) {
+            for _ in 0..<2 { s = tracker.update(RoadFrame(t: t, signs: [sign(cls, x: x)]), t: t, intrinsics: k, speed: 20); t += 0.2 }
+            for _ in 0..<10 { s = tracker.update(nil, t: t, intrinsics: k, speed: 20); t += 0.2 }
+            _ = tracker.update(nil, t: t + 7, intrinsics: k, speed: 20)  // sign off the display
+            t += 7.2
+        }
+        pass(.speedLimit90, x: 0.7)
+        #expect(s.speedLimit == 90)
+        pass(.speedLimit50, x: 0.95)  // about 9 m right
+        #expect(s.speedLimit == 90)
+        pass(.speedLimit50, x: 0.7)  // about 4 m right
+        #expect(s.speedLimit == 50)
+    }
+
     @Test func signSeenAgainAfterAGapIsNotListedTwice() {
         var tracker = RoadTracker()
         var s = RoadState()

@@ -585,6 +585,12 @@ recorded and with model-read road. DTLD could still be added to the training dat
    needs the same plausible width and a lead score ≥ 0.5 (`leadMinP`): false 5 → 2 of 20 (left: a car
    closing at 4.9 m/s 28 m ahead while we slowed, one 1.26 m wide in a queue); all false 36 → 33 (hot phone
    25 → 24); the synthetic lead-braking and stopped-traffic scenarios still pass.
+   Speeding, second look (15 Dec): limit signs had no side check (STOP signs did). The false speeding
+   alerts left came from lower limits 7–13 m right of the camera (exit and slip-road panels), the real
+   ones from signs 2–5 m out. A sign that lowers the limit now applies only within −2…6 m
+   (`lowerLimitSide`, as `ourSide`); raises apply from anywhere, since missing one would itself give
+   false alerts. False speeding 8 → 4 of 32, real kept; all false 33 → 29 (hot phone 24 → 18). 8 m:
+   6 false.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

@@ -141,6 +141,11 @@ public struct RoadTracker: Sendable {
         public var plateWidth = 0.6...1.3
         public var plateShare = 0.5
         public var plateMin = 2
+        /// A limit sign that lowers the limit counts only this far (m) right of the camera (or just left
+        /// of it); further out it is for an exit, a slip road or a side road. On the drives to 15 Dec
+        /// the false speeding alerts left came from lower limits at 7–13 m; the real ones 2–5 m.
+        /// Raises apply from anywhere (missing one would itself give false speeding alerts).
+        public var lowerLimitSide = -2.0...6.0
         public var exitDrop = 30.0
         public var exitMinSpeed = 70.0
         public var exitSlowTo = 20.0
@@ -298,9 +303,13 @@ public struct RoadTracker: Sendable {
             if left <= 0 || speed == nil {
                 pending = nil
                 let kmh = (speed ?? 0) * 3.6
+                let lateral = p.id.flatMap { id in state.signs.first { $0.id == id } }?.lateral
+                let lowers = p.cls.speedLimit.map { v in state.speedLimit.map { v < $0 } ?? true } ?? false
                 if let id = p.id, let pl = plates[id], pl.plated >= c.plateMin,
                    Double(pl.plated) >= c.plateShare * Double(pl.seen) {
                     // Someone else's limit: not applied.
+                } else if lowers, let lateral, !c.lowerLimitSide.contains(lateral) {
+                    // A lower limit standing off our road: an exit's or a side road's.
                 } else if let v = p.cls.speedLimit, speed != nil, kmh >= c.exitMinSpeed, kmh - Double(v) >= c.exitDrop {
                     provisional = (v, t)
                 } else {
