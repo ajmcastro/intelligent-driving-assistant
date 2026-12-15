@@ -5,13 +5,16 @@ import Foundation
 import Vision
 
 /// Body pose of people (M4) with Vision's built-in body-pose request (no model to bundle).
-/// Each person's box, with a margin, is cropped and searched as its own image, so the joints
+/// A square around each person's box is cropped and searched as its own image, so the joints
 /// come back relative to the crop and are moved to the box.
 public struct PoseReader: Sendable {
-    /// Margin added on each side of the box (fraction of its size). Vision needs to see the person
-    /// in their surroundings: on 20 s of a town drive a tight crop (0.15) gave a pose for 5 % of the
-    /// people, 0.6 for 40 %, 1.0 for 43 %, wider ones fewer again. Scaling small crops up didn't help.
-    public var margin = 1.0
+    /// Side of the square crop, as a multiple of the box's height, centred on the box (moved to
+    /// stay inside the frame). Vision fits its input into a square: the earlier crop (the box plus
+    /// its own size on each side) was four times taller than wide, so the person came out small.
+    /// On 236 people in five town stretches (15 Dec): that crop gave a pose for 28 %, squares of
+    /// 1.3 / 1.6 / 2.0 / 2.5 / 3.0 / 3.5 / 4.5 / 6 heights 45 / 50 / 53 / 53–57 / 56 / 50 / 36 / 11 %.
+    /// (Earlier, with that crop: a tight 0.15 margin gave 5 %; scaling small crops up didn't help.)
+    public var square = 2.5
     /// Joints seen with less confidence are dropped.
     public var minJointConfidence: Float = 0.1
     private let request = DetectHumanBodyPoseRequest()
@@ -25,8 +28,9 @@ public struct PoseReader: Sendable {
         var out: [PoseReading] = []
         for b in boxes {
             // Crop in pixels; Core Image's origin is the bottom-left.
-            let x0 = max(0, (b.x - margin * b.w) * iw), x1 = min(iw, (b.x + b.w * (1 + margin)) * iw)
-            let top = max(0, (b.y - margin * b.h) * ih), bottom = min(ih, (b.y + b.h * (1 + margin)) * ih)
+            let side = min(square * b.h * ih, iw, ih)
+            let x0 = min(max(0, (b.x + b.w / 2) * iw - side / 2), iw - side), x1 = x0 + side
+            let top = min(max(0, (b.y + b.h / 2) * ih - side / 2), ih - side), bottom = top + side
             let rect = CGRect(x: x0, y: ih - bottom, width: x1 - x0, height: bottom - top).integral
             guard rect.width >= 8, rect.height >= 16 else { continue }
             let tile = image.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))

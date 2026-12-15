@@ -382,6 +382,12 @@ recorded and with model-read road. DTLD could still be added to the training dat
    and at night they are too small. Tried in the pedestrian rule (instead of, or as well as, "near a
    crossing"): no better on the four drives (facing is missing for most false ones), so the rule doesn't use
    it yet; kept for the intent model. About 12–15 ms per read on the Mac; not yet measured on the phone.
+   Pose crops (15 Dec): the 100 % margin left a crop about 4× taller than wide, which Vision shrinks into
+   a square, so people came out small. A square of 2.5× the person's height centred on them (kept in the
+   frame) finds a pose for 53–57 % of 236 people in five town stretches (old crop 28 %; 1.3× 45 %, 3× 56 %,
+   4.5× 36 %, 6× 11 %), at the same cost (one read per person). On the four drives: 2.5–4× more poses, `face`
+   on 47 % of person frames (was 20 %), `kid` tracks 15 (was 13); alerts and eval unchanged, nominal and
+   `--heat serious`.
 2. Child vs adult classifier (height + body proportions); "vulnerable pedestrian" flag.
    First version (15 Dec), no trained model: `ChildEstimator` marks a person a child when two of
    three cues agree: eyes-to-ankles over eyes-to-neck under 6 from body poses (adults about 7, 2 %
