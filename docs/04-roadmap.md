@@ -465,7 +465,7 @@ recorded and with model-read road. DTLD could still be added to the training dat
    arrow on the road in the object's colour (one shared mesh, turned and stretched, so nothing is
    built while driving). Checked with an offscreen render (`IDA_RENDER_DIR=<dir> swift test --filter
    RenderSnapshot`); in the Simulator the 3D panel lags the video by seconds, so not judged there.
-8. Labelled clips for the done-when checks (tool 15 Dec, clips not answered yet): `ida-label` (ml/)
+8. Labelled clips for the done-when checks (tool 15 Dec): `ida-label` (ml/)
    finds moments in a drive's `ida-replay risk` output and cuts a 9–11 s clip of each with the object
    boxed: every alert no label covers yet (real / false alarm), people walking towards our path and
    vehicles going our way moving towards our lane that got no alert (did they enter our lane? mark the
@@ -475,6 +475,18 @@ recorded and with model-read road. DTLD could still be added to the training dat
    before entering) and a new `signals` list, which `ida-replay eval` scores against the tracks
    (the track under the labelled box; the same side read within ±1.5 s). The four drives of 10–13 Dec
    give 201 moments in `data/review/label/1215`: 77 alerts, 20 pedestrians, 36 cut-ins, 68 signals.
+   Answered 15 Dec (all 201; `ida-replay eval data/sessions --replayed`):
+   - Pedestrians entering our lane, marked: 4 (all on 12 Dec, at 3–7 m/s, crossings with a green
+     walk light); warned ≥ 1 s before entering on 0 of 4 (one 0.03 s after, one 5 s after, two never:
+     their track still put them 3.7 m to the left when they stepped in). 16 people walking towards
+     the path stayed out. Pedestrian alerts: 9 real, 18 false alarms labelled (2 still given now,
+     e.g. a seated person).
+   - Cut-ins marked: 5; warned on 1 (0.19 s after the line), missed 4: slow drifts (0.4–0.9 m/s)
+     25–30 m ahead on the motorway, one fast car pulling out at a junction, one pulling away on the
+     left. Cut-in alerts: 10 real, 35 false labelled, 4 false still given (mostly us changing lanes).
+   - Turn signals: read on 12 of 22 blinking (target 80 %), quiet on 40 of 42 not blinking. "Right"
+     reads were right 12 of 13; "left" only 3 of 9 (hazards and no signal read as left). Recall is
+     overstated: most blinking cars came up because the app read something.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
