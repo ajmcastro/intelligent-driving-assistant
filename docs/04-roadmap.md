@@ -595,6 +595,15 @@ recorded and with model-read road. DTLD could still be added to the training dat
    ones at 0.46–0.72 (a car alongside as we closed on it, us edging into a lane). `cutInRate` 0.5 → 0.75:
    false 6 → 3 of 43, real 6 of 12 kept (0.9 loses 2); all false 29 → 26. Hot phone: 18 → 17, but one
    real cut-in lost (5 → 4).
+   Turn signals, learned lamp model tried (15 Dec), not kept: a 96 px off/left/right crop classifier
+   trained on the LOKI part of TLD (Chai et al. 2024, Hugging Face `ChaiJohn/TLD`, gated; LOKI frames,
+   non-commercial; 18k crops, held-out scenes 71 %) and fed to the blink finder in place of the amber
+   shares. On the five drives 7 of 25 blinking cars read (amber: 16). TLD labels the signal *state*, so
+   the model learned "a car that is signalling", not "lamp lit now": its output is smooth, not blinking,
+   and its level barely separates blinking from not (AUC 0.57). TLD-LOKI's frames are 2.5 a second, too
+   slow to show a 1.5 Hz blink, so it can't teach blinking at all. The download stays in
+   `data/datasets/tld`. Next options: label lamp on/off per frame on our own drives, or a sequence model
+   on video at ≥ 10 frames a second.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
