@@ -48,6 +48,7 @@ struct CutInTests {
 
     @Test func slowOrOutwardDriftIsNot() {
         #expect(hazards(car(lateral: -1.6, rate: 0.3)).isEmpty)
+        #expect(hazards(car(lateral: -1.6, rate: 0.6)).isEmpty)  // under 0.75 m/s: drifting, not cutting in
         #expect(hazards(car(lateral: -1.6, rate: -1.0)).isEmpty)  // moving away
         #expect(hazards(car(lateral: -1.6, rate: 3.0)).isEmpty)  // the box jumped to another car
     }

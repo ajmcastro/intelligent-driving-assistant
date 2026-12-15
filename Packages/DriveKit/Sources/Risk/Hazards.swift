@@ -211,7 +211,10 @@ public struct RiskRules: Sendable {
         /// as the car crosses into our lane, not before; earlier cost ~10 false alerts more.
         public var cutInMaxDistance = 20.0
         public var cutInMaxGap = 2.0
-        public var cutInRate = 0.5
+        /// 0.75 since 15 Dec (was 0.5): the real cut-ins labelled on the five drives moved in at
+        /// 0.96–1.57 m/s; three false ones (a car alongside as we closed on it, us edging into a lane)
+        /// at 0.46–0.72.
+        public var cutInRate = 0.75
         public var cutInSignalRate = 0.25
         public var cutInHorizon = 0.8
         public var cutInHeadway = 2.0

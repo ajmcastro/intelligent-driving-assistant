@@ -591,6 +591,10 @@ recorded and with model-read road. DTLD could still be added to the training dat
    (`lowerLimitSide`, as `ourSide`); raises apply from anywhere, since missing one would itself give
    false alerts. False speeding 8 → 4 of 32, real kept; all false 33 → 29 (hot phone 24 → 18). 8 m:
    6 false.
+   Cut-ins, fourth look (15 Dec): the real cut-ins moved in at 0.96–1.57 m/s, three of the six false
+   ones at 0.46–0.72 (a car alongside as we closed on it, us edging into a lane). `cutInRate` 0.5 → 0.75:
+   false 6 → 3 of 43, real 6 of 12 kept (0.9 loses 2); all false 29 → 26. Hot phone: 18 → 17, but one
+   real cut-in lost (5 → 4).
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
