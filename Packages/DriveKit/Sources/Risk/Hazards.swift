@@ -111,9 +111,12 @@ public struct Hazard: Sendable, Codable, Equatable {
     public var side: WorldObject.Side
     /// The figure that triggered the rule (TTC, headway, deceleration), for logs.
     public var value: Double
+    /// About someone who is likely a child (M4).
+    public var child: Bool?
 
     public init(kind: HazardKind, level: AlertLevel, objectID: Int?, cls: ObjectClass?, distance: Double?,
-                ttc: Double?, side: WorldObject.Side, value: Double) {
+                ttc: Double?, side: WorldObject.Side, value: Double, child: Bool? = nil) {
+        self.child = child
         self.kind = kind
         self.level = level
         self.objectID = objectID
@@ -240,6 +243,13 @@ public struct RiskRules: Sendable {
         public var pedCrossingReach = 8.0
         public var pedOffCrossingGap = 2.5
         public var pedOffCrossingRate = 1.2
+        /// Children (`WorldObject.child`) run out anywhere and change speed: away from crossings
+        /// they count from `childOffCrossingGap` m and `childOffCrossingRate` m/s, may reach our
+        /// path up to `childSlack` s after us, and warn from `childWarnTime` s.
+        public var childOffCrossingGap = 3.5
+        public var childOffCrossingRate = 0.9
+        public var childSlack = 1.0
+        public var childWarnTime = 2.5
         /// Cyclists (M4): a bicycle with someone on it (a riding person's box on it: parked bikes
         /// have none), going our way (taken as at least `cycMinOwnSpeed` m/s), that we close on at
         /// `cycMinClosing` m/s or more and would reach within `cycHorizon` s, no further than
@@ -449,15 +459,19 @@ public struct RiskRules: Sendable {
             let atCrossing = w.markings.contains {
                 o.distance > $0.near - c.pedCrossingReach && o.distance < ($0.far ?? $0.near) + c.pedCrossingReach
             }
-            guard atCrossing || (gap < c.pedOffCrossingGap && inward >= c.pedOffCrossingRate) else { continue }
+            let child = o.child == true
+            let offGap = child ? c.childOffCrossingGap : c.pedOffCrossingGap
+            let offRate = child ? c.childOffCrossingRate : c.pedOffCrossingRate
+            guard atCrossing || (gap < offGap && inward >= offRate) else { continue }
             let bumperGap = max(0.1, o.distance - car.cameraBehindBumper)
             let reach = bumperGap / speed
             let inPathAfter = (gap - c.movingGap) / inward
-            guard reach <= c.pedHorizon, inPathAfter <= reach + c.pedSlack else { continue }
+            guard reach <= c.pedHorizon, inPathAfter <= reach + (child ? c.childSlack : c.pedSlack) else { continue }
             // Already braking enough to stop short of them: the driver has seen them.
             if let a = w.ego.accel, -a > 1, -a > speed * speed / (2 * bumperGap) { continue }
-            out.append(Hazard(kind: .pedestrianEntering, level: reach < c.pedWarnTime ? .warning : .caution,
-                              objectID: o.id, cls: o.cls, distance: bumperGap, ttc: reach, side: o.side, value: inward))
+            out.append(Hazard(kind: .pedestrianEntering, level: reach < (child ? c.childWarnTime : c.pedWarnTime) ? .warning : .caution,
+                              objectID: o.id, cls: o.cls, distance: bumperGap, ttc: reach, side: o.side, value: inward,
+                              child: child ? true : nil))
         }
         return out
     }
@@ -522,5 +536,12 @@ public struct RiskRules: Sendable {
                               objectID: o.id, cls: o.cls, distance: bumperGap, ttc: reach, side: o.side, value: gap))
         }
         return out
+    }
+}
+
+extension HazardKind {
+    /// The alert's words, naming a child when it is about one.
+    public func text(child: Bool?) -> String {
+        child == true && self == .pedestrianEntering ? "Criança a atravessar" : text
     }
 }

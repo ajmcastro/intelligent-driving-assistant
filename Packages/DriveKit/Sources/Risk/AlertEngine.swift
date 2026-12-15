@@ -17,8 +17,10 @@ public struct ActiveAlert: Sendable, Equatable, Identifiable, Codable {
     public var updated: Double
     /// The rule's figure (TTC, headway, km/h over the limit, ...).
     public var value: Double?
+    /// About someone who is likely a child (M4).
+    public var child: Bool? = nil
 
-    public var text: String { kind.text }
+    public var text: String { kind.text(child: child) }
 }
 
 /// A line of `alerts.jsonl`: an alert starting, changing level, or ending, with the figures that
@@ -34,6 +36,9 @@ public struct AlertEvent: Sendable, Codable, Equatable {
     public var d: Double?
     public var ttc: Double?
     public var value: Double?
+    public var kid: Bool? = nil
+
+    public var text: String { kind.text(child: kid) }
 }
 
 /// What the screen and speaker should present now.
@@ -161,7 +166,7 @@ public struct AlertEngine: Sendable {
             if sustained, !cooling || h.level == .critical, !outranked {
                 let a = ActiveAlert(id: nextID, kind: h.kind, level: h.level, objectID: h.objectID, cls: h.cls,
                                     distance: h.distance, ttc: h.ttc, side: h.side, started: t, updated: t,
-                                    value: h.value)
+                                    value: h.value, child: h.child)
                 nextID += 1
                 active[key] = a
                 events.append(event(.start, a, h, t))
@@ -186,7 +191,7 @@ public struct AlertEngine: Sendable {
                 }
                 cooldownUntil[key] = t + cooldown
                 events.append(AlertEvent(t: t, event: .end, id: a.id, kind: a.kind, level: a.level, obj: a.objectID,
-                                         d: a.distance, ttc: a.ttc, value: nil))
+                                         d: a.distance, ttc: a.ttc, value: nil, kid: a.child))
             }
         }
         cooldownUntil = cooldownUntil.filter { $0.value > t }
@@ -200,6 +205,6 @@ public struct AlertEngine: Sendable {
 
     private func event(_ e: AlertEvent.Event, _ a: ActiveAlert, _ h: Hazard, _ t: Double) -> AlertEvent {
         AlertEvent(t: t, event: e, id: a.id, kind: a.kind, level: a.level, obj: a.objectID, d: h.distance,
-                   ttc: h.ttc, value: h.value)
+                   ttc: h.ttc, value: h.value, kid: a.child)
     }
 }

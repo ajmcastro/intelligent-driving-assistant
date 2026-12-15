@@ -46,6 +46,16 @@ public struct WorldModel: Sendable {
         public var lampMemory = 1.0
         /// Turn signals are not reported on vehicles moving towards us faster than this (m/s, negative).
         public var oncomingSpeed = -2.0
+        /// Children (M4, `ChildEstimator`): someone beside a taller person has feet within
+        /// `besideFeetRows` of the image height of theirs, `besideLateral` m sideways and
+        /// `besideDistance` m in range; both boxes at least `besideMinPixels` tall. Heights are
+        /// compared with those of at least `sceneMinPeople` others seen in the last `sceneWindow` s.
+        public var besideFeetRows = 0.015
+        public var besideLateral = 2.5
+        public var besideDistance = 2.0
+        public var besideMinPixels = 60.0
+        public var sceneWindow = 10.0
+        public var sceneMinPeople = 3
         /// Objects farther than this are ignored.
         public var maxDistance = 150.0
 
@@ -92,6 +102,8 @@ public struct WorldModel: Sendable {
         var signals = TurnSignalDetector()
         /// A person's facing, from body poses.
         var facing = FacingEstimator()
+        /// Child or adult (people only).
+        var child = ChildEstimator()
     }
 
     /// One distance measurement: value, total error (for weighting) and frame-to-frame jitter.
@@ -109,6 +121,9 @@ public struct WorldModel: Sendable {
     /// Where the phone points sideways; kept by `reset` (the mount doesn't move).
     public private(set) var mount = MountEstimator()
     private var states: [Int: TrackState] = [:]
+    /// Heights learned for people seen in the last `sceneWindow` seconds, by track: what "tall"
+    /// means here (slopes and kerbs bias them all alike).
+    private var sceneHeights: [Int: (t: Double, h: Double)] = [:]
 
     public init(config: Config) {
         self.config = config
@@ -119,6 +134,7 @@ public struct WorldModel: Sendable {
 
     public mutating func reset() {
         states = [:]
+        sceneHeights = [:]
         lanes.reset()
         markings.reset()
     }
@@ -153,6 +169,7 @@ public struct WorldModel: Sendable {
             objects.append(obj)
         }
         Self.markRiders(&objects)
+        markChildren(&objects, t: ego.t, imageHeight: Double(k.height))
         objects.sort { $0.distance < $1.distance }
         let lead = objects.first { $0.inPath && $0.isVehicle && $0.distance > 0 }
         let ground = markings.update(road, t: ego.t, speed: ego.speed, cameraHeight: config.car.cameraHeight,
@@ -171,6 +188,41 @@ public struct WorldModel: Sendable {
             if rides.contains(where: { lower.intersection($0) > 0.3 * lower.w * lower.h }) {
                 objects[i].riding = true
             }
+        }
+    }
+
+    /// Children among the people on foot (see `ChildEstimator`): adds this frame's readings
+    /// beside taller people and against the people around, then decides.
+    mutating func markChildren(_ objects: inout [WorldObject], t: Double, imageHeight H: Double) {
+        let c = config
+        sceneHeights = sceneHeights.filter { t - $0.value.t <= c.sceneWindow }
+        for o in objects where o.isPedestrian && !o.coasting {
+            if let h = o.height { sceneHeights[o.id] = (t, h) }
+        }
+        let people = objects.indices.filter { objects[$0].isPedestrian && !objects[$0].coasting }
+        // Whole boxes, big enough to compare: not cut by the image edge.
+        let whole = Set(people.filter {
+            let b = objects[$0].box
+            return b.h * H >= c.besideMinPixels && b.y > 0.01 && b.y + b.h < 0.99
+        })
+        for i in people {
+            let o = objects[i]
+            guard var st = states[o.id] else { continue }
+            if whole.contains(i) {
+                let feet = o.box.y + o.box.h
+                let taller = whole.filter { j in
+                    let q = objects[j]
+                    return j != i && q.box.h > o.box.h && abs(q.box.y + q.box.h - feet) < c.besideFeetRows
+                        && abs(q.lateral - o.lateral) < c.besideLateral && abs(q.distance - o.distance) < c.besideDistance
+                }.max { objects[$0].box.h < objects[$1].box.h }
+                if let j = taller { st.child.add(besideRatio: o.box.h / objects[j].box.h) }
+            }
+            if let h = o.height {
+                let others = sceneHeights.filter { $0.key != o.id }.map(\.value.h)
+                if others.count >= c.sceneMinPeople { st.child.set(heightRatio: h / ChildEstimator.median(others)) }
+            }
+            if st.child.decide() { objects[i].child = true }
+            states[o.id] = st
         }
     }
 
@@ -263,6 +315,7 @@ public struct WorldModel: Sendable {
         if track.cls == .person, track.isUpdated, let poses,
            let reading = poses.max(by: { $0.box.iou(raw) < $1.box.iou(raw) }), reading.box.iou(raw) > config.lampMatchIoU {
             facing = st.facing.add(t: ego.t, FacingEstimator.angle(reading, imageAspect: W / H))
+            if let r = ChildEstimator.proportion(reading, imageHeight: H) { st.child.add(proportion: r) }
         }
         states[track.id] = st
 

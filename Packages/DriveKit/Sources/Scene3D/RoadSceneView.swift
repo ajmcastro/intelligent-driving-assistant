@@ -146,7 +146,8 @@ enum RoadSceneBuilder {
 
         var seen = Set<String>()
         for o in scene.objects where o.cls.isGrounded && o.distance < Double(far) {
-            let name = "obj-\(o.id)"
+            // A track found to be a child gets a new figure (the old one goes with the unseen).
+            let name = "obj-\(o.id)\(o.child ? "-child" : "")"
             seen.insert(name)
             let size = o.cls.typicalSize
             let length = Float(min(size.length, 14))
@@ -201,11 +202,10 @@ enum RoadSceneBuilder {
             body.position = [0, 0.35 + (h - 0.35) / 2, 0]
             root.addChild(body)
             addLamps(to: root, width: w, height: 0.8, rear: l / 2, centre: nil)
-        case .person, .animal:
-            let body = ModelEntity(mesh: .generateBox(width: Float(s.width), height: h, depth: Float(s.length),
-                                                      cornerRadius: Float(min(s.width, s.length)) * 0.45))
-            body.position = [0, h / 2, 0]
-            root.addChild(body)
+        case .person:
+            for part in person(child: o.child) { root.addChild(part) }
+        case .animal:
+            for part in animal() { root.addChild(part) }
         default:  // bicycle, motorcycle: a thin vehicle with a rider
             let frame = ModelEntity(mesh: .generateBox(width: 0.25, height: h * 0.45, depth: l, cornerRadius: 0.1))
             frame.position = [0, h * 0.25, 0]
@@ -220,6 +220,40 @@ enum RoadSceneBuilder {
         pad.position = [0, 0.015, 0]
         root.addChild(pad)
         return root
+    }
+
+    /// A person: two legs, a body and a head. An adult is 1.75 m with a head of 1/7.5 of that; a
+    /// child (about six) 1.15 m with 1/5.5. Facing the camera (the +z side).
+    static func person(child: Bool) -> [ModelEntity] {
+        let h: Float = child ? 1.15 : 1.75, head = h * (child ? 0.18 : 0.13), w = h * 0.26
+        let leg = h * 0.47, body = h - head - leg
+        var parts: [ModelEntity] = []
+        for x in [-w * 0.22, w * 0.22] {
+            let l = ModelEntity(mesh: .generateBox(width: w * 0.3, height: leg, depth: w * 0.36, cornerRadius: w * 0.12))
+            l.position = [x, leg / 2, 0]
+            parts.append(l)
+        }
+        let torso = ModelEntity(mesh: .generateBox(width: w, height: body, depth: w * 0.55, cornerRadius: w * 0.25))
+        torso.position = [0, leg + body / 2, 0]
+        let skull = ModelEntity(mesh: .generateSphere(radius: head * 0.48))
+        skull.position = [0, h - head * 0.5, 0]
+        return parts + [torso, skull]
+    }
+
+    /// A dog-sized animal standing along the road: body, four legs, head towards −z.
+    static func animal() -> [ModelEntity] {
+        let leg: Float = 0.32, bodyH: Float = 0.26, len: Float = 0.75, w: Float = 0.26
+        var parts: [ModelEntity] = []
+        for (x, z) in [(-w * 0.32, -len * 0.36), (w * 0.32, -len * 0.36), (-w * 0.32, len * 0.36), (w * 0.32, len * 0.36)] {
+            let l = ModelEntity(mesh: .generateBox(width: 0.07, height: leg, depth: 0.07, cornerRadius: 0.03))
+            l.position = [x, leg / 2, z]
+            parts.append(l)
+        }
+        let body = ModelEntity(mesh: .generateBox(width: w, height: bodyH, depth: len, cornerRadius: 0.1))
+        body.position = [0, leg + bodyH / 2, 0]
+        let head = ModelEntity(mesh: .generateBox(width: 0.18, height: 0.18, depth: 0.24, cornerRadius: 0.07))
+        head.position = [0, leg + bodyH + 0.06, -len / 2 - 0.06]
+        return parts + [body, head]
     }
 
     static let lampName = "lamp"

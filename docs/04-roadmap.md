@@ -383,6 +383,19 @@ recorded and with model-read road. DTLD could still be added to the training dat
    crossing"): no better on the four drives (facing is missing for most false ones), so the rule doesn't use
    it yet; kept for the intent model. About 12–15 ms per read on the Mac; not yet measured on the phone.
 2. Child vs adult classifier (height + body proportions); "vulnerable pedestrian" flag.
+   First version (15 Dec), no trained model: `ChildEstimator` marks a person a child when two of
+   three cues agree: eyes-to-ankles over eyes-to-neck under 6 from body poses (adults about 7, 2 %
+   of readings under 5.5; needs a box 80 px tall, so from about 20 m), a box under 0.8 of a taller
+   person's whose feet are on the same image row (walking together, true on slopes), and a learned
+   height under 0.8 of the median of the people seen in the last 10 s. Absolute heights can't be
+   used: on the 12 Dec town drive most adults read 0.6–1.3 m (downhill streets, raised pavements).
+   On that drive 13 people were marked: 4 children; 3 people sitting or crouching; 2 riders not
+   recognised as riders; 4 adults on steep streets. None on the other drives. For a child the pedestrian alert
+   counts away from crossings from 3.5 m out and 0.9 m/s (adults: 2.5 m, 1.2 m/s), allows 1 s
+   slack and warns from 2.5 s. On the synthetic `child` scenario (walking out at 1.5 m/s beside a
+   parent) that moves the alert from 0.66 s to 0.96 s before the child is in front of the car.
+   The alert reads "Criança a atravessar". The four drives give the same alerts as before, at normal
+   and serious heat. Not checked on a real child stepping out (none recorded yet).
 3. Crossing intent model: features = position relative to kerb/lane/zebra crossing, body orientation,
    velocity toward road, time near kerb. Start with a gradient-boosted model or small temporal network
    trained on JAAD/PIE plus own labelled clips.
@@ -442,7 +455,8 @@ recorded and with model-read road. DTLD could still be added to the training dat
    distance jumped between the two cues). A real dog is not seen by the detector at 80 m: expect
    alerts from about 40 m.
 7. UI: adult/child/animal 3D models, predicted-path ribbons for pedestrians and cutting-in vehicles,
-   turn-signal blink on 3D vehicles (done 14 Dec).
+   turn-signal blink on 3D vehicles (done 14 Dec). 3D figures (15 Dec): people get legs, body and a
+   head (a child 1.15 m with a bigger head), animals a dog shape.
    Predicted-path ribbons, first version (14 Dec): `RoadScene.predictedPath` gives where a road user
    will be over the next 2 s (people, animals) or 1.5 s (riders, vehicles) at its current speed, over
    the ground (our speed plus its range rate forward, its sideways speed without our turning). Only for

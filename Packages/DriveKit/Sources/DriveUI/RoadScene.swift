@@ -30,13 +30,16 @@ public struct RoadScene: Sendable, Equatable {
 
         /// Sideways speed (m/s, positive right), when tracked long enough to know.
         public var lateralRate: Double?
+        /// Likely a child (M4): drawn smaller, with a bigger head.
+        public var child: Bool
 
         public enum Signal: Sendable, Equatable { case left, right, hazard }
 
         public init(id: Int, cls: ObjectClass, distance: Double, lateral: Double, halfWidth: Double,
                     rangeRate: Double = 0, ttc: Double? = nil, inPath: Bool = false, isLead: Bool = false,
                     coasting: Bool = false, severity: Severity? = nil, braking: Bool = false,
-                    signal: Signal? = nil, lateralRate: Double? = nil) {
+                    signal: Signal? = nil, lateralRate: Double? = nil, child: Bool = false) {
+            self.child = child
             self.lateralRate = lateralRate
             self.signal = signal
             self.braking = braking

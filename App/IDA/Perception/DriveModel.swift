@@ -96,7 +96,7 @@ final class DriveModel {
         if let p = primary { alertSide = Self.side(p.side) }
         if sound {
             for e in out.events where e.event != .end {
-                sounder.play(level: e.level, text: e.kind.text)
+                sounder.play(level: e.level, text: e.text)
             }
         }
         return out
@@ -141,7 +141,8 @@ final class DriveModel {
                                  }
                              },
                              // Over the ground: turning sweeps everything sideways by yaw rate × distance.
-                             lateralRate: o.lateralRate.map { $0 + s.ego.yawRate * o.distance })
+                             lateralRate: o.lateralRate.map { $0 + s.ego.yawRate * o.distance },
+                             child: o.child == true)
         }
         // The path takes the colour of an alert on something in it.
         let pathSeverity = out.alerts.active
@@ -197,13 +198,13 @@ final class DriveModel {
             if let d = a.distance { parts.append("\(Int(d.rounded())) m") }
             if let ttc = a.ttc, ttc < 10, a.kind != .shortHeadway { parts.append(String(format: "%.1f s", ttc)) }
         }
-        return AlertPresentation(id: a.id, title: a.kind.text, detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
+        return AlertPresentation(id: a.id, title: a.text, detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
                                  severity: severity(a.level), systemImage: symbol(a), side: side(a.side))
     }
 
     static func symbol(_ a: ActiveAlert) -> String {
         switch a.cls {
-        case .person: return "figure.walk"
+        case .person: return a.child == true ? "figure.and.child.holdinghands" : "figure.walk"
         case .bicycle: return "bicycle"
         case .motorcycle: return "motorcycle"
         default: break

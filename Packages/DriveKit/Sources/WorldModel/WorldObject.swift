@@ -64,9 +64,11 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     /// Turn signal or hazard lights blinking (M4), from amber readings over the last seconds.
     public var turnSignal: TurnSignal?
     /// A person's real height (m, M4), learned while their feet were seen close enough for the
-    /// ground distance to be precise; nil until then. Not yet good enough to tell children: on the
-    /// first drives many adults read 1.1–1.3 m (slopes, kerbs, feet hidden), so no rule uses it.
+    /// ground distance to be precise; nil until then. Not good enough alone to tell children: on
+    /// the first drives many adults read 0.6–1.3 m (slopes, kerbs), see `ChildEstimator`.
     public var height: Double?
+    /// Likely a child (M4, `ChildEstimator`); nil when not.
+    public var child: Bool?
     /// A person on a bicycle or motorbike (their box sits on one): a rider, not a pedestrian.
     public var riding: Bool?
     /// Which way a person's body faces (M4, degrees, body pose averaged over a second): 0 = towards
@@ -77,7 +79,7 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
              coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr", sizeClosing = "tcw",
-             brakeLamp = "bl", turnSignal = "ts", height = "hm", riding = "ride", facing = "face"
+             brakeLamp = "bl", turnSignal = "ts", height = "hm", riding = "ride", facing = "face", child = "kid"
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,
@@ -85,8 +87,10 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
                 rangeAccelStd: Double, ttc: Double?, headway: Double?, inPath: Bool, coasting: Bool,
                 age: Double? = nil, trendClosing: Double? = nil, shortTrendClosing: Double? = nil,
                 lateralRate: Double? = nil, sizeClosing: Double? = nil, brakeLamp: Double? = nil,
-                turnSignal: TurnSignal? = nil, facing: Double? = nil, height: Double? = nil, riding: Bool? = nil) {
+                turnSignal: TurnSignal? = nil, facing: Double? = nil, height: Double? = nil, riding: Bool? = nil,
+                child: Bool? = nil) {
         self.facing = facing
+        self.child = child
         self.turnSignal = turnSignal
         self.height = height
         self.riding = riding

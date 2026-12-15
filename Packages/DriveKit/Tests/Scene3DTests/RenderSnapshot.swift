@@ -20,13 +20,15 @@ struct RenderSnapshot {
             // Crossing from the right kerb at 1.4 m/s, an alert about them.
             .init(id: 1, cls: .person, distance: 16, lateral: 2.6, halfWidth: 0.3, rangeRate: -11.1,
                   severity: .warning, lateralRate: -1.4),
-            // Standing on the pavement: no arrow.
+            // Standing on the pavement, a child beside them: no arrows.
             .init(id: 2, cls: .person, distance: 22, lateral: -5, halfWidth: 0.3, rangeRate: -11.1, lateralRate: 0.1),
+            .init(id: 5, cls: .person, distance: 22, lateral: -4.3, halfWidth: 0.2, rangeRate: -11.1, lateralRate: 0.1,
+                  child: true),
             // A car in the left lane moving into ours.
             .init(id: 3, cls: .car, distance: 11, lateral: -2.8, halfWidth: 0.9, rangeRate: 0, severity: .caution,
                   lateralRate: 1.2),
-            // A dog trotting across further on.
-            .init(id: 4, cls: .animal, distance: 34, lateral: -3, halfWidth: 0.4, rangeRate: -11.1, lateralRate: 2),
+            // A dog trotting in from the right verge.
+            .init(id: 4, cls: .animal, distance: 9, lateral: 4.5, halfWidth: 0.4, rangeRate: -11.1, lateralRate: -2),
         ], egoSpeed: 11.1, cameraHeight: profile.cameraHeight, pitch: 0.03).with {
             $0.markings = [.init(id: 1, kind: .crossing, near: 17, far: 21, left: -5, right: 3.5)]
         }

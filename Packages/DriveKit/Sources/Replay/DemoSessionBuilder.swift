@@ -51,6 +51,9 @@ public struct DemoSessionBuilder: Sendable {
         case cyclist
         /// 70 km/h: a dog on the verge (no alert), then one standing at the edge of our lane (alert) (M4).
         case animal
+        /// 40 km/h, no crossing: a child standing beside a parent at the kerb walks into the road
+        /// (alert, earlier than for an adult) (M4).
+        case child
 
         /// Menu title.
         public var title: String {
@@ -67,6 +70,7 @@ public struct DemoSessionBuilder: Sendable {
             case .pedestrian: "Pedestrian steps onto a zebra crossing (alert)"
             case .cyclist: "Passing cyclists, one too close (alert)"
             case .animal: "Dog at the edge of the lane (alert)"
+            case .child: "Child walks into the road (alert)"
             }
         }
     }
@@ -116,20 +120,41 @@ public struct DemoSessionBuilder: Sendable {
     public var roadUsers: [RoadUser] = []
 
     public struct RoadUser: Sendable {
-        public enum Kind: Sendable { case cyclist, dog }
+        public enum Kind: Sendable { case cyclist, dog, adult, child }
         public var kind: Kind
         public var s: Double
         public var x: Double
         public var speed: Double
-        public init(_ kind: Kind, s: Double, x: Double, speed: Double = 0) {
+        /// People on foot may walk or run across from `walkStart` (s) at `sideSpeed` (m/s,
+        /// negative = to the left).
+        public var walkStart: Double
+        public var sideSpeed: Double
+        public init(_ kind: Kind, s: Double, x: Double, speed: Double = 0, walkStart: Double = .infinity,
+                    sideSpeed: Double = 0) {
             self.kind = kind
             self.s = s
             self.x = x
             self.speed = speed
+            self.walkStart = walkStart
+            self.sideSpeed = sideSpeed
         }
 
-        /// Width and height (m) of what the detector boxes: a bicycle seen from behind, a dog side on.
-        var size: (w: Double, h: Double) { kind == .cyclist ? (0.6, 1.05) : (0.8, 0.6) }
+        /// Width and height (m) of what the detector boxes: a bicycle seen from behind, a dog side
+        /// on, an adult (1.7 m) and a child of about six (1.15 m).
+        var size: (w: Double, h: Double) {
+            switch kind {
+            case .cyclist: (0.6, 1.05)
+            case .dog: (0.8, 0.6)
+            case .adult: (0.5, 1.7)
+            case .child: (0.38, 1.15)
+            }
+        }
+
+        /// Sideways position (m) at time t.
+        public func lateral(_ t: Double) -> Double { x + sideSpeed * max(0, t - walkStart) }
+
+        /// Head height over body height: about 1/7.5 for adults, 1/5.5 for young children.
+        var headShare: Double { kind == .child ? 0.18 : 0.13 }
     }
 
     /// Write ground-truth lanes, signs and lights (`road.jsonl`), like the detections.
@@ -226,6 +251,18 @@ public struct DemoSessionBuilder: Sendable {
             b.egoSpeed = 19.4  // 70 km/h, no braking
             b.brakeStart = 100
             b.roadUsers = [.init(.dog, s: 80, x: 3.8), .init(.dog, s: 260, x: 1.2)]
+        case .child:
+            b.duration = 14
+            b.hasLead = false
+            b.egoSpeed = 11.1  // 40 km/h, no braking
+            b.brakeStart = 100
+            // The camera's resolution: a child's pose is only read from about 20 m.
+            (b.width, b.height) = (1920, 1080)
+            // Walking out at 1.5 m/s from 3.7 m: at our car's side as the bumper gets there. An
+            // adult doing this gets the alert only once at the kerb (`pedOffCrossingGap`).
+            let reach = (110 - b.car.cameraBehindBumper) / b.egoSpeed
+            b.roadUsers = [.init(.adult, s: 110, x: 4.5),
+                           .init(.child, s: 110, x: 3.7, walkStart: reach - 1.6, sideSpeed: -1.5)]
         case .arrowLights:
             b.duration = 24
             b.hasLead = false
@@ -315,6 +352,15 @@ public struct DemoSessionBuilder: Sendable {
                 .init(shouldWarn: false, kinds: ["animal"], to: pass[0] + 0.5, note: "Dog on the verge."),
                 .init(shouldWarn: true, kinds: ["animal"], eventTime: pass[1], lead: 2.5, from: pass[0] + 0.5,
                       note: "Dog standing at the edge of our lane, reached \(String(format: "%.1f", pass[1])) s in."),
+            ])
+        }
+        if scenarioName == Scenario.child.rawValue, let c = roadUsers.first(where: { $0.kind == .child }) {
+            // Their near side reaches our car's side.
+            let enters = c.walkStart + (c.x - c.size.w / 2 - car.width / 2) / abs(c.sideSpeed)
+            return SessionLabels(scenario: scenarioName, expectations: [
+                .init(shouldWarn: true, kinds: ["pedestrian"], eventTime: enters, lead: 0.8,
+                      note: "Child walks out from beside a parent \(String(format: "%.1f", c.walkStart)) s in, no crossing; in front of the car \(String(format: "%.1f", enters)) s in."),
+                .init(shouldWarn: false, kinds: ["pedestrian"], to: c.walkStart, note: "Standing at the kerb: no alert."),
             ])
         }
         if scenarioName == Scenario.laneDrift.rawValue, let d = drift {
@@ -408,7 +454,7 @@ public struct DemoSessionBuilder: Sendable {
     /// A cyclist's or animal's box at time t (normalised), or nil when too close or off-image.
     /// For a cyclist also the rider's (0.5 m wide, from 0.5 to 1.75 m above the road).
     public func roadUserBoxes(_ u: RoadUser, _ t: Double, intrinsics k: CameraIntrinsics) -> [Detection] {
-        let d = u.s + u.speed * t - egoDistance(t), x = u.x - egoLateral(t), cam = car.cameraHeight
+        let d = u.s + u.speed * t - egoDistance(t), x = u.lateral(t) - egoLateral(t), cam = car.cameraHeight
         let W = Double(width), H = Double(height)
         func box(_ cls: ObjectClass, _ hw: Double, _ bottom: Double, _ top: Double) -> Detection? {
             guard d > 2.5, let bl = project(x: x - hw, y: cam - bottom, z: d, k: k),
@@ -420,6 +466,7 @@ public struct DemoSessionBuilder: Sendable {
         switch u.kind {
         case .cyclist: return [box(.bicycle, 0.3, 0, 1.05), box(.person, 0.25, 0.5, 1.75)].compactMap { $0 }
         case .dog: return [box(.animal, 0.4, 0, 0.6)].compactMap { $0 }
+        case .adult, .child: return [box(.person, u.size.w / 2, 0, u.size.h)].compactMap { $0 }
         }
     }
 
@@ -669,10 +716,10 @@ public struct DemoSessionBuilder: Sendable {
             ctx.fillEllipse(in: CGRect(x: foot.x - hgt * 0.065, y: top.y, width: hgt * 0.13, height: hgt * 0.14))
         }
 
-        // Cyclists (wheel, frame, rider) and dogs (body, legs, head), furthest first.
+        // Cyclists (wheel, frame, rider), dogs (body, legs, head) and people, furthest first.
         for u in roadUsers.sorted(by: { $0.s + $0.speed * t > $1.s + $1.speed * t }) {
             let z = u.s + u.speed * t - travelled
-            guard z > near, let foot = project(x: u.x, y: cam, z: z, k: k) else { continue }
+            guard z > near, let foot = project(x: u.lateral(t), y: cam, z: z, k: k) else { continue }
             let m = CGFloat(k.fx / z)  // pixels per metre at that distance
             switch u.kind {
             case .cyclist:
@@ -695,6 +742,16 @@ public struct DemoSessionBuilder: Sendable {
                     ctx.fill(CGRect(x: foot.x + lx * m, y: foot.y - 0.3 * m, width: 0.06 * m, height: 0.3 * m))
                 }
                 ctx.fill(CGRect(x: foot.x + 0.2 * m, y: foot.y - 0.6 * m, width: 0.2 * m, height: 0.17 * m))  // head
+            case .adult, .child:
+                let (w, h) = (CGFloat(u.size.w) * m, CGFloat(u.size.h) * m), head = CGFloat(u.headShare) * h
+                let swing = t > u.walkStart ? sin((t - u.walkStart) * 2 * .pi * 1.4) * w * 0.35 : 0
+                ctx.setFillColor(rgb(0.12, 0.14, 0.25))  // legs
+                ctx.fill(CGRect(x: foot.x - w * 0.3 + swing, y: foot.y - h * 0.47, width: w * 0.22, height: h * 0.47))
+                ctx.fill(CGRect(x: foot.x + w * 0.08 - swing, y: foot.y - h * 0.47, width: w * 0.22, height: h * 0.47))
+                ctx.setFillColor(u.kind == .child ? rgb(0.95, 0.3, 0.45) : rgb(0.3, 0.45, 0.3))  // coat
+                ctx.fill(CGRect(x: foot.x - w / 2, y: foot.y - h + head, width: w, height: h * 0.53 - head))
+                ctx.setFillColor(rgb(0.86, 0.7, 0.58))  // head
+                ctx.fillEllipse(in: CGRect(x: foot.x - head * 0.45, y: foot.y - h, width: head * 0.9, height: head))
             }
         }
 
@@ -934,7 +991,30 @@ public struct DemoSessionBuilder: Sendable {
             frame.lights.append(LightDetection(state: light.state, p: 0.9, x: b.0, y: b.1, w: b.2, h: b.3,
                                                arrow: readable ? light.arrow : nil, arrowP: readable ? 0.9 : nil))
         }
+        // Body poses of the people on foot, as the pose reader gives them.
+        let poses = roadUsers.filter { $0.kind == .adult || $0.kind == .child }.compactMap { u -> PoseReading? in
+            guard let b = roadUserBoxes(u, t, intrinsics: k).first, b.h * H >= 40 else { return nil }
+            return Self.pose(u, box: b)
+        }
+        if !poses.isEmpty { frame.poses = poses }
         return frame
+    }
+
+    /// A person facing the camera, joints in box units. Eyes-to-ankles is about 7 times
+    /// eyes-to-neck for an adult and 5 for a young child (`ChildEstimator`).
+    static func pose(_ u: RoadUser, box b: Detection) -> PoseReading {
+        let eye = u.headShare * 0.5, ankle = 0.97
+        let neck = eye + (ankle - eye) / (u.kind == .child ? 5.0 : 7.0)
+        let hip = 0.52, knee = 0.75
+        func j(_ x: Double, _ y: Double) -> [Double] { [x, y, 0.8] }
+        return PoseReading(p: 0.9, x: b.x, y: b.y, w: b.w, h: b.h, j: [
+            "nose": j(0.5, eye + 0.02), "leftEye": j(0.56, eye), "rightEye": j(0.44, eye),
+            "leftEar": j(0.64, eye + 0.01), "rightEar": j(0.36, eye + 0.01), "neck": j(0.5, neck),
+            "leftShoulder": j(0.82, neck), "rightShoulder": j(0.18, neck),
+            "leftHip": j(0.66, hip), "rightHip": j(0.34, hip), "root": j(0.5, hip),
+            "leftKnee": j(0.64, knee), "rightKnee": j(0.36, knee),
+            "leftAnkle": j(0.62, ankle), "rightAnkle": j(0.38, ankle),
+        ])
     }
 
     private func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> CGColor {
