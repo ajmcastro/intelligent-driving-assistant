@@ -502,9 +502,9 @@ recorded and with model-read road. DTLD could still be added to the training dat
      in the lane out (us changing lanes, the remaining false alerts) made it worse with either sign.
      `SessionRiskRunner.run(rules:)` takes other rule settings for sweeps like these.
    - Turn signals, reader unchanged. `data/detections` for the two 10 Dec drives predated the amber
-     reader (no `signals` in road.jsonl); with a newer replay (old files kept as `*.old`) eval reads
-     15 of 22 blinking (68 %), quiet on 39 of 42. Of the 10 left: one "none" is in fact blinking
-     left (13 Dec, 680.9 s); a van's lamps sit in the bumper, below the detector's box; a car seen
+     reader (no `signals` in road.jsonl); with a newer replay (old files kept as `*.old`) and one
+     label fixed (13 Dec, 680.9 s was "none" but blinks left) eval reads 16 of 23 blinking (70 %),
+     quiet on 39 of 41. Of the rest: a van's lamps sit in the bumper, below the detector's box; a car seen
      at an angle has its lamp 35–45 % across the box, outside the outer third read; two hazards
      were read on one side only as we passed; the rest are faint or glare. A Python port of the
      reader and detector over the labelled windows (13 of 22 as is) found no better setting:
