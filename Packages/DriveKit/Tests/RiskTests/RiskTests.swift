@@ -508,6 +508,23 @@ struct ScenarioRun {
         #expect(active?.side == .right)
     }
 
+    /// Drifting onto the right line warns, but not while steering (curve, lane change) or when the
+    /// lane read is too narrow to be a lane.
+    @Test func laneDepartureNotWhileTurningOrOnAMisreadLane() {
+        func departs(yaw: Double = 0, width: Double = 3.5) -> Bool {
+            var w = WorldSnapshot(t: 10, ego: EgoState(t: 10, speed: 80 / 3.6, yawRate: yaw, pitch: 0.03),
+                                  path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil)
+            let right = 0.95, left = right - width
+            w.lanes = LaneGeometry(left: LaneBoundary(c0: left, c1: 0, c2: 0, zMin: 3, zMax: 30, p: 0.9),
+                                   right: LaneBoundary(c0: right, c1: 0, c2: 0, zMin: 3, zMax: 30, p: 0.9),
+                                   lateralSpeed: 0.5)
+            return RoadRules().evaluate(RoadState(), world: w, car: .cx5).contains { $0.kind == .laneDeparture }
+        }
+        #expect(departs())
+        #expect(!departs(yaw: 0.06))
+        #expect(!departs(width: 1.0))
+    }
+
     @Test func townEntryAssumes50AndExitRaisesTo90OnlyAtThePanel() {
         var tracker = RoadTracker()
         var s = RoadState()

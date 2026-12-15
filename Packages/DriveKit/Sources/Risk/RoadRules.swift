@@ -663,6 +663,11 @@ public struct RoadRules: Sendable {
         public var laneMinSpeed = 60 / 3.6
         public var laneMargin = 0.1
         public var laneDrift = 0.25
+        /// No lane-departure alert while the car turns faster than this (rad/s: a curve or a lane change
+        /// steered on purpose; a drift barely turns) or when the lane read is implausibly narrow or wide
+        /// (lines misread). On the five drives to 15 Dec, 10 of the 11 false alerts were one or the other.
+        public var laneMaxYawRate = 0.03
+        public var laneWidth = 2.8...4.6
         public init() {}
     }
 
@@ -743,7 +748,8 @@ public struct RoadRules: Sendable {
             }
         }
 
-        if let lanes = w.lanes, v >= c.laneMinSpeed {
+        if let lanes = w.lanes, v >= c.laneMinSpeed, abs(w.ego.yawRate) < c.laneMaxYawRate,
+           lanes.width.map({ c.laneWidth.contains($0) }) ?? true {
             let half = car.width / 2, middle = w.path.offset
             // Distance from each side of the car to its line, near the front wheels.
             if let l = lanes.left, middle - half - l.x(at: 2) < c.laneMargin, lanes.lateralSpeed < -c.laneDrift {

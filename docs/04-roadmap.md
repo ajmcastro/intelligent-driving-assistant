@@ -545,6 +545,12 @@ recorded and with model-read road. DTLD could still be added to the training dat
    separate them. The real ones were 11+ km/h over. Tolerance now the Portuguese radar margin, 7 km/h
    up to 100 and 7 % above (was 3 km/h / 5 %): false speeding 13 → 8 of 32, real unchanged; all false
    68 → 62 (hot phone 40 → 34).
+   Lane departure (15 Dec): on the real drives every replayed lane-departure alert was false (11; the one
+   real drift, 13 Dec 991 s, is missed either way). 8 came while the car turned at 0.03–0.09 rad/s (curves,
+   lane changes and exits steered on purpose; a drift barely turns), 3 on a lane read 0.3–2.6 or 6.2 m
+   wide. No alert now while turning faster than 0.03 rad/s or on a lane outside 2.8–4.6 m
+   (`laneMaxYawRate`, `laneWidth`): false 12 → 2 of 16, the synthetic drift still warns 0.5 s ahead; all
+   false 62 → 52 (hot phone 34 → 30).
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
