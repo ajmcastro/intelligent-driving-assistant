@@ -415,6 +415,8 @@ recorded and with model-read road. DTLD could still be added to the training dat
    ahead is harder. Trams stay COCO's `train`. E-scooter riders are read as people: no usable open
    dataset (MicroVision, Chalmers, CC BY-SA, is marked withdrawn / restricted on SND). The sample is in
    `data/datasets/openimages`.
+   Decision (15 Dec): no separate animal model for now (it would mainly lift deer and goats, at some heat
+   cost); revisit after real drives past animals.
 5. Vehicles: cut-in / lane-change detection from lateral motion; turn-signal and brake-light detection
    from rear-lamp crops over time (blink frequency ~1–2 Hz).
    Brake lamps, first version (14 Dec): `IDABrakeLamp` (on/off, 64 px crop of up to 2 central vehicles)
