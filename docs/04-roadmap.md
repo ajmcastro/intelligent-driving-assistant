@@ -604,6 +604,8 @@ recorded and with model-read road. DTLD could still be added to the training dat
    slow to show a 1.5 Hz blink, so it can't teach blinking at all. The download stays in
    `data/datasets/tld`. Next options: label lamp on/off per frame on our own drives, or a sequence model
    on video at ≥ 10 frames a second.
+   Decision (15 Dec): turn signals stay with the amber reader at 16 / 25 (64 %); the ≥ 80 % check is left
+   open. No alert uses turn signals yet (the cut-in rule doesn't need them).
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
