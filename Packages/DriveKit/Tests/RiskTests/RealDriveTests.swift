@@ -37,6 +37,21 @@ import Testing
         #expect(!kinds(lead).contains(.shortHeadway))
     }
 
+    /// A lead "braking" hard that is narrower than any car, or barely detected, gives no lead-braking alert.
+    @Test func implausibleLeadGivesNoLeadBrakingAlert() throws {
+        var lead = object(distance: 20, closing: 4)
+        lead.headway = 1.2
+        lead.rangeAccel = -5
+        lead.sizeClosing = 4
+        #expect(kinds(lead, speed: 20).contains(.leadBraking))
+        var narrow = lead
+        narrow.halfWidth = 0.45
+        #expect(!kinds(narrow, speed: 20).contains(.leadBraking))
+        var faint = lead
+        faint.box.p = 0.33
+        #expect(!kinds(faint, speed: 20).contains(.leadBraking))
+    }
+
     @Test func standingCarInThePathStillSaysBrake() {
         #expect(kinds(object()).contains(.brakeNow))
         #expect(kinds(object(), accel: nil).contains(.brakeNow))  // no motion data

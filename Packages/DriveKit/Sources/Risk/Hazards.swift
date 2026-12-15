@@ -146,6 +146,10 @@ public struct RiskRules: Sendable {
         /// measured too close (no car is under 1.4 m wide): no headway alert. On the drives to 15 Dec,
         /// 5 of the 6 false headway alerts came from leads 0.55–1.09 m "wide"; the real one 1.32 m.
         public var headwayMinWidth = 1.2
+        /// Lead-braking alerts need a lead box at least this confident (detector score) and, like
+        /// headway, a plausible width (`headwayMinWidth`). On the drives to 15 Dec, 3 of the 5 false
+        /// lead-braking alerts were leads 0.74–1.06 m "wide" or scored 0.33.
+        public var leadMinP = 0.5
         /// Closing acceleration (m/s², negative) that means the lead car brakes hard.
         public var leadBrakeAccel = -3.0
         public var leadBrakeMaxDistance = 50.0
@@ -384,6 +388,7 @@ public struct RiskRules: Sendable {
 
         if let lead = w.lead, reliable(lead, w) {
             let gap = max(0.1, lead.distance - car.cameraBehindBumper)
+            // At the measured distance its box would make it narrower than any car: measured too close.
             let tooNarrow = [.car, .truck, .bus].contains(lead.cls) && 2 * lead.halfWidth < c.headwayMinWidth
             if let hw = lead.headway, speed >= c.headwayMinSpeed, hw < c.headway, lead.rangeRate > -c.minClosing,
                !tooNarrow {
@@ -409,6 +414,7 @@ public struct RiskRules: Sendable {
             let grows = lead.sizeClosing.map { $0 > c.leadSizeClosing } ?? true
             let lampsOff = w.ego.daylight == true && (lead.brakeLamp.map { $0 < c.leadLampOff } ?? false)
             if closingFast || decelerating, grows, !lampsOff, matters, driving, !handled, lead.ttc != nil,
+               !tooNarrow, lead.box.p >= c.leadMinP,
                lead.distance < c.leadBrakeMaxDistance, !passesClear(lead, w, in: gap / max(closing, 0.1)) {
                 // Close behind a braking car there is little time: Warning (with tone), else Caution.
                 let close = (lead.headway ?? 99) < 2 || (lead.ttc ?? 99) < 4

@@ -580,6 +580,11 @@ recorded and with model-read road. DTLD could still be added to the training dat
    ones. Cars 10–30 m ahead read 0.78–0.84 of the distance a 1.8 m width implies on every drive (CX-60
    0.81), so that gap is common to all cars (box or width prior), not the CX-60's mount; a first
    whole-drive comparison that suggested 22 % short on the CX-60 only mixed different distance ranges.
+   Lead braking (15 Dec): of the 5 false still given, two were leads 0.74 and 1.06 m "wide" at their
+   measured distance (measured too close, as with headway) and one a box scored 0.33. Lead braking now
+   needs the same plausible width and a lead score ≥ 0.5 (`leadMinP`): false 5 → 2 of 20 (left: a car
+   closing at 4.9 m/s 28 m ahead while we slowed, one 1.26 m wide in a queue); all false 36 → 33 (hot phone
+   25 → 24); the synthetic lead-braking and stopped-traffic scenarios still pass.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
