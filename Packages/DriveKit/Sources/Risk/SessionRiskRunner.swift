@@ -94,6 +94,42 @@ public enum LabelEvaluator {
         }
     }
 
+    public struct SignalOutcome: Sendable, CustomStringConvertible {
+        public var label: SessionLabels.Signal
+        /// The track whose box best overlaps the labelled one at `label.t` (nil: none did).
+        public var track: Int?
+        /// The app's reading over the window: the most frequent one, nil when it read none.
+        public var read: TurnSignal?
+        public var passed: Bool
+
+        public var description: String {
+            let l = label
+            let what = track == nil ? "no matching track" : "read \(read?.rawValue ?? "none")"
+            return "\(passed ? "PASS" : "FAIL")  signal \(l.side) at \(String(format: "%.1f", l.t)) s: \(what)"
+        }
+    }
+
+    /// Turn-signal labels against the tracks: the labelled vehicle is the track that overlaps its
+    /// box most (IoU ≥ 0.3) within 0.2 s of `t`; it passes when the app read the same side at some
+    /// point in [from, to] (for `none`: read nothing there).
+    public static func signals(_ labels: SessionLabels, tracks: [TracksFrame], videoStart: Double) -> [SignalOutcome] {
+        (labels.signals ?? []).map { l in
+            let b = Detection(cls: .car, p: 1, x: l.box.x, y: l.box.y, w: l.box.w, h: l.box.h)
+            let near = tracks.filter { abs($0.t - videoStart - l.t) <= 0.2 }
+            let best = near.flatMap(\.obj).filter { !$0.coasting }
+                .map { ($0.id, $0.box.iou(b)) }.max { $0.1 < $1.1 }
+            guard let best, best.1 >= 0.3 else {
+                return SignalOutcome(label: l, track: nil, read: nil, passed: false)
+            }
+            let reads = tracks.filter { $0.t - videoStart >= l.from && $0.t - videoStart <= l.to }
+                .compactMap { $0.obj.first { $0.id == best.0 }?.turnSignal }
+            let counts = Dictionary(reads.map { ($0, 1) }, uniquingKeysWith: +)
+            let read = counts.max { $0.value < $1.value }?.key
+            let passed = l.side == "none" ? reads.isEmpty : reads.contains { $0.rawValue == l.side }
+            return SignalOutcome(label: l, track: best.0, read: read, passed: passed)
+        }
+    }
+
     public static func evaluate(_ labels: SessionLabels, events: [AlertEvent], videoStart: Double) -> [Outcome] {
         let starts = events.filter { $0.event == .start }
         return labels.expectations.map { e in

@@ -60,6 +60,8 @@ uv run --extra export ida-train-arrows crops|train|report   # ATLAS (data/datase
 uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops|train-classifier   # MTSD + GTSRB → IDASignDetector, IDASignClassifier
 uv run --extra video --extra export ida-brakelamp crops --sessions ../data/sessions --blur-plates   # own drives (needs data/risk tracks) → data/datasets/brakelamp
 uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp train   # review sheet; → IDABrakeLamp
+uv run --extra video ida-label build <session>... --set <name>   # moments from data/risk/<name> → clips in data/review/label/<name>
+uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: local only); then: uv run ida-label write <name> → labels.json
 ```
 
 ## Architecture
@@ -113,7 +115,7 @@ uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp 
   wall time. Never mix in `Date()` for sync.
 - **Session format**: folder `YYYY-MM-DDTHH-MM-SS_<car>` with `meta.json`, `video.mov` (HEVC), and
   `frames/location/motion/heading/device/detections/perf/tracks/alerts/road(/obd).jsonl`, plus optional
-  `labels.json` (expected alerts, for `ida-replay eval`). Detections are normalised boxes,
+  `labels.json` (expected alerts and turn signals, for `ida-replay eval`; real drives via `ida-label`). Detections are normalised boxes,
   top-left origin, class key `c`. snake_case keys, ISO-8601 dates. Change it in
   Swift (`SessionMeta`, `Samples`) and Python together; `test_session.py` reads a Swift-written session.
 - **Mount**: landscape, phone top edge to the LEFT (USB-C right), interface `landscapeRight`, sensor

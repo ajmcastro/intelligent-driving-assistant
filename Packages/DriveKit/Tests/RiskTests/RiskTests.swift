@@ -239,6 +239,33 @@ struct ScenarioRun {
     #expect(both.passed && both.warnedAt == 17)
 }
 
+@Test func turnSignalLabelsAreScoredOnTheTrackUnderTheBox() {
+    // Two cars side by side; the right one blinks right from 1 s. Video starts at host time 100.
+    func frame(_ t: Double) -> TracksFrame {
+        func car(_ id: Int, x: Double, signal: TurnSignal?) -> WorldObject {
+            WorldObject(id: id, cls: .car, box: Detection(cls: .car, p: 0.9, x: x, y: 0.5, w: 0.1, h: 0.08),
+                        distance: 20, distanceStd: 1, source: .ground, lateral: x < 0.5 ? -1.8 : 1.8, halfWidth: 0.9,
+                        rangeRate: 0, rangeAccel: 0, rangeAccelStd: 0.1, ttc: nil, headway: nil, inPath: false,
+                        coasting: false, turnSignal: signal)
+        }
+        let w = WorldSnapshot(t: 100 + t, ego: EgoState(t: 100 + t, speed: 10, yawRate: 0, pitch: 0.03, accel: 0),
+                              path: EgoPath(curvature: 0, halfWidth: 1.2),
+                              objects: [car(1, x: 0.3, signal: nil), car(2, x: 0.6, signal: t >= 1 ? .right : nil)], leadID: nil)
+        return TracksFrame(w)
+    }
+    let tracks = stride(from: 0.0, through: 3, by: 0.1).map(frame)
+    func label(_ x: Double, _ side: String) -> SessionLabels.Signal {
+        .init(t: 1.5, box: .init(x: x + 0.005, y: 0.5, w: 0.1, h: 0.08), side: side, from: 0.5, to: 2.5)
+    }
+    let labels = SessionLabels(expectations: [], signals: [
+        label(0.6, "right"), label(0.6, "left"), label(0.3, "none"), label(0.3, "right"), label(0.9, "right"),
+    ])
+    let out = LabelEvaluator.signals(labels, tracks: tracks, videoStart: 100)
+    #expect(out.map(\.passed) == [true, false, true, false, false])
+    #expect(out.map(\.track) == [2, 2, 1, 1, nil])
+    #expect(out[1].read == .right)
+}
+
 @Suite struct RoadTests {
     func sign(_ cls: SignClass, x: Double = 0.7, p: Double = 0.9) -> SignDetection {
         SignDetection(cls: cls, p: p, pd: 0.8, x: x, y: 0.3, w: 0.03, h: 0.05)

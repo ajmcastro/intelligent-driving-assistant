@@ -102,6 +102,8 @@ func runEval(_ args: [String]) throws {
 
     var shouldWarn = 0, warned = 0, quietSeconds = 0.0, falseAlerts = 0
     var margins: [Double] = []
+    // Turn-signal labels: (blinking, read right) and (not blinking, read nothing).
+    var signals = (on: 0, onRead: 0, off: 0, offQuiet: 0, unmatched: 0)
     // Per alert kind, for labelled real drives: real alerts kept / given, false alarms left / labelled.
     var byKind: [String: (real: Int, kept: Int, wrong: Int, left: Int)] = [:]
     for url in sessions.reversed() {
@@ -122,6 +124,17 @@ func runEval(_ args: [String]) throws {
             continue
         }
         let result = SessionRiskRunner.run(session, detections: frames, road: road, heat: try heatOption(args))
+        for o in LabelEvaluator.signals(labels, tracks: result.tracks, videoStart: result.videoStart) {
+            if !args.contains("--quiet") || !o.passed { print("\(url.lastPathComponent)  \(o)") }
+            if o.track == nil { signals.unmatched += 1; continue }
+            if o.label.side == "none" {
+                signals.off += 1
+                if o.passed { signals.offQuiet += 1 }
+            } else {
+                signals.on += 1
+                if o.passed { signals.onRead += 1 }
+            }
+        }
         for o in LabelEvaluator.evaluate(labels, events: result.events, videoStart: result.videoStart) {
             if !args.contains("--quiet") || !o.passed { print("\(url.lastPathComponent)  \(labels.scenario ?? "")  \(o)") }
             for k in o.expectation.kinds where labels.scenario == nil {
@@ -147,6 +160,11 @@ func runEval(_ args: [String]) throws {
         let per30 = Double(falseAlerts) / (quietSeconds / 1800)
         print("Normal driving: \(falseAlerts) false alert(s) in \(f(quietSeconds / 60, 1)) min "
               + "(\(f(per30, 2)) per 30 min; target < 1)")
+    }
+    if signals.on + signals.off + signals.unmatched > 0 {
+        print("\nTurn signals (labelled): read on \(signals.onRead) / \(signals.on) blinking (target ≥ 80 %), "
+              + "quiet on \(signals.offQuiet) / \(signals.off) not blinking"
+              + (signals.unmatched > 0 ? ", \(signals.unmatched) label(s) matched no track" : ""))
     }
     if !byKind.isEmpty {
         print("\nReal drives, by alert kind (labelled clips):")

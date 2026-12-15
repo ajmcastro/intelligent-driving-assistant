@@ -465,6 +465,16 @@ recorded and with model-read road. DTLD could still be added to the training dat
    arrow on the road in the object's colour (one shared mesh, turned and stretched, so nothing is
    built while driving). Checked with an offscreen render (`IDA_RENDER_DIR=<dir> swift test --filter
    RenderSnapshot`); in the Simulator the 3D panel lags the video by seconds, so not judged there.
+8. Labelled clips for the done-when checks (tool 15 Dec, clips not answered yet): `ida-label` (ml/)
+   finds moments in a drive's `ida-replay risk` output and cuts a 9–11 s clip of each with the object
+   boxed: every alert no label covers yet (real / false alarm), people walking towards our path and
+   vehicles going our way moving towards our lane that got no alert (did they enter our lane? mark the
+   moment), and vehicles ahead with a turn signal read or moving sideways at ≥ 0.6 m/s for 1.5 s
+   (left / right / hazards / none / can't tell). A local page (127.0.0.1 only, raw video) answers them
+   with the keyboard; `ida-label write` turns answers into `labels.json` (pedestrians: warn ≥ 1 s
+   before entering) and a new `signals` list, which `ida-replay eval` scores against the tracks
+   (the track under the labelled box; the same side read within ±1.5 s). The four drives of 10–13 Dec
+   give 201 moments in `data/review/label/1215`: 77 alerts, 20 pedestrians, 36 cut-ins, 68 signals.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
@@ -506,7 +516,8 @@ recorded and with model-read road. DTLD could still be added to the training dat
    performance report.
 3. Evaluation suite: fixed Portuguese test drives (day, night, rain, town, motorway); per-class
    detection metrics; alert precision/recall on event clips; one command produces a report.
-4. False-alert review tool: list every alert from a drive with its clip for quick labelling.
+4. False-alert review tool: list every alert from a drive with its clip for quick labelling. (First version:
+   `ida-label`, M4 task 8.)
 5. Crash and error logging, storage clean-up of old sessions.
 
 **Done when**
