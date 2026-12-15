@@ -26,6 +26,17 @@ import Testing
         return RiskRules().evaluate(w, car: .cx5).map(\.kind)
     }
 
+    /// 12 Dec: a car "11 m ahead" whose box made it 0.86 m wide was really about 23 m ahead: no
+    /// headway alert for a car narrower than any car; a normal-width one at the same gap still gets one.
+    @Test func implausiblyNarrowLeadGivesNoHeadwayAlert() {
+        var lead = object(distance: 12, closing: 0)
+        lead.headway = 0.8
+        lead.ttc = nil
+        #expect(kinds(lead).contains(.shortHeadway))
+        lead.halfWidth = 0.43
+        #expect(!kinds(lead).contains(.shortHeadway))
+    }
+
     @Test func standingCarInThePathStillSaysBrake() {
         #expect(kinds(object()).contains(.brakeNow))
         #expect(kinds(object(), accel: nil).contains(.brakeNow))  // no motion data

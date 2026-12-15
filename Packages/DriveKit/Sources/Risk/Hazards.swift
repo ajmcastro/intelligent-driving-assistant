@@ -142,6 +142,10 @@ public struct RiskRules: Sendable {
         public var minSpeed = 2.0
         public var headway = 1.0
         public var headwayMinSpeed = 30 / 3.6
+        /// A car, van, truck or bus whose box at the measured distance is narrower than this (m) is
+        /// measured too close (no car is under 1.4 m wide): no headway alert. On the drives to 15 Dec,
+        /// 5 of the 6 false headway alerts came from leads 0.55–1.09 m "wide"; the real one 1.32 m.
+        public var headwayMinWidth = 1.2
         /// Closing acceleration (m/s², negative) that means the lead car brakes hard.
         public var leadBrakeAccel = -3.0
         public var leadBrakeMaxDistance = 50.0
@@ -380,7 +384,9 @@ public struct RiskRules: Sendable {
 
         if let lead = w.lead, reliable(lead, w) {
             let gap = max(0.1, lead.distance - car.cameraBehindBumper)
-            if let hw = lead.headway, speed >= c.headwayMinSpeed, hw < c.headway, lead.rangeRate > -c.minClosing {
+            let tooNarrow = [.car, .truck, .bus].contains(lead.cls) && 2 * lead.halfWidth < c.headwayMinWidth
+            if let hw = lead.headway, speed >= c.headwayMinSpeed, hw < c.headway, lead.rangeRate > -c.minClosing,
+               !tooNarrow {
                 out.append(Hazard(kind: .shortHeadway, level: .caution, objectID: lead.id, cls: lead.cls,
                                   distance: gap, ttc: lead.ttc, side: lead.side, value: hw))
             }

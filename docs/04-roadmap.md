@@ -571,6 +571,12 @@ recorded and with model-read road. DTLD could still be added to the training dat
    44 → 40 of 45 (the 4 lost were all that late); all false 45 → 41, should-warn 81 → 77 of 95. Hot phone
    (lane model slower, crossings confirmed later): real 37 → 30, false 3 → 2. The other 4 false are
    crossing signs with no paint, 20–71 m away; their distance and position match the real ones.
+   Headway (15 Dec): the false headway alerts were leads measured at about half their distance: at the
+   measured range their boxes made them 0.55–1.09 m wide (the real one 1.32 m). No headway alert now for a
+   car, truck or bus under 1.2 m wide at its measured distance (`headwayMinWidth`): false 5 → 0 of 9, real
+   kept; all false 41 → 36 (hot phone 28 → 25). Across whole drives the CX-5 distances agree with the
+   width-implied ones (median ratio 0.99–1.14), but on the CX-60 drive they run 22 % short (0.78): its
+   calibration (camera height 1.12 m, pitch −0.055) needs a look.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
