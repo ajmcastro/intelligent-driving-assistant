@@ -16,6 +16,9 @@ public struct SeenSign: Sendable, Codable, Equatable, Identifiable {
     /// Of all its sightings, the sideways position (m, positive right of the camera) closest to
     /// where signs for our road stand (`RoadTracker.Config.ourSide`).
     public var lateral: Double?
+    /// Mean box width over height (pixels) of its sightings: about 1 for a STOP sign facing us,
+    /// less for one turned towards a side road.
+    public var aspect: Double? = nil
 }
 
 /// The traffic light that applies to the car: roughly ahead, state confirmed over two frames.
@@ -120,6 +123,9 @@ public struct RoadTracker: Sendable {
         /// signs further out are for a side street or the far side of a junction: 12 of the 18
         /// false STOP alerts on the first four drives; the 6 real ones came within 1.2–5.1 m.
         public var ourSide = -2.0...6.0
+        /// A STOP sign whose mean box aspect (width / height, pixels) is below this is turned away
+        /// towards a side road, and is not ours (see `RoadRules.Config.stopMinAspect`).
+        public var stopMinAspect = 0.85
         /// A limit sign with a wide plate under it in at least `plateShare` of its readings (and
         /// `plateMin` of them) is not applied: the plate makes it someone else's (an exit's arrow, a
         /// lorry symbol) or for later (a distance). On the first drives 6 of 12 false speeding alerts
@@ -182,6 +188,8 @@ public struct RoadTracker: Sendable {
         var confirmedID: Int?
         /// Readings with a wide plate under the sign (see `Config.plateAspect`).
         var plated = 0
+        var aspectSum = 0.0
+        var aspect: Double { aspectSum / Double(max(count, 1)) }
     }
 
     public var config: Config
@@ -321,6 +329,7 @@ public struct RoadTracker: Sendable {
                 .min { hypot(candidates[$0].cx - cx, candidates[$0].cy - cy) < hypot(candidates[$1].cx - cx, candidates[$1].cy - cy) }
             var cand = match.map { candidates[$0] } ?? Candidate(cls: s.cls, count: 0, last: t, cx: cx, cy: cy)
             cand.count += 1
+            cand.aspectSum += s.w * Double(k.width) / max(s.h * Double(k.height), 1e-6)
             if s.cls.speedLimit != nil, hasPlate(s, among: road?.signs ?? [], intrinsics: k) { cand.plated += 1 }
             cand.last = t
             cand.cx = cx
@@ -332,7 +341,8 @@ public struct RoadTracker: Sendable {
                 state.signs[i].lastSeen = t
                 state.signs[i].distance = distance
                 state.signs[i].lateral = closerToOurSide(state.signs[i].lateral, lateral)
-                if s.cls == .stop, onOurSide(state.signs[i].lateral) { state.stopSignSeen = t }
+                state.signs[i].aspect = cand.aspect
+                if s.cls == .stop, onOurSide(state.signs[i].lateral), cand.aspect >= c.stopMinAspect { state.stopSignSeen = t }
                 (state.signs[i].x, state.signs[i].y, state.signs[i].w, state.signs[i].h) = (s.x, s.y, s.w, s.h)
             } else if cand.confirmedID == nil, cand.count >= c.confirmations,
                       let i = state.signs.firstIndex(where: { $0.cls == s.cls }) {
@@ -343,11 +353,12 @@ public struct RoadTracker: Sendable {
                 state.signs[i].lastSeen = t
                 state.signs[i].distance = distance
                 state.signs[i].lateral = closerToOurSide(state.signs[i].lateral, lateral)
+                state.signs[i].aspect = cand.aspect
                 (state.signs[i].x, state.signs[i].y, state.signs[i].w, state.signs[i].h) = (s.x, s.y, s.w, s.h)
             } else if cand.confirmedID == nil, cand.count >= c.confirmations {
                 let seen = SeenSign(id: nextID, cls: s.cls, confirmed: t, lastSeen: t, distance: distance,
-                                    x: s.x, y: s.y, w: s.w, h: s.h, lateral: lateral)
-                if s.cls == .stop, onOurSide(lateral) { state.stopSignSeen = t }
+                                    x: s.x, y: s.y, w: s.w, h: s.h, lateral: lateral, aspect: cand.aspect)
+                if s.cls == .stop, onOurSide(lateral), cand.aspect >= c.stopMinAspect { state.stopSignSeen = t }
                 if s.cls == .stop || s.cls == .yield, c.junctionSide.contains(lateral ?? 0), speed != nil,
                    let d = distance {
                     junctionAhead = min(junctionAhead ?? .infinity, d + c.junctionPast)
@@ -648,6 +659,11 @@ public struct RoadRules: Sendable {
         /// A STOP sign counts only when it stood this far (m) right of the camera, or just left of
         /// it (as `RoadTracker.Config.ourSide`, which gates the STOP-line reminder).
         public var stopSide = -2.0...6.0
+        /// STOP signs turned away from us (mean box aspect below this) are for a side road: on the
+        /// five drives to 15 Dec, false STOP reminders had median aspects 0.61–0.91, real ones
+        /// 0.94–1.10 (one 0.75; tracked over all its sightings it stays above 0.87). 0.85: false STOP
+        /// reminders 11 → 5 of 27, real all kept; 0.9 would leave 2 but lose that real one.
+        public var stopMinAspect = 0.85
         public var crossingSpeed = 50 / 3.6
         /// Crossings and stop lines seen on the road: reminder when this close in time (s) and
         /// above this speed; a STOP's line counts for this long after the sign (s).
@@ -736,7 +752,7 @@ public struct RoadRules: Sendable {
         for s in road.signs where w.t - s.lastSeen < 1.5 {
             switch s.cls {
             case .stop where !stopHazard && v >= c.stopSpeed && (s.distance ?? 0) < c.stopMaxDistance
-                && c.stopSide.contains(s.lateral ?? 0):
+                && c.stopSide.contains(s.lateral ?? 0) && (s.aspect ?? 1) >= c.stopMinAspect:
                 out.append(hazard(.stopAhead, .caution, distance: s.distance, v * 3.6))
                 stopHazard = true
             case .pedestrianCrossing where !crossingHazard && v >= c.crossingSpeed,

@@ -727,6 +727,19 @@ struct ScenarioRun {
 
     /// A zebra found only by the stripe finder (p 0.6), with no crossing sign, gives no reminder;
     /// with a crossing sign it does.
+    /// A STOP sign turned towards a side road (narrow box) is not ours.
+    @Test func stopSignTurnedAwayIsForTheSideRoad() {
+        let w = WorldSnapshot(t: 10, ego: EgoState(t: 10, speed: 40 / 3.6, pitch: 0.03),
+                              path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil)
+        func reminds(_ aspect: Double) -> Bool {
+            let sign = SeenSign(id: 1, cls: .stop, confirmed: 9, lastSeen: 9.8, distance: 25, x: 0.7, y: 0.4,
+                                w: 0.02, h: 0.035, lateral: 3, aspect: aspect)
+            return RoadRules().evaluate(RoadState(signs: [sign]), world: w, car: .cx5).contains { $0.kind == .stopAhead }
+        }
+        #expect(reminds(1.0))
+        #expect(!reminds(0.7))
+    }
+
     @Test func stripeOnlyCrossingNeedsASign() {
         var stripes = marking(.crossing, near: 20, far: 24)
         stripes.p = 0.6

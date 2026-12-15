@@ -551,6 +551,13 @@ recorded and with model-read road. DTLD could still be added to the training dat
    wide. No alert now while turning faster than 0.03 rad/s or on a lane outside 2.8–4.6 m
    (`laneMaxYawRate`, `laneWidth`): false 12 → 2 of 16, the synthetic drift still warns 0.5 s ahead; all
    false 62 → 52 (hot phone 34 → 30).
+   STOP signs, second look (15 Dec): a sign facing us has a square box (width / height about 1); one turned
+   towards a side road is narrower. Before the false STOP reminders the sign boxes' median aspect was
+   0.61–0.91, before the real ones 0.94–1.10 (one 0.75, a sign of ours seen at an angle). `RoadTracker`
+   now keeps each sign's mean aspect over its sightings (`SeenSign.aspect`); STOP signs under 0.85 neither
+   remind nor arm the STOP-line reminder (`stopMinAspect` in both configs). False STOP 11 → 5 of 27, real
+   all 11 kept; all false 52 → 46. 0.87 leaves 3 but the angled real one sits at the edge (lost at 0.88).
+   Hot phone (signs read 4/s): false 30 → 29, but that angled sign is lost (real STOP 5 → 4 of 11).
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of
