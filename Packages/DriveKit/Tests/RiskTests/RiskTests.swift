@@ -707,6 +707,20 @@ struct ScenarioRun {
             .contains { $0.kind == .crossingAhead })
     }
 
+    /// A zebra found only by the stripe finder (p 0.6), with no crossing sign, gives no reminder;
+    /// with a crossing sign it does.
+    @Test func stripeOnlyCrossingNeedsASign() {
+        var stripes = marking(.crossing, near: 20, far: 24)
+        stripes.p = 0.6
+        let rules = RoadRules()
+        #expect(!rules.evaluate(RoadState(), world: world(speed: 50, markings: [stripes]), car: .cx5)
+            .contains { $0.kind == .crossingAhead })
+        let signed = RoadState(signs: [SeenSign(id: 1, cls: .pedestrianCrossing, confirmed: 9, lastSeen: 9.5, distance: 25,
+                                                x: 0.7, y: 0.3, w: 0.03, h: 0.05)])
+        #expect(rules.evaluate(signed, world: world(speed: 50, markings: [stripes]), car: .cx5)
+            .contains { $0.kind == .crossingAhead })
+    }
+
     @Test func markingTrackerPlacesCrossingAndCarriesItUnderTheBonnet() throws {
         var tracker = MarkingTracker()
         let k = CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1280, height: 720)

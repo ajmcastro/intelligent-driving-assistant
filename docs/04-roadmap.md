@@ -532,6 +532,14 @@ recorded and with model-read road. DTLD could still be added to the training dat
    - Pose crops: `face` on 58 % of person frames; no `kid` tracks among 193 people.
    All five drives: should-warn 81 of 95 (3 pedestrian labels left out), 87 false in 16.4 min;
    turn signals 16 of 25 blinking, 50 of 52 quiet. Hot phone (`--heat serious`): 64 of 94, 40 false.
+   False alarms (15 Dec): 18 of the 27 false painted-crossing reminders on the five drives were zebras found
+   only by the stripe finder (p 0.6, no lane-model edges), mostly at 55–85 km/h. Those now remind only with
+   a crossing sign confirmed (`RoadRules.Config.crossingStripesOnly`): false crossings 27 → 9 of 39, real
+   still 44 of 45; all false 87 → 68 in 16.4 min; hot phone unchanged (40). STOP reminders unchanged: of
+   the 11 false, 5 came from signs 42–45 m away, but a shorter range (40/35/30 m) only delays them (9, 9,
+   7 false) and made one real reminder 0.6 s late; signs for the side road stand where ours do (one real
+   STOP for us was 1.3 m left of the camera), so telling them apart needs the sign's facing, which the
+   classifier doesn't give.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

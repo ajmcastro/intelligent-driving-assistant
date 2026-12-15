@@ -638,6 +638,10 @@ public struct RoadRules: Sendable {
         /// arrows and dashes lined up across a multi-lane road (all 7 false painted-crossing
         /// reminders on the first drives were 8.3–11.7 m wide; real ones without a sign ≤ 7.2 m).
         public var crossingMaxWidth = 8.0
+        /// Crossings found only by the zebra-stripe finder (`MarkingExtractor` gives them p 0.6; the
+        /// tracker averages sightings) remind only with a crossing sign confirmed: on the five drives to
+        /// 15 Dec, 18 of the 27 false painted-crossing reminders were these, mostly at 55–85 km/h.
+        public var crossingStripesOnly = 0.65
         /// A STOP sign counts only when it stood this far (m) right of the camera, or just left of
         /// it (as `RoadTracker.Config.ourSide`, which gates the STOP-line reminder).
         public var stopSide = -2.0...6.0
@@ -717,7 +721,7 @@ public struct RoadRules: Sendable {
         var crossingHazard = green
         let crossingSign = road.signs.contains { $0.cls == .pedestrianCrossing || $0.cls == .children }
         if !green, let x = crossings.first, v >= c.crossingMarkingSpeed, (x.near - car.cameraBehindBumper) / v < c.crossingTime,
-           crossingSign || x.right - x.left < c.crossingMaxWidth {
+           crossingSign || (x.right - x.left < c.crossingMaxWidth && x.p >= c.crossingStripesOnly) {
             out.append(hazard(.crossingAhead, .info, distance: x.near - car.cameraBehindBumper, v * 3.6))
             crossingHazard = true
         }
