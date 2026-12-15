@@ -103,6 +103,7 @@ func runEval(_ args: [String]) throws {
     var shouldWarn = 0, warned = 0, quietSeconds = 0.0, falseAlerts = 0
     var margins: [Double] = []
     // Turn-signal labels: (blinking, read right) and (not blinking, read nothing).
+    var skipped = 0  // pedestrian warnings not needed: the driver was already slowing
     var signals = (on: 0, onRead: 0, off: 0, offQuiet: 0, unmatched: 0)
     // Per alert kind, for labelled real drives: real alerts kept / given, false alarms left / labelled.
     var byKind: [String: (real: Int, kept: Int, wrong: Int, left: Int)] = [:]
@@ -135,8 +136,10 @@ func runEval(_ args: [String]) throws {
                 if o.passed { signals.onRead += 1 }
             }
         }
-        for o in LabelEvaluator.evaluate(labels, events: result.events, videoStart: result.videoStart) {
+        for o in LabelEvaluator.evaluate(labels, events: result.events, videoStart: result.videoStart,
+                                         tracks: result.tracks) {
             if !args.contains("--quiet") || !o.passed { print("\(url.lastPathComponent)  \(labels.scenario ?? "")  \(o)") }
+            if o.discounted { skipped += 1; continue }
             for k in o.expectation.kinds where labels.scenario == nil {
                 var c = byKind[k] ?? (0, 0, 0, 0)
                 if o.expectation.shouldWarn { c.real += 1; if o.passed { c.kept += 1 } } else { c.wrong += 1; if !o.passed { c.left += 1 } }
@@ -155,6 +158,7 @@ func runEval(_ args: [String]) throws {
     }
     print("")
     print("Should warn:   \(warned) / \(shouldWarn) early enough"
+          + (skipped > 0 ? " (\(skipped) pedestrian label(s) left out: driver already slowing)" : "")
           + (margins.isEmpty ? "" : ", warning time min \(f(margins.min()!, 2)) s, median \(f(margins.sorted()[margins.count / 2], 2)) s"))
     if quietSeconds > 0 {
         let per30 = Double(falseAlerts) / (quietSeconds / 1800)

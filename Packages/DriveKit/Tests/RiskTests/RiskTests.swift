@@ -239,6 +239,24 @@ struct ScenarioRun {
     #expect(both.passed && both.warnedAt == 17)
 }
 
+@Test func aMissedPedestrianWarningDoesNotCountWhileTheDriverSlows() throws {
+    // Speed over time (video starts at host time 0); the person steps in at 10 s, no alert.
+    func tracks(_ speed: @escaping (Double) -> Double) -> [TracksFrame] {
+        stride(from: 0.0, through: 12, by: 0.5).map { t in
+            TracksFrame(WorldSnapshot(t: t, ego: EgoState(t: t, speed: speed(t), yawRate: 0, pitch: 0.03, accel: 0),
+                                      path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil))
+        }
+    }
+    let labels = SessionLabels(expectations: [
+        .init(shouldWarn: true, kinds: ["pedestrian"], eventTime: 10, lead: 1, from: 2),
+        .init(shouldWarn: true, kinds: ["cut_in"], eventTime: 10, lead: 0, from: 2),
+    ])
+    let slowing = LabelEvaluator.evaluate(labels, events: [], videoStart: 0, tracks: tracks { $0 < 7 ? 8 : 8 - ($0 - 7) * 1.2 })
+    #expect(slowing.map(\.discounted) == [true, false])  // only pedestrians are left out
+    let steady = LabelEvaluator.evaluate(labels, events: [], videoStart: 0, tracks: tracks { _ in 8 })
+    #expect(steady.map(\.discounted) == [false, false] && steady.allSatisfy { !$0.passed })
+}
+
 @Test func turnSignalLabelsAreScoredOnTheTrackUnderTheBox() {
     // Two cars side by side; the right one blinks right from 1 s. Video starts at host time 100.
     func frame(_ t: Double) -> TracksFrame {

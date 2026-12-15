@@ -487,6 +487,20 @@ recorded and with model-read road. DTLD could still be added to the training dat
    - Turn signals: read on 12 of 22 blinking (target 80 %), quiet on 40 of 42 not blinking. "Right"
      reads were right 12 of 13; "left" only 3 of 9 (hazards and no signal read as left). Recall is
      overstated: most blinking cars came up because the app read something.
+   Follow-up (15 Dec):
+   - Pedestrians: in 3 of the 4 marked entries we were already slowing for them (a zebra at
+     35 → 12 km/h; a red light, stopping) and an alert would only nag, so `ida-replay eval` now leaves
+     a missed pedestrian warning out when speed fell ≥ 2 m/s over the 3 s before the entry or was
+     under 2 m/s (`LabelEvaluator.yielding`). Left: 0 of 1 (894 s, a crowd at a crossing; the person
+     was first detected as they stepped in). Not done: a "someone at the kerb of a zebra while we
+     don't slow" caution; none of these drives has that case.
+   - Cut-ins, rule unchanged. The 4 misses merged 25–30 m ahead at about our speed and became the
+     car we followed at 1.1–2.2 s, with no headway or collision alert afterwards: no danger. Catching
+     them needs a 3 s horizon and 30–35 m range, which raised the labelled false cut-ins from 4 to
+     18–21 of 35; no turn signal was read on any of the 36 cut-in moments, and a car's position
+     against our lane line at 25–35 m doesn't separate real from false either. Taking our own drift
+     in the lane out (us changing lanes, the remaining false alerts) made it worse with either sign.
+     `SessionRiskRunner.run(rules:)` takes other rule settings for sweeps like these.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

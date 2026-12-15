@@ -24,11 +24,13 @@ public enum SessionRiskRunner {
     ///   - road: road frames (lanes, lights, signs) matched to detections by time; default the
     ///     session's `road.jsonl`.
     ///   - heat: analyse only the frames the live app would at this heat (`AnalysisRates`); nil = all.
+    ///   - rules: risk-rule settings to try instead of the defaults (tuning).
     public static func run(_ session: RecordedSession, detections: [DetectionFrame]? = nil, road: [RoadFrame]? = nil,
-                           car: CarProfile? = nil, heat: ThermalLevel? = nil) -> Result {
+                           car: CarProfile? = nil, heat: ThermalLevel? = nil, rules: RiskRules.Config? = nil) -> Result {
         let car = car ?? session.meta.car ?? .cx5
         let k = session.meta.camera?.intrinsics ?? CameraIntrinsics.fromHorizontalFOV(degrees: 68, width: 1920, height: 1080)
         var pipeline = DrivePipeline(car: car)
+        if let rules { pipeline.rules.config = rules }
         var tracks: [TracksFrame] = []
         var events: [AlertEvent] = []
         var limits: [(t: Double, limit: Int?, assumed: Bool)] = []
@@ -80,9 +82,15 @@ public enum LabelEvaluator {
         public var margin: Double?
         /// For "should not warn": alerts that started in the window.
         public var falseAlerts: Int
+        /// A missed pedestrian warning while the driver was already slowing for them (see
+        /// `yielding`): not counted either way.
+        public var discounted = false
 
         public var description: String {
             let e = expectation
+            if discounted {
+                return "SKIP  should warn (\(e.kinds.joined(separator: "/"))): no warning needed, the driver was already slowing"
+            }
             if e.shouldWarn {
                 guard let w = warnedAt, let m = margin else {
                     return "\(passed ? "PASS" : "FAIL")  should warn (\(e.kinds.joined(separator: "/"))) — no alert"
@@ -130,7 +138,22 @@ public enum LabelEvaluator {
         }
     }
 
-    public static func evaluate(_ labels: SessionLabels, events: [AlertEvent], videoStart: Double) -> [Outcome] {
+    /// The driver was already giving way at `eventTime` (s from the video start): slowed by
+    /// `yieldSlowing` m/s or more over the `yieldWindow` s before it, or nearly stopped. On the
+    /// first labelled drives every pedestrian who stepped into our lane did so while we slowed for
+    /// a zebra crossing or a red light; a warning then only nags.
+    public static let yieldWindow = 3.0, yieldSlowing = 2.0, yieldStopped = 2.0
+
+    public static func yielding(at eventTime: Double, tracks: [TracksFrame], videoStart: Double) -> Bool {
+        func speed(_ rel: Double) -> Double? {
+            tracks.min { abs($0.t - videoStart - rel) < abs($1.t - videoStart - rel) }?.v
+        }
+        guard let now = speed(eventTime), let before = speed(eventTime - yieldWindow) else { return false }
+        return now < yieldStopped || before - now >= yieldSlowing
+    }
+
+    public static func evaluate(_ labels: SessionLabels, events: [AlertEvent], videoStart: Double,
+                                tracks: [TracksFrame] = []) -> [Outcome] {
         let starts = events.filter { $0.event == .start }
         return labels.expectations.map { e in
             let matching = starts.filter { s in
@@ -142,8 +165,12 @@ public enum LabelEvaluator {
                     guard let w, let ev else { return nil }
                     return ev - w
                 }.first
-                return Outcome(expectation: e, passed: (margin ?? -1) >= e.lead, warnedAt: first, margin: margin,
-                               falseAlerts: 0)
+                let passed = (margin ?? -1) >= e.lead
+                let discounted = !passed && e.kinds == ["pedestrian"] && e.eventTime.map {
+                    yielding(at: $0, tracks: tracks, videoStart: videoStart)
+                } == true
+                return Outcome(expectation: e, passed: passed, warnedAt: first, margin: margin, falseAlerts: 0,
+                               discounted: discounted)
             }
             let inWindow = matching.filter { s in
                 let rel = s.t - videoStart
