@@ -564,6 +564,13 @@ recorded and with model-read road. DTLD could still be added to the training dat
    (lane-line lateral speed over 0.2–0.5 m/s) removed 2–3 false but lost 2–3 real, since a car cutting in
    hides the line we measure against, so not kept. The other four (a second car right after a real cut-in,
    one placed 11 m to the side when first seen, two slow ones in town) show no common cue.
+   Crossing ahead, second look (15 Dec): of the 8 false left, 4 were painted crossings reminded 0.01–0.3 s
+   before reaching them, as were 8 of the labelled real ones (the crossing confirmed late; useless either
+   way). Decided with the user to drop those: no painted-crossing reminder under 0.5 s before it
+   (`crossingMinTime`; 1 s lost most useful ones, which come about 1 s ahead). False 8 → 4 of 39, real
+   44 → 40 of 45 (the 4 lost were all that late); all false 45 → 41, should-warn 81 → 77 of 95. Hot phone
+   (lane model slower, crossings confirmed later): real 37 → 30, false 3 → 2. The other 4 false are
+   crossing signs with no paint, 20–71 m away; their distance and position match the real ones.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

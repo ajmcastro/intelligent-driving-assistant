@@ -708,6 +708,7 @@ struct ScenarioRun {
         #expect(!kinds(marking(.crossing, near: 80, far: 84)).contains(.crossingAhead))  // > 4 s away
         #expect(!kinds(marking(.crossing, near: 30, far: 34, left: 3, right: 9)).contains(.crossingAhead))  // side road
         #expect(!kinds(marking(.crossing, near: 30, far: 34), kmh: 20).contains(.crossingAhead))
+        #expect(!kinds(marking(.crossing, near: 6, far: 10)).contains(.crossingAhead))  // 0.3 s away: too late
     }
 
     /// Paint 10 m across with no crossing sign is lane arrows on a wide road, not a crossing; with

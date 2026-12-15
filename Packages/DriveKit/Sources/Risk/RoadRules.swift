@@ -668,6 +668,10 @@ public struct RoadRules: Sendable {
         /// Crossings and stop lines seen on the road: reminder when this close in time (s) and
         /// above this speed; a STOP's line counts for this long after the sign (s).
         public var crossingTime = 4.0
+        /// No reminder for a painted crossing reached in less than this (s), usually one confirmed late:
+        /// too late to help. On the drives to 15 Dec, 12 came 0.01–0.42 s before (4 labelled false); most useful
+        /// ones come about 1 s before (7–11 m at 30–35 km/h), so 1 s would lose them.
+        public var crossingMinTime = 0.5
         public var crossingMarkingSpeed = 30 / 3.6
         public var stopLineSignWindow = 12.0
         /// No STOP or crossing reminder this long (s) after a green light ahead: the light rules there.
@@ -745,6 +749,7 @@ public struct RoadRules: Sendable {
         var crossingHazard = green
         let crossingSign = road.signs.contains { $0.cls == .pedestrianCrossing || $0.cls == .children }
         if !green, let x = crossings.first, v >= c.crossingMarkingSpeed, (x.near - car.cameraBehindBumper) / v < c.crossingTime,
+           (x.near - car.cameraBehindBumper) / v >= c.crossingMinTime,
            crossingSign || (x.right - x.left < c.crossingMaxWidth && x.p >= c.crossingStripesOnly) {
             out.append(hazard(.crossingAhead, .info, distance: x.near - car.cameraBehindBumper, v * 3.6))
             crossingHazard = true
