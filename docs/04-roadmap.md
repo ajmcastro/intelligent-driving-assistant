@@ -406,6 +406,15 @@ recorded and with model-read road. DTLD could still be added to the training dat
    velocity toward road, time near kerb. Start with a gradient-boosted model or small temporal network
    trained on JAAD/PIE plus own labelled clips.
 4. Extra classes: e-scooter riders, trams, wild/farm animals (fine-tune detector).
+   First look (15 Dec): today's COCO detector on 715 Open Images photos (validation/test, CC BY) of
+   animals, box at least 5 % of the image wide, counted as found when read as any class the app maps to
+   `animal`, at the app's 0.25: fox 97 %, pig/boar 87 %, horse 86 %, cattle 79 %, goat 79 %, deer 70 %
+   (deer read as sheep or cow, some as elephant). COCO's elephant, zebra and giraffe now map to `animal`
+   too: deer 77 %, pig 90 %, cattle 80 %; none of the three is read anywhere on the five drives (about
+   8,000 frames, one a second), and the eval is unchanged. Close-up photos, not road views: an animal far
+   ahead is harder. Trams stay COCO's `train`. E-scooter riders are read as people: no usable open
+   dataset (MicroVision, Chalmers, CC BY-SA, is marked withdrawn / restricted on SND). The sample is in
+   `data/datasets/openimages`.
 5. Vehicles: cut-in / lane-change detection from lateral motion; turn-signal and brake-light detection
    from rear-lamp crops over time (blink frequency ~1–2 Hz).
    Brake lamps, first version (14 Dec): `IDABrakeLamp` (on/off, 64 px crop of up to 2 central vehicles)

@@ -12,6 +12,7 @@ private let k = CameraIntrinsics(fx: 1400, fy: 1400, cx: 960, cy: 540, width: 19
     @Test func cocoLabelsMapToRoadClasses() {
         #expect(ObjectClass(cocoLabel: "traffic light") == .trafficLight)
         #expect(ObjectClass(cocoLabel: "dog") == .animal)
+        #expect(ObjectClass(cocoLabel: "elephant") == .animal)  // how COCO often reads a deer or a cow
         #expect(ObjectClass(cocoLabel: "Motorcycle") == .motorcycle)
         #expect(ObjectClass(cocoLabel: "toaster") == nil)
     }

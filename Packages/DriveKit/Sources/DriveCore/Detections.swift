@@ -20,7 +20,9 @@ public enum ObjectClass: String, Codable, Sendable, CaseIterable {
         case "train": self = .train  // trams look like trains to a COCO model
         case "traffic light": self = .trafficLight
         case "stop sign": self = .stopSign
-        case "bird", "cat", "dog", "horse", "sheep", "cow", "bear": self = .animal
+        // Elephant, zebra and giraffe: never on our roads, but deer, goats and cattle are sometimes read
+        // as them (Open Images sample, 15 Dec: deer found 70 % → 77 %).
+        case "bird", "cat", "dog", "horse", "sheep", "cow", "bear", "elephant", "zebra", "giraffe": self = .animal
         default: return nil
         }
     }
