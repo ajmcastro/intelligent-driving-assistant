@@ -345,10 +345,11 @@ struct ScenarioRun {
                                   path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [], leadID: nil)
             return rules.evaluate(RoadState(speedLimit: limit), world: w, car: .cx5).filter { $0.kind == .speeding }
         }
-        #expect(hazards(kmh: 52, limit: 50).isEmpty)
-        #expect(hazards(kmh: 56, limit: 50).first?.level == .caution)
+        #expect(hazards(kmh: 56, limit: 50).isEmpty)  // radar margin: 7 km/h up to 100
+        #expect(hazards(kmh: 58, limit: 50).first?.level == .caution)
         #expect(hazards(kmh: 75, limit: 50).first?.level == .warning)
-        #expect(hazards(kmh: 125, limit: 120).isEmpty)  // 5 % tolerance on fast roads
+        #expect(hazards(kmh: 128, limit: 120).isEmpty)  // 7 % on fast roads
+        #expect(!hazards(kmh: 130, limit: 120).isEmpty)
     }
 
     @Test func laneFitRecoversQuadratic() throws {
@@ -588,8 +589,8 @@ struct ScenarioRun {
             return RoadRules().evaluate(RoadState(speedLimit: 50, limitAssumed: assumed), world: w, car: .cx5)
                 .contains { $0.kind == .speeding }
         }
-        #expect(speeding(56, assumed: false))
-        #expect(!speeding(56, assumed: true))
+        #expect(speeding(58, assumed: false))
+        #expect(!speeding(58, assumed: true))
         #expect(speeding(62, assumed: true))
     }
 

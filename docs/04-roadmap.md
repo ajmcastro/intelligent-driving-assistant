@@ -540,6 +540,11 @@ recorded and with model-read road. DTLD could still be added to the training dat
    7 false) and made one real reminder 0.6 s late; signs for the side road stand where ours do (one real
    STOP for us was 1.3 m left of the camera), so telling them apart needs the sign's facing, which the
    classifier doesn't give.
+   Speeding (15 Dec): most false speeding alerts were 3–8 km/h over a sign meant for another lane (exit
+   or turn lanes, panels contradicted 2–4 s later); you kept your speed, so "already slowing" doesn't
+   separate them. The real ones were 11+ km/h over. Tolerance now the Portuguese radar margin, 7 km/h
+   up to 100 and 7 % above (was 3 km/h / 5 %): false speeding 13 → 8 of 32, real unchanged; all false
+   68 → 62 (hot phone 40 → 34).
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

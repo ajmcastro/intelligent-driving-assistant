@@ -614,9 +614,12 @@ public struct RoadTracker: Sendable {
 /// Rules on the road's own state (M3): speed limit, red light, STOP and crossing signs, lanes.
 public struct RoadRules: Sendable {
     public struct Config: Sendable {
-        /// Tolerance over the limit before it counts: max(absolute, relative × limit), km/h.
-        public var speedingAbsolute = 3.0
-        public var speedingRelative = 0.05
+        /// Tolerance over the limit before it counts: max(absolute, relative × limit), km/h. The
+        /// Portuguese radar margin (7 km/h up to 100, 7 % above): with 3 km/h / 5 %, 13 of the 32 labelled
+        /// speeding alerts on the five drives to 15 Dec were false still, most 3–8 km/h over, and the
+        /// real ones 11+; with this, 8 (no real one lost).
+        public var speedingAbsolute = 7.0
+        public var speedingRelative = 0.07
         /// Over by this much (km/h) is a Warning, not a Caution.
         public var speedingWarning = 20.0
         /// Over an assumed limit (from the road type, no sign seen) this much (km/h) is needed: the
