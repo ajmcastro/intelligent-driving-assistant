@@ -209,6 +209,22 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   and the assumed 50/90 limits switch at the panels.
 - [ ] M3: road models' cost: lanes every frame + lights + signs at 5 Hz must keep detection
   ≥ 20 fps (`road.jsonl` `ms`, `perf.jsonl`); 3D map panel smooth while driving.
+- [ ] M4: phone cost of the new readers: body poses (`PoseReader`, 12–15 ms a read on the Mac) and the
+  amber meter, with detection still ≥ 20 fps and the heat level no worse (`road.jsonl` `ms`, `perf.jsonl`).
+- [ ] M4: brake lamps at night: record a night drive behind braking cars, add its "on" crops to
+  `ida-brakelamp` and check whether lamps can be used at night (now ignored when `daylight` is false).
+- [ ] M4: turn signals live, by day: blinking lamps on the 3D view when a car ahead indicates; label
+  them with `ida-label` (now 16/25 read, 50/52 quiet replayed; done-when target 80 %).
+- [ ] M4: children and animals on real roads: `kid` set for children near the road and not for adults on
+  steep streets or people sitting; the pedestrian alert earlier for a child; an animal alert only for
+  animals on or entering the road (none recorded yet).
+- [ ] M4: cyclist passing: no alert when overtaking with ≥ 1.5 m, alert when closer (none recorded yet).
+- [ ] M4: waiting-at-a-zebra caution ("Peão na passadeira") on real crossings: given for someone at the
+  kerb we reach in 1–4 s without slowing, and silent for people walking along the pavement.
+- [ ] M4: crossing intent (`int` in tracks.jsonl, logged only): label people who stepped out and those
+  who didn't, and check whether it separates them on our drives (PIE test AUC 0.77) before any rule uses it.
+- [ ] M4: night red lights: real reds at night still alert after the 1 m height rule (`nightLightAbove`;
+  only daytime reds were checked); and the left-turn red beside our green (13 Dec) on new junctions.
 
 If the M1 speed targets fail, the first fix is a smaller detector (YOLO11n) or a lower input size;
 later milestones should not assume more than ~20 fps of detections.
