@@ -25,6 +25,9 @@ swift run ida-replay demo --out ../../data/sessions   # synthetic 20 s drive, no
 swift run ida-replay demo --scenario all --out ../../data/sessions   # following / stopped-traffic / lead-braking / steady / road-rules / lane-drift / town / arrow-lights / cut-in / pedestrian / cyclist / animal / child, with labels.json
 swift run ida-replay risk <session>          # tracker → world model → alerts → data/risk/<name> (tracks + alerts jsonl)
 swift run ida-replay eval ../../data/sessions   # alerts vs labels.json: pass table, warning margins, false alerts / 30 min
+swift run -c release ida-replay report ../../data/sessions --note "what changed"   # M6: eval at every frame + hot, by conditions/kind/class → data/reports/<date>_<model set>/report.md|json, vs the previous one
+swift run -c release ida-replay bench ../../App/IDA/Models ../../models/optimized/w8   # ms per prediction of each model on this Mac, side by side
+swift run ida-replay compare ../../data/detections/<name> ../../data/detections-w8/<name>   # two detect --road runs of one drive, frame by frame (eval/report take --detections <folder>)
 swift run ida-replay check <session>         # stream rates, gaps, sync report
 swift run ida-replay events <session> --from 12 --seconds 2 --kinds motion,location
 swift run ida-replay brakes <session>
@@ -62,14 +65,17 @@ uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops
 uv run --extra video --extra export ida-brakelamp crops --sessions ../data/sessions --blur-plates   # own drives (needs data/risk tracks) → data/datasets/brakelamp
 uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp train   # review sheet; → IDABrakeLamp
 uv run --extra export ida-intent build && uv run --extra export ida-intent train   # PIE annotations (data/datasets/intent/PIE) → crossing-intent weights for CrossingIntent.swift
+uv run --extra export ida-optimize-models   # 8-bit palettised copies of App/IDA/Models → models/optimized/w8 (never overwrites the app's)
 uv run --extra video ida-label build <session>... --set <name>   # moments from data/risk/<name> → clips in data/review/label/<name>
 uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: local only); then: uv run ida-label write <name> → labels.json
+uv run ida-label tag <session> --tags rain   # conditions the sensors can't tell, for the report's breakdown
 ```
 
 ## Architecture
 
 - `Packages/DriveKit` holds everything testable. Modules: `DriveCore` (types, clock, geometry, session
-  format, car profiles, M5 `AutoRecorder` = automatic start/stop rule), `Capture` (camera/location/motion/heading/device sources, iOS only where
+  format, car profiles, M5 `AutoRecorder` = automatic start/stop rule, M6 `SessionCleanup` = which drives
+  to delete for space), `Capture` (camera/location/motion/heading/device sources, iOS only where
   needed), `Recording` (HEVC writer + JSONL logs), `Replay` (session reader, `DemoSessionBuilder`,
   checks), `Perception` (M1: `Detector` = Core ML via Vision, `PerceptionEngine` = latest-frame-only
   pipeline shared by live and replay, `PerfMeter`, `DetectionComparison`; M3: `RoadReader` = lanes,
@@ -86,9 +92,9 @@ uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: l
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
   light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians` (and a waiting-at-a-zebra caution in `RiskRules.waiting`), cyclist-passing (1.5 m) and animal-on-road rules in `RiskRules.cyclists`/`animals` (pedestrians need a crossing nearby
-  unless someone steps out fast at the kerb; children count from further out and warn earlier); `SessionRiskRunner`, `LabelEvaluator`; M5: `TripSummary` = distance, speeds, route, alerts from `alerts.jsonl` (or the pipeline rerun when the live one didn't run) and hard braking, grouped into episodes), `DriveUI`
+  unless someone steps out fast at the kerb; children count from further out and warn earlier); `SessionRiskRunner`, `LabelEvaluator`; M5: `TripSummary` = distance, speeds, route, alerts from `alerts.jsonl` (or the pipeline rerun when the live one didn't run) and hard braking, grouped into episodes; M6: `Evaluator`/`Evaluation` = the scoring behind `eval` and `report`, split by conditions (day/night, speed band, labels.json `tags`) with per-class detection/track statistics), `DriveUI`
   (design system, HUD components, `DetectionOverlay`, `WorldOverlay` AR v2, `AlertPill`, `EdgeGlow`,
-  `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk), `Scene3D` (RealityKit car/phone
+  `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk; M6 `SceneQuality` = what the 3D view drops when warm), `Scene3D` (RealityKit car/phone
   scene and `RoadSceneView`, the 3D chase view, with M4 predicted-path arrows from `RoadScene.predictedPath`;
   `IDA_RENDER_DIR=<dir> swift test --filter RenderSnapshot` renders it to a PNG offscreen; `CarModel` loads a bought car model
   from `App/IDA/CarModels/car-<id>.usdz` when present, made by `tools/blender/export_car.py`, see
@@ -140,6 +146,12 @@ uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: l
 - **Sideways mount angle** comes from `MountEstimator` (lane lines while driving straight); lateral positions
   in `WorldSnapshot` already have it removed. Use `intrinsics.turned(by: heading)` to project them. The app
   saves it in the car profile (`mountHeading`/`mountOffset`) so the next drive starts from it.
+- **Reports and model versions**: `ida-replay detect` writes `models.json` (SHA-256 of each model used)
+  next to its output; `report` names replays made with other models as stale. A report is only for its
+  model set: re-run `detect --road --no-video` on the real drives after changing a model.
+- **Diagnostics** (app): `DiagnosticsLog.shared` keeps errors, detection/camera stalls while recording,
+  heat changes, memory warnings and MetricKit crash/hang reports in Documents/Diagnostics (Device ›
+  Diagnostics). Log new failure paths there.
 - **Heat**: `AnalysisRates.live(thermal:standing:)` sets how often the detector, lane and sign models run live
   (20/10/4 a second when cool); replay uses `.full`. `lanes_read: false` in `road.jsonl` means the lane model was
   skipped, not that there are no lanes. Check rule changes with `ida-replay risk|eval --heat serious` too.

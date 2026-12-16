@@ -237,9 +237,19 @@ flowchart LR
   where it might have missed something (people walking towards our path, vehicles drifting into our
   lane, blinking cars), and serves a keyboard-driven answering page on `127.0.0.1` (raw video stays
   local). Answers become `labels.json`: real alert, false alarm, or "should have warned by time t".
-- **Metrics** (`ida-replay eval`): share of should-warn labels warned early enough, warning margin,
-  false alerts per 30 minutes of normal driving, per-kind tables (real alerts kept / false alarms
-  still given), turn signals read / quiet.
+- **Metrics** (`ida-replay eval`): share of should-warn labels warned early enough, warning margin
+  (warnings more than 10 s after the event are not counted as a time), false alerts per 30 minutes
+  of normal driving, per-kind tables (real alerts kept / false alarms still given), turn signals
+  read / quiet.
+- **Report** (`ida-replay report`, M6): the same evaluation three times — every frame, at the phone's
+  rates when cool, and when hot — split by conditions (day/night from the camera's exposure, speed
+  band from GPS, and `tags` such as `rain` added with `ida-label tag`), by alert kind, and with
+  per-class detection and tracking statistics (detections per frame, median confidence, track life,
+  share of tracks under 0.5 s). There are no hand-drawn boxes, so these are stability figures, not
+  precision and recall. Each report is saved as `report.md` and `report.json` in
+  `data/reports/<date>_<model set>`, where the model set is a hash of every model's weights, and is
+  compared with the one before. `ida-replay detect` records which models made its output
+  (`models.json`), and the report lists drives whose detections came from other models.
 
 State on 16 Dec 2026 (five drives, 2.5 h, replayed with the models):
 

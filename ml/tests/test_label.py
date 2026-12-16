@@ -117,3 +117,18 @@ def test_write_replaces_only_its_own_labels(tmp_path, monkeypatch):
     )
     assert [s["side"] for s in labels["signals"]] == ["left"]
     assert (session / "labels.json.bak").exists()
+
+
+def test_tag_adds_and_removes(tmp_path):
+    import argparse
+    import json
+
+    from ida_ml import label
+
+    s = tmp_path / "2026-12-20T10-00-00_cx5"
+    s.mkdir()
+    (s / "labels.json").write_text(json.dumps({"expectations": []}))
+    label.tag(argparse.Namespace(sessions=[str(s)], tags=["rain", "fog"], remove=False))
+    assert json.loads((s / "labels.json").read_text())["tags"] == ["fog", "rain"]
+    label.tag(argparse.Namespace(sessions=[str(s)], tags=["rain", "fog"], remove=True))
+    assert "tags" not in json.loads((s / "labels.json").read_text())

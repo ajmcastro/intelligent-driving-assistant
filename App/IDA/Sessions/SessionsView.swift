@@ -8,6 +8,7 @@ struct SessionsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.driveTheme) private var theme
     @State private var pendingDelete: SessionSummary?
+    @State private var showCleanup = false
 
     var body: some View {
         ZStack {
@@ -20,6 +21,9 @@ struct SessionsView: View {
         }
         .navigationTitle("Sessions")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showCleanup = true } label: { Label("Free space", systemImage: "internaldrive") }
+            }
             ToolbarItem(placement: .primaryAction) {
                 // A menu of synthetic drives; two of them contain a hazard that should alert.
                 Menu {
@@ -41,6 +45,7 @@ struct SessionsView: View {
         .navigationDestination(for: SessionSummary.self) { TripSummaryView(session: $0) }
         .onAppear { app.refreshSessions() }
         .confirmDelete($pendingDelete) { app.delete($0) }
+        .sheet(isPresented: $showCleanup) { NavigationStack { CleanupView() } }
     }
 
     private var list: some View {
@@ -101,6 +106,7 @@ struct SessionsView: View {
 }
 
 struct SessionCard: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.driveTheme) private var theme
     var session: SessionSummary
 
@@ -111,6 +117,9 @@ struct SessionCard: View {
                     .font(DriveFont.value(17))
                     .foregroundStyle(theme.textPrimary)
                 Spacer()
+                if app.isKept(session) {
+                    Image(systemName: "pin.fill").foregroundStyle(theme.accent).accessibilityLabel("Kept")
+                }
                 statusChip
             }
             HStack(spacing: 14) {

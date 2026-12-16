@@ -37,6 +37,7 @@ ida-signs = "ida_ml.signs:main"
 ida-brakelamp = "ida_ml.brakelamp:main"
 ida-intent = "ida_ml.intent:main"
 ida-label = "ida_ml.label:main"
+ida-optimize-models = "ida_ml.optimize:main"
 
 [dependency-groups]
 dev = [

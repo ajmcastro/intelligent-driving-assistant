@@ -18,12 +18,16 @@ public struct RoadSceneView: View {
     var scene: RoadScene?
     var profile: CarProfile
     var compact: Bool
+    var quality: SceneQuality
 
-    /// - Parameter compact: framing for the small picture-in-picture panel (closer, tighter).
-    public init(scene: RoadScene?, profile: CarProfile, compact: Bool = false) {
+    /// - Parameters:
+    ///   - compact: framing for the small picture-in-picture panel (closer, tighter).
+    ///   - quality: `reduced` on a warm device (`SceneQuality.forThermal`); can change while shown.
+    public init(scene: RoadScene?, profile: CarProfile, compact: Bool = false, quality: SceneQuality = .full) {
         self.scene = scene
         self.profile = profile
         self.compact = compact
+        self.quality = quality
     }
 
     public var body: some View {
@@ -62,26 +66,26 @@ public struct RoadSceneView: View {
             content.add(sun)
             content.add(fill)
             content.add(camera)
-            if let scene { RoadSceneBuilder.apply(scene, to: world, profile: profile, theme: theme) }
+            if let scene { RoadSceneBuilder.apply(scene, to: world, profile: profile, theme: theme, quality: quality) }
 
             // RealityView shows nothing until this closure returns, so the car (a large file, or
             // a mesh built on the fly) is added by a separate task once it is ready.
             let studio = StylisedCar.studioLight()
+            studio?.name = RoadSceneBuilder.studioName
             if let studio { content.add(studio) }
-            let profile = self.profile
-            Task { @MainActor in
-                let car = await RoadSceneBuilder.car(for: profile)
-                world.addChild(car)
-                if let studio { StylisedCar.applyStudioLight(studio, to: car) }
-            }
+            RoadSceneBuilder.placeCar(in: world, profile: profile, quality: quality, studio: studio)
         } update: { content in
             // The same view can move between the small panel and the full screen.
             if let camera = content.entities.first(where: { $0.name == RoadSceneBuilder.cameraName }) as? PerspectiveCamera {
                 RoadSceneBuilder.frame(camera, compact: compact, profile: profile)
             }
             guard let world = content.entities.first(where: { $0.name == RoadSceneBuilder.worldName }) else { return }
+            if world.components[EgoCarComponent.self]?.quality != quality {
+                let studio = content.entities.first { $0.name == RoadSceneBuilder.studioName }
+                RoadSceneBuilder.placeCar(in: world, profile: profile, quality: quality, studio: studio)
+            }
             RoadSceneBuilder.apply(scene ?? RoadScene(objects: [], cameraHeight: profile.cameraHeight, pitch: 0),
-                                   to: world, profile: profile, theme: theme)
+                                   to: world, profile: profile, theme: theme, quality: quality)
         }
     }
 }
@@ -115,18 +119,38 @@ enum RoadSceneBuilder {
     // MARK: - Ego car
 
     private static var cars: [String: Entity] = [:]
+    static let egoCarName = "ego-car"
+    static let studioName = "studio-light"
 
-    /// The ego car, built or loaded once per profile and cloned for each view.
-    static func car(for profile: CarProfile) async -> Entity {
-        if let c = cars[profile.id] { return c.clone(recursive: true) }
-        let car = await CarModel.load(profile: profile) ?? StylisedCar.make(profile: profile)
-        cars[profile.id] = car
+    /// The ego car, built or loaded once per profile (and quality) and cloned for each view. At
+    /// reduced quality always the simple built car, never the bought model.
+    static func car(for profile: CarProfile, quality: SceneQuality = .full) async -> Entity {
+        let key = "\(profile.id)|\(quality.rawValue)"
+        if let c = cars[key] { return c.clone(recursive: true) }
+        let car = quality == .full ? (await CarModel.load(profile: profile) ?? StylisedCar.make(profile: profile))
+            : StylisedCar.make(profile: profile)
+        cars[key] = car
         return car.clone(recursive: true)
+    }
+
+    /// Puts the ego car for `quality` in the world, replacing the one there. The world remembers the
+    /// quality asked for at once, so a second update doesn't start a second swap while this one loads.
+    static func placeCar(in world: Entity, profile: CarProfile, quality: SceneQuality, studio: Entity?) {
+        world.components.set(EgoCarComponent(quality: quality))
+        Task { @MainActor in
+            let car = await car(for: profile, quality: quality)
+            guard world.components[EgoCarComponent.self]?.quality == quality else { return }
+            world.findEntity(named: egoCarName)?.removeFromParent()
+            car.name = egoCarName
+            world.addChild(car)
+            if let studio { StylisedCar.applyStudioLight(studio, to: car) }
+        }
     }
 
     // MARK: - Update
 
-    static func apply(_ scene: RoadScene, to world: Entity, profile: CarProfile, theme: DriveTheme) {
+    static func apply(_ scene: RoadScene, to world: Entity, profile: CarProfile, theme: DriveTheme,
+                      quality: SceneQuality = .full) {
         var phone = StylisedCar.phonePosition(profile)
         // Measured while driving: puts the car in the middle of its path.
         if scene.pathOffset != 0 { phone.x = -Float(scene.pathOffset) }
@@ -145,7 +169,7 @@ enum RoadSceneBuilder {
         guard let container = world.findEntity(named: objectsName) else { return }
 
         var seen = Set<String>()
-        for o in scene.objects where o.cls.isGrounded && o.distance < Double(far) {
+        for o in quality.visible(scene.objects.filter { $0.cls.isGrounded && $0.distance < Double(far) }) {
             // A track found to be a child gets a new figure (the old one goes with the unseen).
             let name = "obj-\(o.id)\(o.child ? "-child" : "")"
             seen.insert(name)
@@ -170,7 +194,7 @@ enum RoadSceneBuilder {
                 container.addChild(e)
             }
             if let e = container.findEntity(named: name) {
-                updateRibbon(e, o, path: scene.predictedPath(o), length: length, theme: theme)
+                updateRibbon(e, o, path: quality == .full || o.severity != nil ? scene.predictedPath(o) : nil, length: length, theme: theme)
             }
         }
         for child in container.children where !seen.contains(child.name) {
@@ -599,6 +623,11 @@ enum RoadSceneBuilder {
 // MARK: - Components and systems
 
 /// Where a tracked object should be; `TrackedObjectSystem` eases it there.
+/// On the world entity: the quality whose ego car is shown (or being loaded).
+struct EgoCarComponent: Component {
+    var quality: SceneQuality
+}
+
 struct TrackedObjectComponent: Component {
     var target: SIMD3<Float>
     var styleKey: String
@@ -668,6 +697,7 @@ enum RoadSceneSystems {
     @MainActor static func registerOnce() {
         guard !registered else { return }
         TrackedObjectComponent.registerComponent()
+        EgoCarComponent.registerComponent()
         PathKeyComponent.registerComponent()
         LaneScrollComponent.registerComponent()
         BlinkComponent.registerComponent()

@@ -32,6 +32,9 @@ struct DeviceReportView: View {
         }
         .navigationTitle("Device")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                NavigationLink { DiagnosticsView() } label: { Label("Diagnostics", systemImage: "stethoscope") }
+            }
             if let url = app.capabilityReportURL {
                 ToolbarItem(placement: .primaryAction) {
                     ShareLink(item: url) { Label("Share capabilities.json", systemImage: "square.and.arrow.up") }

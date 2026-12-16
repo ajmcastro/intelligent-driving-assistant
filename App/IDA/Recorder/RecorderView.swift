@@ -52,6 +52,7 @@ struct RecorderView: View {
         }
         .onChange(of: model.lastSession) { _, url in
             guard let url, scenePhase == .active else { return }
+            app.autoCleanUpIfOn()
             app.refreshSessions()
             finished = app.sessionSummary(at: url)
         }
@@ -125,7 +126,8 @@ struct RecorderView: View {
                     }
                     if show3D || (small != nil && !model.savesPower) {
                         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                            RoadSceneView(scene: liveScene, profile: app.selectedCar, compact: !show3D)
+                            RoadSceneView(scene: liveScene, profile: app.selectedCar, compact: !show3D,
+                                          quality: .forThermal(model.thermal))
                                 .background(theme.background)
                         }
                         .placed(in: show3D ? full : small ?? .zero, small: !show3D)

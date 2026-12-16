@@ -13,6 +13,7 @@ struct IDAApp: App {
                 .preferredColorScheme(.dark)
                 .tint(DriveTheme.night.accent)
                 .task {
+                    DiagnosticsLog.shared.start()
                     PhoneLink.shared.start()
                     await model.onLaunch()
                 }

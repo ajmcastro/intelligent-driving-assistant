@@ -146,10 +146,14 @@ SceneKit is not used (Apple has moved 3D on iOS to RealityKit).
 ## 9.8 Performance budget
 
 The UI must never slow perception down:
-- UI target 60 fps; 3D scene drops to 30 fps, then to simpler materials (no shadows), as thermal
-  state rises.
-- 3D object count capped (nearest/most relevant ~30).
-- Measured together with perception in M1, M2 and M6.
+- UI target 60 fps. As the device warms (`SceneQuality`, M6), the 3D scene goes to **reduced** at
+  "fair": the simple built car instead of the bought model (the heaviest mesh), path arrows only on
+  road users being alerted on, and at most 8 objects (every alerted one and the lead first, then the
+  nearest). On the phone the small 3D and map panels pause at "serious" (the full-screen 3D view stays,
+  reduced); the iPad follows its own heat and keeps the 3D scene, reduced. The scene has no
+  shadow-casting lights, and SwiftUI's `RealityView` has no frame-rate setting, so those two levers
+  from the first plan don't apply.
+- Measured together with perception in M1, M2 and M6 (the saving on the phone is still to measure).
 
 ## 9.9 Design process
 

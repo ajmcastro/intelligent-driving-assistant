@@ -27,6 +27,7 @@ func runDetect(_ args: [String]) async throws {
     let detector = try await Detector(modelURL: modelURL, options: options)
     // --road [folder]: also read lanes, lights and signs (models from App/IDA/Models by default).
     var road: RoadReader?
+    var roadModels: [ModelVersion] = []
     var roadWriter: JSONLinesWriter?
     if args.contains("--road") {
         let folder = try option("--road", in: args).flatMap { $0.hasPrefix("--") ? nil : URL(filePath: $0) }
@@ -35,11 +36,18 @@ func runDetect(_ args: [String]) async throws {
             throw CLIError(description: "No road models in \(folder.path) (ida-export-lanes, ida-train-lights, ida-signs).")
         }
         road = r
+        roadModels = ModelVersion.all(in: folder)
         let roadURL = out.appending(path: SessionLayout.road)
         try? FileManager.default.removeItem(at: roadURL)
         roadWriter = try JSONLinesWriter(url: roadURL)
         print("Road models: \(r.summary)")
     }
+    // models.json: which weights made these files, so `ida-replay report` can tell stale replays.
+    let provenance = DetectionProvenance(created: Date(), detector: try ModelVersion.of(modelURL), road: roadModels)
+    let enc = JSONEncoder()
+    enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+    enc.dateEncodingStrategy = .iso8601
+    try enc.encode(provenance).write(to: out.appending(path: DetectionProvenance.file))
     var roadStats = (frames: 0, withLanes: 0, lanes: 0, signs: [String: Int](), lights: [String: Int](), ms: 0.0)
     let reader = try await VideoFrameReader(url: session.videoURL)
     let writer = try JSONLinesWriter(url: detectionsURL)

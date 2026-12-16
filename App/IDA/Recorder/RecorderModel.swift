@@ -42,7 +42,14 @@ final class RecorderModel {
         case failed(String)
     }
 
-    private(set) var phase: Phase = .idle
+    private(set) var phase: Phase = .idle {
+        didSet {
+            switch phase {
+            case .failed(let m), .unavailable(let m): if phase != oldValue { DiagnosticsLog.shared.record(.error, m) }
+            default: break
+            }
+        }
+    }
     private(set) var location: LocationSample?
     private(set) var headingDegrees: Double?
     private(set) var pitch: Double = 0
@@ -84,6 +91,8 @@ final class RecorderModel {
     private let daylight = OSAllocatedUnfairLock(initialState: DaylightEstimator(isDay: false))
     private let motionHistory = MotionHistory()
     private var standstill = StandstillDetector()
+    /// When detection (or the camera) stopped delivering while recording; logged once per stall.
+    private var stall: (detection: Double?, camera: Double?) = (nil, nil)
     /// The phone is hot: the 3D view and the map (both drawn by the graphics chip all the time) are
     /// put away until it has cooled down. Recording, detection and alerts go on.
     private(set) var savesPower = false
@@ -285,6 +294,7 @@ final class RecorderModel {
             framesDropped = s.dropped
         }
         perception.refreshPerf()
+        watchForStalls()
         if let recorder = active.current {
             if perception.isReady && perception.enabled {
                 let p = perception.perf
@@ -356,6 +366,7 @@ final class RecorderModel {
             active.set(recorder)
             recordingStart = Date()
             framesWritten = 0
+            DiagnosticsLog.shared.session = recorder.folder.lastPathComponent
             phase = .recording
             UIApplication.shared.isIdleTimerDisabled = true
         } catch {
@@ -378,6 +389,32 @@ final class RecorderModel {
             phase = .failed("Saving the session failed: \(error.localizedDescription)")
         }
         recordingStart = nil
+        DiagnosticsLog.shared.session = nil
+        stall = (nil, nil)
+    }
+
+    /// M6 "the pipeline never stops": while recording, notes in the diagnostics log when detection
+    /// or the camera has delivered nothing for 3 s, and how long it lasted once it is back.
+    private func watchForStalls() {
+        let now = HostClock.now()
+        guard active.current != nil else { return }
+        if perception.isReady, perception.enabled, perception.latestArrival > 0 {
+            let quiet = now - perception.latestArrival
+            if quiet > 3, stall.detection == nil {
+                stall.detection = perception.latestArrival
+                DiagnosticsLog.shared.record(.stall, "Detection stopped (no result for 3 s)")
+            } else if quiet < 1, let since = stall.detection {
+                stall.detection = nil
+                DiagnosticsLog.shared.record(.stall, "Detection back after \(Int(now - since)) s")
+            }
+        }
+        if fps < 0.5, stall.camera == nil, let start = recordingStart, Date().timeIntervalSince(start) > 3 {
+            stall.camera = now
+            DiagnosticsLog.shared.record(.stall, "Camera stopped delivering frames")
+        } else if fps >= 0.5, let since = stall.camera {
+            stall.camera = nil
+            DiagnosticsLog.shared.record(.stall, "Camera back after \(Int(now - since)) s")
+        }
     }
 
     /// The app left the screen: iOS stops the camera and may close the app, so save the recording now.

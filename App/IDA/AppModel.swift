@@ -1,5 +1,6 @@
 import Capture
 import DriveCore
+import DriveUI
 import Foundation
 import Observation
 import Replay
@@ -27,7 +28,9 @@ final class AppModel {
     private(set) var sessions: [SessionSummary] = []
     private(set) var capabilityReportURL: URL?
     private(set) var isGeneratingDemo = false
-    var lastError: String?
+    var lastError: String? {
+        didSet { if let lastError { DiagnosticsLog.shared.record(.error, lastError) } }
+    }
 
     /// Documents/Sessions — visible in the Files app and in Finder (file sharing is on).
     let sessionsRoot: URL
@@ -48,6 +51,7 @@ final class AppModel {
 
     func onLaunch() async {
         refreshSessions()
+        autoCleanUpIfOn()
         await writeCapabilityReportIfNeeded()
     }
 
@@ -86,6 +90,63 @@ final class AppModel {
             lastError = "Could not delete \(session.meta.sessionId): \(error.localizedDescription)"
         }
         refreshSessions()
+    }
+
+    // MARK: - Keep and clean up (M6)
+
+    /// Drives the driver marked "Keep": never deleted by clean-up. Stored by session id.
+    private(set) var kept: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "keptSessions") ?? [])
+
+    func isKept(_ s: SessionSummary) -> Bool { kept.contains(s.meta.sessionId) }
+
+    func toggleKeep(_ s: SessionSummary) {
+        if kept.contains(s.meta.sessionId) { kept.remove(s.meta.sessionId) } else { kept.insert(s.meta.sessionId) }
+        UserDefaults.standard.set(Array(kept), forKey: "keptSessions")
+    }
+
+    /// The clean-up settings (Sessions › Free space): age limit in days (0 = none) and free space to keep.
+    var cleanupPolicy: SessionCleanup {
+        let d = UserDefaults.standard
+        let days = d.object(forKey: "cleanupDays") as? Int ?? 30
+        let gb = d.object(forKey: "cleanupFreeGB") as? Int ?? 12
+        return SessionCleanup(maxAgeDays: days > 0 ? days : nil, minFreeBytes: Int64(gb) * 1_000_000_000)
+    }
+
+    func cleanupPlan(_ policy: SessionCleanup? = nil) -> [(session: SessionSummary, reason: SessionCleanup.Reason)] {
+        let byId = Dictionary(sessions.map { ($0.meta.sessionId, $0) }) { a, _ in a }
+        let items = sessions.map {
+            SessionCleanup.Item(id: $0.meta.sessionId, created: $0.meta.created, bytes: $0.sizeBytes,
+                                kept: isKept($0), synthetic: $0.meta.synthetic)
+        }
+        let free = DiskSpace.free()
+        return (policy ?? cleanupPolicy).plan(items, freeBytes: free >= 0 ? free : .max).compactMap { p in
+            byId[p.item.id].map { ($0, p.reason) }
+        }
+    }
+
+    /// Deletes the planned drives; returns how many and the bytes freed.
+    @discardableResult
+    func cleanUp(_ plan: [(session: SessionSummary, reason: SessionCleanup.Reason)]) -> (count: Int, bytes: Int64) {
+        var done = (0, Int64(0))
+        for p in plan {
+            if (try? FileManager.default.removeItem(at: p.session.url)) != nil {
+                done.0 += 1
+                done.1 += p.session.sizeBytes
+            }
+        }
+        if done.0 > 0 {
+            DiagnosticsLog.shared.record(.launch, "Clean-up: deleted \(done.0) drive(s), \(DriveFormat.bytes(done.1))")
+        }
+        refreshSessions()
+        return done
+    }
+
+    /// With "Clean up automatically" on (off by default): at launch and after each drive.
+    func autoCleanUpIfOn() {
+        guard UserDefaults.standard.bool(forKey: "autoCleanup") else { return }
+        refreshSessions()
+        let plan = cleanupPlan()
+        if !plan.isEmpty { cleanUp(plan) }
     }
 
     /// Generates a 20 s synthetic drive, so replay can be used without a camera (Simulator).

@@ -38,12 +38,22 @@ let usage = """
           --heat <level>       only the frames the live app would analyse when the phone is nominal,
                                fair, serious or critical (also for eval)
                                                      Writes tracks.jsonl and alerts.jsonl; checks labels.json
+      ida-replay bench  <model-folder>… [--runs n] [--units all|ane|gpu|cpu]
+                                                     Time every .mlpackage in each folder on this Mac, side by side
+      ida-replay compare <detections A> <detections B>
+                                                     Two `detect --road` runs of one drive, frame by frame
       ida-replay markings <image-folder> [options]   Crossing / stop-line finder on still images (JSON lines)
           --models <folder> lane model folder (default App/IDA/Models)
           --min-run, --max-gap, --contrast, --band-bars, --band-rows   tuning overrides
       ida-replay eval   [<folder>]                   Run `risk` on every labelled session (default data/sessions)
                         --replayed: use data/detections/<name> (detect --road) when present, real drives only; --quiet: failures only
+                        --detections <folder>: replayed detections from another folder (by session name)
                                                      and report warning times and false alerts
+      ida-replay report [<folder>] [--note text] [--out <folder>] [--detections <folder>] [--models <folder>]
+                                                     The evaluation at every frame and as a hot phone, by
+                                                     conditions, alert kind and object class; saved per model
+                                                     version in data/reports/<date>_<model set>, compared
+                                                     with the previous report
     """
 
 struct CLIError: Error, CustomStringConvertible {
@@ -169,6 +179,15 @@ func run(_ args: [String]) async throws {
 
     case "eval":
         try runEval(args)
+
+    case "report":
+        try runReport(args)
+
+    case "bench":
+        try await runBench(args)
+
+    case "compare":
+        try runCompare(args)
 
     case "markings":
         try await runMarkings(args)

@@ -60,11 +60,15 @@ public struct SessionLabels: Codable, Sendable, Equatable {
     public var scenario: String?
     public var expectations: [Expectation]
     public var signals: [Signal]?
+    /// Conditions the clock and the sensors can't tell, for the evaluation report's breakdown
+    /// (e.g. `rain`, `fog`, `glare`). Day/night and speed bands are worked out from the session.
+    public var tags: [String]?
 
-    public init(scenario: String? = nil, expectations: [Expectation], signals: [Signal]? = nil) {
+    public init(scenario: String? = nil, expectations: [Expectation], signals: [Signal]? = nil, tags: [String]? = nil) {
         self.scenario = scenario
         self.expectations = expectations
         self.signals = signals
+        self.tags = tags
     }
 
     public static func read(from folder: URL) throws -> SessionLabels? {

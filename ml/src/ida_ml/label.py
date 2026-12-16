@@ -23,6 +23,7 @@ Steps::
     uv run --extra video ida-label build <session> [<session> ...] --set 1215   # -> data/review/label/1215
     uv run ida-label serve 1215        # http://127.0.0.1:8765, answers saved to answers.json
     uv run ida-label write 1215        # -> data/sessions/<name>/labels.json
+    uv run ida-label tag <session> --tags rain   # conditions for ida-replay report
 
 The clips are raw video: they stay in ``data/review`` (git-ignored) and the page is served on
 127.0.0.1 only.
@@ -480,6 +481,23 @@ def write(args: argparse.Namespace) -> None:
         )
 
 
+def tag(args: argparse.Namespace) -> None:
+    """Conditions the sensors can't tell (rain, fog, glare…) -> ``tags`` in labels.json, for the
+    evaluation report's breakdown (``ida-replay report``). Day/night and speed come from the drive."""
+    for name in args.sessions:
+        folder = Path(name) if Path(name).is_dir() else SESSIONS / name
+        path = folder / "labels.json"
+        labels = json.loads(path.read_text()) if path.exists() else {"expectations": []}
+        tags = set(labels.get("tags", []))
+        tags = tags - set(args.tags) if args.remove else tags | set(args.tags)
+        if tags:
+            labels["tags"] = sorted(tags)
+        else:
+            labels.pop("tags", None)
+        path.write_text(json.dumps(labels, indent=2, sort_keys=True) + "\n")
+        print(f"{folder.name}: tags {', '.join(sorted(tags)) or 'none'}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="ida-label", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -495,8 +513,12 @@ def main() -> None:
     s.add_argument("--port", type=int, default=8765)
     w = sub.add_parser("write", help="answers -> labels.json in each session")
     w.add_argument("set")
+    t = sub.add_parser("tag", help="conditions for the evaluation report: rain, fog, glare…")
+    t.add_argument("sessions", nargs="+", help="session folders or names in data/sessions")
+    t.add_argument("--tags", nargs="+", required=True)
+    t.add_argument("--remove", action="store_true")
     args = p.parse_args()
-    {"build": build, "serve": serve, "write": write}[args.cmd](args)
+    {"build": build, "serve": serve, "write": write, "tag": tag}[args.cmd](args)
 
 
 if __name__ == "__main__":

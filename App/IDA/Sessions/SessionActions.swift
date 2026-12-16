@@ -8,6 +8,7 @@ import SwiftUI
 /// SwiftUI note: `ShareLink` opens the iOS share sheet (AirDrop, Messages, Save to Files…). What it
 /// shares must be `Transferable`: a type that says which kind of file it can hand to other apps.
 struct SessionActions: View {
+    @Environment(AppModel.self) private var app
     var session: SessionSummary
     var onDelete: () -> Void
 
@@ -26,6 +27,10 @@ struct SessionActions: View {
             }
         }
         Section {
+            // Kept drives are never removed by clean-up (Sessions › Free space).
+            Button { app.toggleKeep(session) } label: {
+                app.isKept(session) ? Label("Don't keep", systemImage: "pin.slash") : Label("Keep", systemImage: "pin")
+            }
             Button(role: .destructive, action: onDelete) { Label("Delete…", systemImage: "trash") }
         }
     }

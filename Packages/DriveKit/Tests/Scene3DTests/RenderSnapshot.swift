@@ -33,6 +33,8 @@ struct RenderSnapshot {
             $0.markings = [.init(id: 1, kind: .crossing, near: 17, far: 21, left: -5, right: 3.5)]
         }
         RoadSceneSystems.registerOnce()
+        // road-scene.png at full quality, road-scene-reduced.png as a warm device draws it.
+        for quality in [SceneQuality.full, .reduced] {
         let world = Entity()
         world.name = RoadSceneBuilder.worldName
         world.addChild(RoadSceneBuilder.road())
@@ -43,8 +45,8 @@ struct RenderSnapshot {
             e.name = name
             world.addChild(e)
         }
-        world.addChild(await RoadSceneBuilder.car(for: profile))
-        RoadSceneBuilder.apply(scene, to: world, profile: profile, theme: .night)
+        world.addChild(await RoadSceneBuilder.car(for: profile, quality: quality))
+        RoadSceneBuilder.apply(scene, to: world, profile: profile, theme: .night, quality: quality)
 
         let sun = DirectionalLight()
         sun.light.intensity = 2400
@@ -75,9 +77,10 @@ struct RenderSnapshot {
                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
         let image = try #require(ctx.makeImage())
-        let url = dir.appendingPathComponent("road-scene.png") as CFURL
+        let url = dir.appendingPathComponent(quality == .full ? "road-scene.png" : "road-scene-reduced.png") as CFURL
         let dest = try #require(CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil))
         CGImageDestinationAddImage(dest, image, nil)
         #expect(CGImageDestinationFinalize(dest))
+        }
     }
 }

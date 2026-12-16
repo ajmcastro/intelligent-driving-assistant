@@ -1,3 +1,4 @@
+import Capture
 import CoreLocation
 import DriveCore
 import DriveUI
@@ -11,6 +12,8 @@ struct DisplayView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var model = DisplayModel()
+    /// The iPad's own heat: it draws the 3D scene, so it lightens it when warm (`SceneQuality`).
+    @State private var ownThermal = DeviceStatus.thermal
 
     /// Same rule as the phone's recorder: day colours while the phone's camera sees daylight.
     private var isDay: Bool { model.state?.status.daylight == true }
@@ -58,6 +61,9 @@ struct DisplayView: View {
         }
         .environment(\.driveTheme, theme)
         .animation(.easeInOut(duration: 0.8), value: isDay)
+        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
+            ownThermal = DeviceStatus.thermal
+        }
         .onAppear {
             model.start()
             UIApplication.shared.isIdleTimerDisabled = true
@@ -152,7 +158,7 @@ struct DisplayView: View {
 
     private func scenePanel(stale: Bool) -> some View {
         ZStack {
-            RoadSceneView(scene: model.state?.scene, profile: profile)
+            RoadSceneView(scene: model.state?.scene, profile: profile, quality: .forThermal(ownThermal))
                 .id(profile.id)
                 .opacity(stale ? 0.45 : 1)
             if stale {

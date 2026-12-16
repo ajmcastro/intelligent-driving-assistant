@@ -254,3 +254,28 @@ extension DriveTheme {
 }
 
 import SwiftUI
+
+/// How much the 3D road view draws (M6 heat). `reduced` keeps what matters for a glance — the road
+/// users nearest and every one being alerted on — and drops the rest: the bought car model (by far
+/// the heaviest mesh) for the simple built one, predicted-path arrows except on objects being alerted
+/// on, and objects beyond the nearest `reducedObjects`.
+public enum SceneQuality: String, Sendable {
+    case full, reduced
+
+    public static let reducedObjects = 8
+
+    /// `reduced` from "fair" on: the phone pauses the 3D view at "serious" anyway; the iPad keeps
+    /// it (it is the iPad's main screen) at reduced quality.
+    public static func forThermal(_ t: ThermalLevel) -> SceneQuality { t >= .fair ? .reduced : .full }
+
+    /// The objects to draw: all at full quality; otherwise every alerted object and the lead, then
+    /// the nearest, up to `reducedObjects`.
+    public func visible(_ objects: [RoadScene.Object]) -> [RoadScene.Object] {
+        guard self == .reduced, objects.count > Self.reducedObjects else { return objects }
+        let ranked = objects.sorted { a, b in
+            let ka = (a.severity != nil || a.isLead) ? 0 : 1, kb = (b.severity != nil || b.isLead) ? 0 : 1
+            return (ka, a.distance) < (kb, b.distance)
+        }
+        return Array(ranked.prefix(Self.reducedObjects))
+    }
+}

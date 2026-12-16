@@ -92,94 +92,48 @@ func heatOption(_ args: [String]) throws -> ThermalLevel? {
 }
 
 /// `ida-replay eval`: every session with labels.json in a folder; a pass/fail table and the
-/// false-alert rate (M2 "done when").
+/// false-alert rate (M2 "done when"). The scoring itself is `Evaluator` (shared with `report`).
 func runEval(_ args: [String]) throws {
-    let root = URL(filePath: args.dropFirst().first { !$0.hasPrefix("--") } ?? "data/sessions", directoryHint: .isDirectory)
-    let sessions = SessionLayout.sessions(in: root).filter {
-        FileManager.default.fileExists(atPath: $0.appending(path: SessionLayout.labels).path)
+    let values = Set(["--heat", "--detections"].compactMap { option($0, in: args) })
+    let root = URL(filePath: args.dropFirst().first { !$0.hasPrefix("--") && !values.contains($0) } ?? "data/sessions",
+                   directoryHint: .isDirectory)
+    let quiet = args.contains("--quiet")
+    let detections = option("--detections", in: args).map { URL(filePath: $0, directoryHint: .isDirectory) }
+    let ev = try Evaluator.run(root: root, replayed: args.contains("--replayed"), heat: try heatOption(args),
+                               detections: detections) { line, passed in
+        if !quiet || !passed { print(line) }
     }
-    guard !sessions.isEmpty else { throw CLIError(description: "No sessions with labels.json in \(root.path).") }
-
-    var shouldWarn = 0, warned = 0, quietSeconds = 0.0, falseAlerts = 0
-    var margins: [Double] = []
-    // Turn-signal labels: (blinking, read right) and (not blinking, read nothing).
-    var skipped = 0  // pedestrian warnings not needed: the driver was already slowing
-    var signals = (on: 0, onRead: 0, off: 0, offQuiet: 0, unmatched: 0)
-    // Per alert kind, for labelled real drives: real alerts kept / given, false alarms left / labelled.
-    var byKind: [String: (real: Int, kept: Int, wrong: Int, left: Int)] = [:]
-    for url in sessions.reversed() {
-        let session = try RecordedSession(folder: url)
-        var (frames, _) = try detectionsFor(session, args: [])
-        // --replayed: detections and road reads from `ida-replay detect --road` (data/detections/<name>)
-        // when present, as for `risk --detections … --road …`. Not for synthetic drives: the sign and
-        // light models read their drawings unreliably (a drawn crossing sign at 0.4 in one render, 0.9
-        // in another), and they are there to test the rules.
-        var road: [RoadFrame]?
-        if args.contains("--replayed"), !session.meta.synthetic {
-            let dir = root.deletingLastPathComponent().appending(path: "detections/\(url.lastPathComponent)")
-            let replayed = try JSONLines.readIfPresent(DetectionFrame.self, from: dir.appending(path: SessionLayout.detections))
-            if !replayed.isEmpty { frames = replayed }
-            let r = try JSONLines.readIfPresent(RoadFrame.self, from: dir.appending(path: SessionLayout.road))
-            if !r.isEmpty { road = r }
-        }
-        guard let labels = try SessionLabels.read(from: url), !frames.isEmpty else {
-            print("\(url.lastPathComponent)  skipped (no detections)")
-            continue
-        }
-        let result = SessionRiskRunner.run(session, detections: frames, road: road, heat: try heatOption(args))
-        for o in LabelEvaluator.signals(labels, tracks: result.tracks, videoStart: result.videoStart) {
-            if !args.contains("--quiet") || !o.passed { print("\(url.lastPathComponent)  \(o)") }
-            if o.track == nil { signals.unmatched += 1; continue }
-            if o.label.side == "none" {
-                signals.off += 1
-                if o.passed { signals.offQuiet += 1 }
-            } else {
-                signals.on += 1
-                if o.passed { signals.onRead += 1 }
-            }
-        }
-        for o in LabelEvaluator.evaluate(labels, events: result.events, videoStart: result.videoStart,
-                                         tracks: result.tracks) {
-            if !args.contains("--quiet") || !o.passed { print("\(url.lastPathComponent)  \(labels.scenario ?? "")  \(o)") }
-            if o.discounted { skipped += 1; continue }
-            for k in o.expectation.kinds where labels.scenario == nil {
-                var c = byKind[k] ?? (0, 0, 0, 0)
-                if o.expectation.shouldWarn { c.real += 1; if o.passed { c.kept += 1 } } else { c.wrong += 1; if !o.passed { c.left += 1 } }
-                byKind[k] = c
-            }
-            if o.expectation.shouldWarn {
-                shouldWarn += 1
-                if o.passed { warned += 1 }
-                if let m = o.margin { margins.append(m) }
-            } else {
-                let duration = session.meta.duration ?? 0
-                quietSeconds += min(o.expectation.to ?? duration, duration) - max(o.expectation.from ?? 0, 0)
-                falseAlerts += o.falseAlerts
-            }
-        }
-    }
+    guard !ev.sessions.isEmpty else { throw CLIError(description: "No sessions with labels.json in \(root.path).") }
     print("")
-    print("Should warn:   \(warned) / \(shouldWarn) early enough"
-          + (skipped > 0 ? " (\(skipped) pedestrian label(s) left out: driver already slowing)" : "")
-          + (margins.isEmpty ? "" : ", warning time min \(f(margins.min()!, 2)) s, median \(f(margins.sorted()[margins.count / 2], 2)) s"))
-    if quietSeconds > 0 {
-        let per30 = Double(falseAlerts) / (quietSeconds / 1800)
-        print("Normal driving: \(falseAlerts) false alert(s) in \(f(quietSeconds / 60, 1)) min "
+    print(evalSummary(ev))
+}
+
+/// The closing lines of `eval`: totals, turn signals and the per-kind table.
+func evalSummary(_ ev: Evaluation) -> String {
+    let t = ev.total
+    var lines: [String] = []
+    lines.append("Should warn:   \(t.warned) / \(t.shouldWarn) early enough"
+          + (t.discounted > 0 ? " (\(t.discounted) pedestrian label(s) left out: driver already slowing)" : "")
+          + (t.margins.isEmpty ? "" : ", warning time min \(f(t.margins.min()!, 2)) s, median \(f(t.medianMargin!, 2)) s"))
+    if let per30 = t.falsePer30 {
+        lines.append("Normal driving: \(t.falseAlerts) false alert(s) in \(f(t.quietSeconds / 60, 1)) min "
               + "(\(f(per30, 2)) per 30 min; target < 1)")
     }
-    if signals.on + signals.off + signals.unmatched > 0 {
-        print("\nTurn signals (labelled): read on \(signals.onRead) / \(signals.on) blinking (target ≥ 80 %), "
-              + "quiet on \(signals.offQuiet) / \(signals.off) not blinking"
-              + (signals.unmatched > 0 ? ", \(signals.unmatched) label(s) matched no track" : ""))
+    let s = ev.signals
+    if s.on + s.off + s.unmatched > 0 {
+        lines.append("\nTurn signals (labelled): read on \(s.onRead) / \(s.on) blinking (target ≥ 80 %), "
+              + "quiet on \(s.offQuiet) / \(s.off) not blinking"
+              + (s.unmatched > 0 ? ", \(s.unmatched) label(s) matched no track" : ""))
     }
-    if !byKind.isEmpty {
-        print("\nReal drives, by alert kind (labelled clips):")
-        print("  kind              real alerts still given   false alarms still given")
-        for (k, c) in byKind.sorted(by: { $0.key < $1.key }) {
-            print("  " + k.padding(toLength: 18, withPad: " ", startingAt: 0)
+    if !ev.byKind.isEmpty {
+        lines.append("\nReal drives, by alert kind (labelled clips):")
+        lines.append("  kind              real alerts still given   false alarms still given")
+        for (k, c) in ev.byKind.sorted(by: { $0.key < $1.key }) {
+            lines.append("  " + k.padding(toLength: 18, withPad: " ", startingAt: 0)
                   + "\(c.kept) / \(c.real)".padding(toLength: 26, withPad: " ", startingAt: 0) + "\(c.left) / \(c.wrong)")
         }
     }
+    return lines.joined(separator: "\n")
 }
 
 /// `ida-replay summary <session>`: what the trip-summary screen shows, as text.
