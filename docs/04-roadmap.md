@@ -13,7 +13,7 @@ Device checks still to run are listed in the [device test backlog](#device-test-
 | [M1](#m1--live-view-hud-and-first-detection) | Live AR view with HUD and pretrained object detection | M |
 | [M2](#m2--tracking-distance-and-forward-collision-warning) | Tracking, distance, time to collision, forward collision alerts, 3D scene view | L |
 | [M3](#m3--signs-traffic-lights-and-road-markings) | Portuguese signs, speed limit, traffic lights, lanes, crosswalks | L |
-| [M4](#m4--vulnerable-road-users-and-intent) | Children, crossing intent, animals, cut-ins, turn signals, brake lights | L |
+| [M4](#m4--vulnerable-road-users-and-intent) | Children, crossing intent, animals, cut-ins, turn signals, brake lights (done 16 Dec, gaps listed) | L |
 | [M5](#m5--ipad-display-and-alert-experience) | iPad companion display, alert design, voice | M |
 | [M6](#m6--hardening-and-evaluation) | Heat, battery, performance, evaluation set, false-alert tuning | M |
 | [M7](#m7--obd-connection-cx-5) | OBDLink MX+ connection and logging (CX-5) | M |
@@ -398,6 +398,23 @@ recorded and with model-read road. DTLD could still be added to the training dat
 ## M4 — Vulnerable road users and intent
 
 **Goal:** anticipate what pedestrians, cyclists and other vehicles are about to do.
+
+**Status: done (16 Dec 2026), with known gaps.** All tasks below are built and checked on the five
+labelled drives (10–15 Dec, 2.5 h) and the synthetic scenarios (14/14 pass, also hot). Closed by the
+owner before the "done when" figures could be met, because they need more real drives (next week).
+Gaps carried forward (checks in the [device test backlog](#device-test-backlog)):
+- Crossing intent: too few labelled cases to measure. Of 4 people seen entering our lane, 3 are left
+  out (we were already slowing); the last was warned 0 of 1 (12 Dec 894 s, first detected as they
+  stepped in). The intent model is logged (`int`) but no rule uses it.
+- Cut-ins: 1 of 5 marked cut-ins warned (0.19 s after the line); the 4 missed were slow merges
+  25–30 m ahead with no danger afterwards, and catching them quadrupled false cut-ins. One more missed
+  on the CX-60 drive (1012 s).
+- Turn signals: 16 of 25 read (64 %, target 80 %), left at that (amber reader); a learned lamp
+  classifier needs more labelled blinking cars.
+- Not seen on a real road yet: children stepping out, animals, cyclist passes, brake lamps at night,
+  the zebra-waiting caution, night red lights after the 1 m rule; phone cost of poses not measured.
+- False alerts in normal driving: 23 in 16.4 min replayed (target < 1 per 30 min, an M6 goal); left by
+  kind: crossing 4/39, STOP 4/27, cut-in 3/43, red light 2/10, pedestrian 2/20.
 
 **Tasks**
 1. Pedestrian pose (Vision) on pedestrian crops; real-world height estimate from geometry.
