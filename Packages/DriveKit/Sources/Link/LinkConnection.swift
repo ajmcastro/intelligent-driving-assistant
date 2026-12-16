@@ -33,6 +33,9 @@ public final class LinkConnection: @unchecked Sendable {
 
     /// Unsent bytes above which state updates are skipped.
     public static let stateBacklogLimit = 256 << 10
+    /// Unsent bytes above which video frames are skipped: ~0.4 s of 2.5 Mbit/s video. More would
+    /// mean showing old pictures; less, dropping frames on a normal Wi-Fi hiccup.
+    public static let videoBacklogLimit = 128 << 10
 
     let connection: NWConnection
     let queue: DispatchQueue
@@ -101,6 +104,9 @@ public final class LinkConnection: @unchecked Sendable {
     public func send(_ message: LinkMessage) {
         queue.async { self.sendOnQueue(message) }
     }
+
+    /// Whether a video frame would be sent now rather than skipped for backlog.
+    var videoHasRoom: Bool { !closed && unsent <= Self.videoBacklogLimit }
 
     func sendOnQueue(_ message: LinkMessage) {
         guard !closed else { return }

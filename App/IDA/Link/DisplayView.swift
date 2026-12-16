@@ -27,7 +27,7 @@ struct DisplayView: View {
                         HStack(spacing: 12) {
                             scenePanel(stale: stale)
                             VStack(spacing: 12) {
-                                videoPanel
+                                videoPanel(now: ctx.date)
                                 mapPanel
                             }
                             .frame(width: geo.size.width * 0.32)
@@ -35,7 +35,7 @@ struct DisplayView: View {
                     } else {
                         scenePanel(stale: stale)
                         HStack(spacing: 12) {
-                            videoPanel
+                            videoPanel(now: ctx.date)
                             mapPanel
                         }
                         .frame(height: geo.size.height * 0.28)
@@ -182,15 +182,36 @@ struct DisplayView: View {
         }
     }
 
-    private var videoPanel: some View {
-        ZStack {
-            Rectangle().fill(.black.opacity(0.35))
-            VStack(spacing: 6) {
-                Image(systemName: "video.slash").font(.system(size: 24))
-                Text("Camera video: next step of M5").font(DriveFont.label(13))
+    /// The phone's camera with the AR overlay (§9.4 "AR video").
+    private func videoPanel(now: Date) -> some View {
+        let live = model.lastVideoAt.map { now.timeIntervalSince($0) < 1 } ?? false
+        return ZStack {
+            VideoLayerView(sink: model.video)
+            if live, let scene = model.state?.scene, let k = model.state?.status.intrinsics {
+                WorldOverlay(scene: scene, intrinsics: k, fill: false, maxObjects: 12)
+                    .allowsHitTesting(false)
             }
-            .foregroundStyle(theme.textSecondary)
+            if !live {
+                VStack(spacing: 6) {
+                    Image(systemName: "video.slash").font(.system(size: 24))
+                    Text("No video").font(DriveFont.label(13))
+                }
+                .foregroundStyle(theme.textSecondary)
+            }
         }
+        .overlay(alignment: .topLeading) {
+            if live, let d = model.videoDelay {
+                Text("\(Int((d * 1000).rounded())) ms")
+                    .font(DriveFont.label(11))
+                    .monospacedDigit()
+                    .foregroundStyle(d > 0.25 ? theme.warning : theme.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(0.45), in: .capsule)
+                    .padding(10)
+            }
+        }
+        .background(.black)
         .clipShape(.rect(cornerRadius: 22))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -139,10 +139,13 @@ final class RecorderModel {
         let frameCount = QueueCounter()
         let inlet = perception.inlet
         let daylight = self.daylight
+        let video = PhoneLink.shared.video
         camera.onFrame = { [weak self] frame in
             // Camera queue. Perception gets the frame first: it only keeps the latest one, so this
             // never blocks recording.
             inlet.submit(FrameInput(pixelBuffer: frame.pixelBuffer, t: frame.hostTime))
+            // To the iPad, when one is connected (the encoder drops frames rather than wait).
+            video.submit(frame.pixelBuffer, t: frame.hostTime)
             if let recorder = active.current {
                 do {
                     try recorder.appendFrame(frame.pixelBuffer, presentationTime: frame.presentationTime,
@@ -242,7 +245,8 @@ final class RecorderModel {
                    speed: location.map(\.speed).flatMap { $0 >= 0 ? $0 : nil },
                    course: headingDegrees ?? location.flatMap { $0.course >= 0 ? $0.course : nil },
                    latitude: location?.lat, longitude: location?.lon, thermal: thermal,
-                   battery: battery.level >= 0 ? battery.level : nil, charging: battery.level >= 0 ? battery.charging : nil)
+                   battery: battery.level >= 0 ? battery.level : nil, charging: battery.level >= 0 ? battery.charging : nil,
+                   intrinsics: intrinsics)
     }
 
     private func startTimer() {
@@ -259,6 +263,7 @@ final class RecorderModel {
         #endif
         // Off at "serious", back on only at "nominal", so the panel doesn't come and go.
         if thermal >= .serious { savesPower = true } else if thermal == .nominal { savesPower = false }
+        PhoneLink.shared.video.setEvery(thermal >= .serious ? 2 : 1)
         perception.rates = .live(thermal: thermal, standing: standstill.update(location, at: HostClock.now()))
         battery = DeviceStatus.battery
         freeBytes = DiskSpace.free()

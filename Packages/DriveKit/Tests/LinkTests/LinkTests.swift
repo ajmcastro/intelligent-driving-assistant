@@ -170,3 +170,135 @@ private struct LinkTestTimeout: Error {}
         #expect(server.displayCount == 0)
     }
 }
+
+import CoreMedia
+import CoreVideo
+import os
+import VideoToolbox
+
+/// A 1920×1080 BGRA frame: a grey level plus a bright bar whose position moves with `i`.
+private func cameraFrame(_ i: Int) -> CVPixelBuffer {
+    var pb: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_32BGRA,
+                        [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
+    let b = pb!
+    CVPixelBufferLockBaseAddress(b, [])
+    let row = CVPixelBufferGetBytesPerRow(b)
+    let base = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self)
+    let bar = (i * 40) % 1800
+    for y in 0..<1080 {
+        let line = base + y * row
+        for x in 0..<1920 {
+            let v: UInt8 = (x >= bar && x < bar + 120) ? 230 : 70
+            line[x * 4] = v; line[x * 4 + 1] = v; line[x * 4 + 2] = v; line[x * 4 + 3] = 255
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(b, [])
+    return b
+}
+
+private final class Collected: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [LinkVideoFrame] = []
+    func add(_ f: LinkVideoFrame) { lock.lock(); items.append(f); lock.unlock() }
+    var all: [LinkVideoFrame] { lock.lock(); defer { lock.unlock() }; return items }
+}
+
+/// Decodes one sample buffer the way the iPad's display layer would, returning the picture size.
+private func decodedSize(_ sample: CMSampleBuffer) throws -> (Int, Int)? {
+    guard let format = CMSampleBufferGetFormatDescription(sample) else { return nil }
+    var session: VTDecompressionSession?
+    guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
+                                       imageBufferAttributes: nil, outputCallback: nil,
+                                       decompressionSessionOut: &session) == noErr, let session else { return nil }
+    defer { VTDecompressionSessionInvalidate(session) }
+    let size = OSAllocatedUnfairLock<(Int, Int)?>(initialState: nil)
+    let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { st, _, image, _, _ in
+        if st == noErr, let image { size.withLock { $0 = (CVPixelBufferGetWidth(image), CVPixelBufferGetHeight(image)) } }
+    }
+    guard status == noErr else { return nil }
+    VTDecompressionSessionWaitForAsynchronousFrames(session)
+    return size.withLock { $0 }
+}
+
+@Suite(.serialized) struct LinkVideoTests {
+    private func encoded(_ count: Int, forceKeyAt: Set<Int> = []) throws -> [LinkVideoFrame] {
+        let out = Collected()
+        let encoder = try LinkVideoEncoder { out.add($0) }
+        for i in 0..<count {
+            _ = encoder.encode(cameraFrame(i), t: 100 + Double(i) / 30, forceKeyframe: forceKeyAt.contains(i))
+            encoder.flush()  // one at a time, so the busy-drop never triggers here
+        }
+        encoder.invalidate()
+        return out.all
+    }
+
+    @Test func framesSurviveEncodeSendAndDecode() throws {
+        let frames = try encoded(12)
+        #expect(frames.count == 12)
+        let first = try #require(frames.first)
+        #expect(first.keyframe)
+        #expect(!first.parameterSets.isEmpty)
+        #expect(frames.dropFirst().allSatisfy { !$0.keyframe })
+        #expect((first.width, first.height) == (1280, 720))
+        // ~2.5 Mbit/s at 30 fps is ~10 KB a frame; a still-ish test picture is far smaller.
+        #expect(frames.dropFirst().allSatisfy { $0.data.count < 40_000 })
+
+        var decoder = LinkFrameDecoder()
+        var assembler = LinkVideoAssembler()
+        for f in frames {
+            let back = try decoder.append(LinkFraming.encode(.video(f)))
+            #expect(back == [.video(f)])
+            let made = assembler.sampleBuffer(for: f)
+            let sample = try #require(made)
+            if f.keyframe {
+                let size = try decodedSize(sample)
+                #expect(size?.0 == 1280 && size?.1 == 720)
+            }
+        }
+        #expect(assembler.skipped == 0)
+    }
+
+    @Test func aGapWaitsForTheNextKeyframe() throws {
+        let frames = try encoded(10, forceKeyAt: [6])
+        #expect(frames[6].keyframe)
+        var assembler = LinkVideoAssembler()
+        var shown: [UInt32] = []
+        for (i, f) in frames.enumerated() where i != 3 {  // frame 3 lost
+            if assembler.sampleBuffer(for: f) != nil { shown.append(f.seq) }
+        }
+        #expect(shown == [frames[0].seq, frames[1].seq, frames[2].seq] + frames[6...].map(\.seq))
+        // Joining mid-stream: nothing until a keyframe.
+        var late = LinkVideoAssembler()
+        #expect(late.sampleBuffer(for: frames[4]) == nil)
+        #expect(late.sampleBuffer(for: frames[6]) != nil)
+    }
+
+    @Test func displayGetsVideoStartingAtAKeyframe() async throws {
+        let frames = try encoded(8, forceKeyAt: [4])
+        let server = LinkServer(hello: LinkHello(role: .camera, device: "iPhone", appVersion: "test"),
+                                serviceName: nil, loopbackOnly: true)
+        server.start()
+        defer { server.stop() }
+        var port: UInt16 = 0
+        for await e in server.events { if case .listening(let p) = e { port = p; break } }
+        let client = LinkClient(hello: LinkHello(role: .display, device: "iPad", appVersion: "test"),
+                                target: .host("127.0.0.1", port: port))
+        client.start()
+        defer { client.stop() }
+        for await e in client.events { if case .connected = e { break } }
+        for await e in server.events { if case .displays(let d) = e, !d.isEmpty { break } }
+        #expect(server.takeKeyframeRequest())   // the new display asked for a keyframe
+        #expect(!server.takeKeyframeRequest())  // once
+        // Frames 1–3 are not keyframes: skipped. Frame 4 is: from there on, all arrive.
+        for f in frames.dropFirst() { server.broadcast(f) }
+        var got: [UInt32] = []
+        for await e in client.events {
+            if case .video(let f, _) = e {
+                got.append(f.seq)
+                if f.seq == frames.last!.seq { break }
+            }
+        }
+        #expect(got == frames[4...].map(\.seq))
+    }
+}

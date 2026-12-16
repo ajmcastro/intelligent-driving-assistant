@@ -93,7 +93,8 @@ uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: l
   from `App/IDA/CarModels/car-<id>.usdz` when present, made by `tools/blender/export_car.py`, see
   `models/README.md`; otherwise `StylisedCar` builds one), `Link` (M5: iPhone→iPad over Bonjour
   `_ida-drive._tcp` + TCP, messages framed as type·length·payload, `LinkServer` on the phone,
-  `LinkClient` on the iPad with ping/pong clock estimate and reconnect). CLIs `ida-replay`, `ida-anonymize` are macOS.
+  `LinkClient` on the iPad with ping/pong clock estimate and reconnect; video: `LinkVideoEncoder` HEVC 720p,
+  sent only from keyframes, `LinkVideoAssembler` → `AVSampleBufferDisplayLayer` on the iPad). CLIs `ida-replay`, `ida-anonymize` are macOS.
 - The app's `PerceptionModel` (`App/IDA/Perception/`) wraps the engine for SwiftUI; the camera queue
   feeds it through the lock-protected `PerceptionInlet`. The detector is bundled from the git-ignored
   `App/IDA/Models/IDAObjectDetector.mlpackage` (Xcode compiles it); without it the app shows "No detector".

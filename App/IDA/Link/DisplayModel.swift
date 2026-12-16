@@ -36,6 +36,13 @@ final class DisplayModel {
     /// Times the link dropped since this screen opened, and how long the last outage lasted.
     private(set) var drops = 0
     private(set) var lastOutage: Double?
+    /// Video: when the last frame arrived, and camera frame → arrival here (s), median of ~1 s.
+    private(set) var lastVideoAt: Date?
+    private(set) var videoDelay: Double?
+    /// Takes the video frames to the screen; not observed (30 updates a second would redraw SwiftUI).
+    @ObservationIgnored let video = VideoSink()
+    @ObservationIgnored private var videoAges: [Double] = []
+    @ObservationIgnored private var videoFrames = 0
 
     private var client: LinkClient?
     private var ages: [Double] = []
@@ -75,6 +82,18 @@ final class DisplayModel {
             droppedAt = nil
         case .state(let s, let age):
             receive(s, age: age)
+        case .video(let f, let age):
+            video.show(f)
+            videoFrames += 1
+            if let age {
+                videoAges.append(age)
+                if videoAges.count > 30 { videoAges.removeFirst(videoAges.count - 30) }
+            }
+            // Observed values change a few times a second, not per frame.
+            if videoFrames % 10 == 1 {
+                lastVideoAt = Date()
+                videoDelay = videoAges.isEmpty ? nil : videoAges.sorted()[videoAges.count / 2]
+            }
         case .roundTrip(let rtt):
             roundTrip = rtt
         case .disconnected(let reason):
@@ -85,6 +104,10 @@ final class DisplayModel {
             connection = .lost(reason)
             delay = nil
             ages.removeAll()
+            video.reset()
+            videoAges.removeAll()
+            videoDelay = nil
+            lastVideoAt = nil
         }
     }
 

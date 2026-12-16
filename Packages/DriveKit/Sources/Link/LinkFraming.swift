@@ -5,7 +5,7 @@ import Foundation
 /// Hello and state payloads are JSON (small, easy to inspect); ping/pong are raw doubles.
 public enum LinkFraming {
     enum Kind: UInt8 {
-        case hello = 1, state = 2, ping = 3, pong = 4
+        case hello = 1, state = 2, ping = 3, pong = 4, video = 5
     }
 
     /// Largest payload accepted; anything bigger means the stream is corrupt.
@@ -34,6 +34,9 @@ public enum LinkFraming {
         case .pong(let sent, let answered):
             kind = .pong
             payload = doubles([sent, answered])
+        case .video(let f):
+            kind = .video
+            payload = f.encoded()
         }
         var out = Data(capacity: headerSize + payload.count)
         out.append(kind.rawValue)
@@ -54,6 +57,8 @@ public enum LinkFraming {
             case .pong:
                 let v = try readDoubles(payload, count: 2)
                 return .pong(sent: v[0], answered: v[1])
+            case .video:
+                return .video(try LinkVideoFrame(decoding: payload))
             }
         } catch let f as Failure {
             throw f

@@ -19,6 +19,8 @@ public final class LinkClient: @unchecked Sendable {
         case connected(LinkHello)
         /// `age`: seconds from the phone's camera frame to its arrival here, once the clock is known.
         case state(LinkState, age: Double?)
+        /// A camera frame; `age` as for states.
+        case video(LinkVideoFrame, age: Double?)
         /// Shortest recent ping round trip (s).
         case roundTrip(Double)
         case disconnected(String?)
@@ -46,7 +48,7 @@ public final class LinkClient: @unchecked Sendable {
     public init(hello: LinkHello, target: Target = .bonjour) {
         self.hello = hello
         self.target = target
-        (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(64))
+        (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(128))
     }
 
     deinit { continuation.finish() }
@@ -129,6 +131,8 @@ public final class LinkClient: @unchecked Sendable {
         case .message(.state(let s)):
             let age = clock.offset.map { HostClock.now() + $0 - s.t }
             continuation.yield(.state(s, age: age))
+        case .message(.video(let f)):
+            continuation.yield(.video(f, age: clock.offset.map { HostClock.now() + $0 - f.t }))
         case .message(.pong(let sent, let answered)):
             clock.add(sent: sent, answered: answered, received: HostClock.now())
             if let rtt = clock.roundTrip { continuation.yield(.roundTrip(rtt)) }

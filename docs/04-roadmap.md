@@ -734,6 +734,20 @@ replaying a demo drive, iPad showing scene, speed limit and the speeding alert, 
 killed and relaunched: the iPad showed "reconnecting" and came back by itself). Not yet measured
 on the devices: latency and reconnect time over peer-to-peer Wi-Fi.
 
+*Video (16 Dec 2026).* The phone encodes the camera at 1280×720 with the hardware encoder (HEVC,
+H.264 if HEVC is missing; real-time, no B-frames, a keyframe every second, 2.5 Mbit/s) and sends
+each frame on the same link with its camera host time. The encoder only exists while an iPad is
+connected, drops a frame rather than queue when busy, and runs at 15 fps when the phone is hot
+("serious"). On the link, a display gets video only from a keyframe on: when it joins, or after a
+frame was skipped because more than 128 KB (~0.4 s) was still unsent; either case asks the encoder
+for a keyframe at once. The iPad hands the compressed frames to `AVSampleBufferDisplayLayer` (it
+decodes on the hardware decoder and shows each frame on arrival) and draws the AR overlay on top,
+using the camera intrinsics sent with the status. Replay sends video too, so two Simulators show
+it. Checked: 3 more tests (encode → frame → decode at 1280×720; a lost frame or a late join waits
+for the next keyframe; a display gets video starting at a keyframe); Simulators: video and overlay
+on the iPad at 22–29 ms from frame to arrival (same Mac, so this is encode + send + decode, without
+Wi-Fi). Not yet measured on the devices.
+
 ---
 
 ## M6 — Hardening and evaluation

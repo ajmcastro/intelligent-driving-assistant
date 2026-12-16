@@ -1,6 +1,7 @@
 import DriveCore
 import Foundation
 import Network
+import os
 
 /// The iPhone's side of the link: advertises itself over Bonjour, accepts displays and sends them
 /// every state update. It never waits for a display: with none connected, `broadcast` does nothing,
@@ -22,7 +23,14 @@ public final class LinkServer: @unchecked Sendable {
     private let port: UInt16?
     private let queue = DispatchQueue(label: "ida.link.server")
     private var listener: NWListener?
-    private var peers: [ObjectIdentifier: (connection: LinkConnection, hello: LinkHello?)] = [:]
+    private var peers: [ObjectIdentifier: Peer] = [:]
+    private struct Peer {
+        var connection: LinkConnection
+        var hello: LinkHello?
+        /// Skip video until a keyframe: just joined, or a frame was skipped for backlog.
+        var needsKeyframe = true
+    }
+    private let keyframeWanted = OSAllocatedUnfairLock(initialState: false)
     private var heartbeat: DispatchSourceTimer?
     private var running = false
     /// A display that sends nothing for this long is dropped (it pings twice a second).
@@ -72,6 +80,31 @@ public final class LinkServer: @unchecked Sendable {
         }
     }
 
+    /// Sends a camera frame to every display that can use it. A display that joined, or fell
+    /// behind and had a frame skipped, gets nothing until the next keyframe (and one is requested).
+    public func broadcast(_ frame: LinkVideoFrame) {
+        queue.async {
+            for (key, p) in self.peers where p.hello != nil {
+                if p.needsKeyframe && !frame.keyframe { continue }
+                if p.connection.videoHasRoom {
+                    p.connection.sendOnQueue(.video(frame))
+                    self.peers[key]?.needsKeyframe = false
+                } else {
+                    self.peers[key]?.needsKeyframe = true
+                    self.keyframeWanted.withLock { $0 = true }
+                }
+            }
+        }
+    }
+
+    /// True once after a display asked for a fresh start; the encoder then forces a keyframe.
+    public func takeKeyframeRequest() -> Bool {
+        keyframeWanted.withLock { w in
+            defer { w = false }
+            return w
+        }
+    }
+
     /// Number of displays connected right now.
     public var displayCount: Int { queue.sync { peers.values.filter { $0.hello != nil }.count } }
 
@@ -116,7 +149,7 @@ public final class LinkServer: @unchecked Sendable {
 
     private func accept(_ nw: NWConnection) {
         let c = LinkConnection(nw, queue: queue) { [weak self] c, event in self?.handle(c, event) }
-        peers[ObjectIdentifier(c)] = (c, nil)
+        peers[ObjectIdentifier(c)] = Peer(connection: c)
         c.start()
     }
 
@@ -127,6 +160,7 @@ public final class LinkServer: @unchecked Sendable {
             c.sendOnQueue(.hello(hello))
         case .message(.hello(let h)):
             peers[key]?.hello = h
+            keyframeWanted.withLock { $0 = true }
             publishDisplays()
         case .message(.ping(let sent)):
             c.sendOnQueue(.pong(sent: sent, answered: HostClock.now()))

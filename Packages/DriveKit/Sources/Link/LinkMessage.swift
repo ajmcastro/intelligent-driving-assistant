@@ -43,10 +43,15 @@ public struct LinkStatus: Codable, Sendable, Equatable {
     public var thermal: ThermalLevel?
     public var battery: Double?
     public var charging: Bool?
+    /// The camera's intrinsics (full-resolution pixels), so the display can draw the AR overlay
+    /// on the video: the overlay only needs the scaling between the two sizes.
+    public var intrinsics: CameraIntrinsics?
 
     public init(carId: String, carName: String, recording: Bool = false, live: Bool = false,
                 speed: Double? = nil, course: Double? = nil, latitude: Double? = nil, longitude: Double? = nil,
-                thermal: ThermalLevel? = nil, battery: Double? = nil, charging: Bool? = nil) {
+                thermal: ThermalLevel? = nil, battery: Double? = nil, charging: Bool? = nil,
+                intrinsics: CameraIntrinsics? = nil) {
+        self.intrinsics = intrinsics
         self.carId = carId
         self.carName = carName
         self.recording = recording
@@ -79,7 +84,7 @@ public struct LinkState: Codable, Sendable, Equatable {
     }
 }
 
-/// Everything sent over the link. Video frames come in the next step.
+/// Everything sent over the link.
 public enum LinkMessage: Sendable, Equatable {
     case hello(LinkHello)
     case state(LinkState)
@@ -87,4 +92,6 @@ public enum LinkMessage: Sendable, Equatable {
     case ping(sent: Double)
     /// Answer to a ping: the ping's time and the answerer's host time when it answered.
     case pong(sent: Double, answered: Double)
+    /// A compressed camera frame (phone → display).
+    case video(LinkVideoFrame)
 }

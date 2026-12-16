@@ -124,11 +124,16 @@ final class ReplayModel {
         if isPlaying, player.rate == 0, atEnd { isPlaying = false }
         if ticks % 30 == 0 { perception.refreshPerf() }
         if detectionSource == .recorded { feedRecorded() }
-        guard detectionSource == .rerun, perception.isReady, let output = videoOutput, let session else { return }
+        let rerun = detectionSource == .rerun && perception.isReady
+        let video = PhoneLink.shared.video
+        guard rerun || video.isActive, let output = videoOutput, let session else { return }
         let itemTime = output.itemTime(forHostTime: CACurrentMediaTime())
         guard output.hasNewPixelBuffer(forItemTime: itemTime),
               let buffer = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil),
               let t = session.hostTime(videoTime: itemTime.seconds) else { return }
+        // The iPad sees replay as if live: stamped now, like the replayed states.
+        video.submit(buffer, t: HostClock.now())
+        guard rerun else { return }
         // Latency in replay is measured from hand-in, not from the (long past) recording time.
         perception.inlet.submit(FrameInput(pixelBuffer: buffer, t: t, arrival: HostClock.now()))
     }
@@ -153,7 +158,7 @@ final class ReplayModel {
             speed: fix.flatMap { $0.speed >= 0 ? $0.speed : nil },
             course: session.heading(at: frame.t).map { $0.trueHeading >= 0 ? $0.trueHeading : $0.magnetic }
                 ?? fix.flatMap { $0.course >= 0 ? $0.course : nil },
-            latitude: fix?.lat, longitude: fix?.lon))
+            latitude: fix?.lat, longitude: fix?.lon, intrinsics: intrinsics))
     }
 
     /// Feeds the saved detections up to the current video time, in order. After a seek it starts

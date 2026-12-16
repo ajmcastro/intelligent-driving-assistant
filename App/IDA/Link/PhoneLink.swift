@@ -21,6 +21,9 @@ final class PhoneLink {
 
     private var server: LinkServer?
     private var seq = 0
+    /// Camera frames → HEVC → iPads. Fed from the camera queue (or the replay), so it isn't on the
+    /// main actor; `nonisolated` lets those threads reach it.
+    nonisolated let video = LinkVideoSender()
 
     /// Starts advertising. Only iPhones send; an iPad is a display (see `DisplayModel`).
     func start() {
@@ -36,6 +39,7 @@ final class PhoneLink {
                 case .displays(let d):
                     self.displays = d
                     self.problem = nil
+                    self.video.configure(server: s, active: !d.isEmpty)
                 case .failed(let why):
                     self.problem = why
                 case .listening:
