@@ -15,6 +15,7 @@ with models trained on a laptop and every alert evaluated on real, labelled driv
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![PyTorch MPS](https://img.shields.io/badge/PyTorch-MPS-EE4C2C?logo=pytorch&logoColor=white)
 ![Status](https://img.shields.io/badge/status-M4%20done%20·%20M5%20next-2EA6A0)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 <img src="docs/images/scene-3d.png" width="820" alt="IDA's 3D scene: a person crossing at a zebra, a car cutting in, a child beside a parent and a dog, with predicted paths and the ego corridor">
 
@@ -182,8 +183,21 @@ models/, data/       git-ignored: exported models, drives, datasets
 
 ## Licences and credits
 
-The code has no licence file yet. Several models and datasets it uses are **non-commercial**: YOLO11
-weights (AGPL-3.0, Ultralytics), BDD100K (UC Berkeley), the Mapillary Traffic Sign Dataset
-(CC BY-NC-SA), ATLAS traffic lights (FZI, CC BY-NC-SA 4.0) and GTSRB (research use). TwinLiteNet
-(MIT) and the PIE annotations (MIT) are permissive. None of the weights or data are in this
-repository; check each licence before any use beyond personal research.
+The code in this repository is released under the [MIT License](LICENSE). The TwinLiteNet model
+definition in `ml/src/ida_ml/third_party/` is MIT too, with its own copyright notice.
+
+That licence covers the code only. The models and datasets it downloads keep their own terms, and
+several are **non-commercial**:
+
+| Used for | Licence |
+|---|---|
+| YOLO11 weights and the Ultralytics library (training scripts only) | AGPL-3.0 |
+| BDD100K (UC Berkeley) | non-commercial |
+| Mapillary Traffic Sign Dataset | CC BY-NC-SA |
+| ATLAS traffic lights (FZI) | CC BY-NC-SA 4.0 |
+| GTSRB | research use |
+| TwinLiteNet weights, PIE annotations | MIT |
+
+None of these weights or datasets are in this repository. Anyone who ships a product built with them
+takes on their terms (AGPL means publishing the source of the whole product). Check each licence
+before any use beyond personal research.

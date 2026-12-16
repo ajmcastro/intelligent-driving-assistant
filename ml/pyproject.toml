@@ -2,6 +2,7 @@
 name = "ida-ml"
 version = "0.1.0"
 description = "ML tooling for the Intelligent Driving Assistant: session loading, datasets, training, Core ML export"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy>=2.0",
