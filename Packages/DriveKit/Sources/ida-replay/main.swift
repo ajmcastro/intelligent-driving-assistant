@@ -41,7 +41,7 @@ let usage = """
           --models <folder> lane model folder (default App/IDA/Models)
           --min-run, --max-gap, --contrast, --band-bars, --band-rows   tuning overrides
       ida-replay eval   [<folder>]                   Run `risk` on every labelled session (default data/sessions)
-                        --replayed: use data/detections/<name> (detect --road) when present; --quiet: failures only
+                        --replayed: use data/detections/<name> (detect --road) when present, real drives only; --quiet: failures only
                                                      and report warning times and false alerts
     """
 

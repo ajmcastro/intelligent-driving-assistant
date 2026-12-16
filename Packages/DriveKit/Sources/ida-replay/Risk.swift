@@ -111,9 +111,11 @@ func runEval(_ args: [String]) throws {
         let session = try RecordedSession(folder: url)
         var (frames, _) = try detectionsFor(session, args: [])
         // --replayed: detections and road reads from `ida-replay detect --road` (data/detections/<name>)
-        // when present, as for `risk --detections … --road …`.
+        // when present, as for `risk --detections … --road …`. Not for synthetic drives: the sign and
+        // light models read their drawings unreliably (a drawn crossing sign at 0.4 in one render, 0.9
+        // in another), and they are there to test the rules.
         var road: [RoadFrame]?
-        if args.contains("--replayed") {
+        if args.contains("--replayed"), !session.meta.synthetic {
             let dir = root.deletingLastPathComponent().appending(path: "detections/\(url.lastPathComponent)")
             let replayed = try JSONLines.readIfPresent(DetectionFrame.self, from: dir.appending(path: SessionLayout.detections))
             if !replayed.isEmpty { frames = replayed }

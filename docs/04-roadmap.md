@@ -167,6 +167,12 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   before the junction's light was in view (it was green). STOP signs now remind from 45 m, and green
   readings outnumbering red 2:1 count as a green junction. False 6 → 3 of 20, real 6/6. Left: STOP
   signs at red lights, which the labels count both ways (2 real, 1 false).
+  Synthetic drives under `--replayed` (16 Dec): the three that failed there (road-rules red light, town
+  crossing ×2; all pass on recorded road) failed because the models read the drawings poorly: the drawn
+  crossing sign scored 0.36–0.42 in two renders and 0.82–0.92 in a third, the drawn red light detector
+  0.26–0.30, then state 0.38. Refreshing their 9 Dec model reads (old-style scores) changed nothing.
+  `--replayed` now keeps the recorded detections and road for synthetic sessions (`meta.synthetic`),
+  which test the rules: 80/95 (was 77), real drives unchanged.
   Red light and STOP (16 Dec, all five drives): red-light false alarms 4 → 2 of 10, STOP 5 → 4 of 27,
   real ones all kept (6/6, 11/11); `--heat serious` unchanged. Red: the two night ones (10 Dec 487 s
   and 1098 s) were blurred tail lights of the car ahead and a round red sign in our headlights, read
