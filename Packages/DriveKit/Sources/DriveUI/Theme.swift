@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Severity levels shared by every alert, overlay and 3D highlight (docs/09-ui-ux.md §9.2).
-public enum Severity: Int, Sendable, CaseIterable, Comparable {
+public enum Severity: Int, Sendable, CaseIterable, Comparable, Codable {
     case neutral, info, ok, caution, warning, critical
 
     public static func < (a: Severity, b: Severity) -> Bool { a.rawValue < b.rawValue }

@@ -91,13 +91,19 @@ uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: l
   scene and `RoadSceneView`, the 3D chase view, with M4 predicted-path arrows from `RoadScene.predictedPath`;
   `IDA_RENDER_DIR=<dir> swift test --filter RenderSnapshot` renders it to a PNG offscreen; `CarModel` loads a bought car model
   from `App/IDA/CarModels/car-<id>.usdz` when present, made by `tools/blender/export_car.py`, see
-  `models/README.md`; otherwise `StylisedCar` builds one). CLIs `ida-replay`, `ida-anonymize` are macOS.
+  `models/README.md`; otherwise `StylisedCar` builds one), `Link` (M5: iPhone→iPad over Bonjour
+  `_ida-drive._tcp` + TCP, messages framed as type·length·payload, `LinkServer` on the phone,
+  `LinkClient` on the iPad with ping/pong clock estimate and reconnect). CLIs `ida-replay`, `ida-anonymize` are macOS.
 - The app's `PerceptionModel` (`App/IDA/Perception/`) wraps the engine for SwiftUI; the camera queue
   feeds it through the lock-protected `PerceptionInlet`. The detector is bundled from the git-ignored
   `App/IDA/Models/IDAObjectDetector.mlpackage` (Xcode compiles it); without it the app shows "No detector".
   `DriveModel` runs `DrivePipeline` on each detection result (ego from GPS speed + the lock-protected
   `MotionHistory`) and maps it to `RoadScene`/`AlertPresentation`; `AlertSounder` plays tones and the
   pt-PT voice. While recording, the recorder logs `tracks.jsonl` and `alerts.jsonl`.
+  `PhoneLink.shared` (App/IDA/Link) advertises from launch on iPhones and publishes each pipeline result,
+  live or replayed; `DisplayModel`/`DisplayView` are the iPad screen. `NSBonjourServices` is in
+  `App/Config/Info.plist` (merged with the generated one: arrays can't be `INFOPLIST_KEY_*`). Two
+  Simulators (iPhone + iPad) find each other: replay a demo drive on the iPhone to drive the iPad.
 - `App/IDA.xcodeproj` is a hand-written project (no XcodeGen) whose `IDA/` folder is a synchronised
   group: new Swift files there are picked up automatically. Package targets must be added to the
   pbxproj by hand. Info.plist keys are `INFOPLIST_KEY_*` build settings. The "Stamp build" script phase

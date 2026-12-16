@@ -1,6 +1,7 @@
 import AVFoundation
 import DriveCore
 import DriveUI
+import Link
 import MapKit
 import Perception
 import Replay
@@ -146,6 +147,13 @@ final class ReplayModel {
                                    fallbackPitch: drive.car.pitch, daylight: session.isDay(at: frame.t))
         let roll = session.motion(at: frame.t).map { Geometry.roll(deviceGravity: $0.gravity) } ?? drive.car.roll
         drive.process(frame, road: road, ego: ego, roll: roll, intrinsics: intrinsics, sound: isPlaying)
+        let fix = session.location(at: frame.t)
+        PhoneLink.shared.publish(t: HostClock.now(), drive: drive, status: LinkStatus(
+            carId: drive.car.id, carName: drive.car.name,
+            speed: fix.flatMap { $0.speed >= 0 ? $0.speed : nil },
+            course: session.heading(at: frame.t).map { $0.trueHeading >= 0 ? $0.trueHeading : $0.magnetic }
+                ?? fix.flatMap { $0.course >= 0 ? $0.course : nil },
+            latitude: fix?.lat, longitude: fix?.lon))
     }
 
     /// Feeds the saved detections up to the current video time, in order. After a seek it starts

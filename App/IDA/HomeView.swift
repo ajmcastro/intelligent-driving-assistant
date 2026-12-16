@@ -8,6 +8,8 @@ struct HomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.driveTheme) private var theme
     @State private var showRecorder = false
+    @State private var showDisplay = false
+    private var link: PhoneLink { PhoneLink.shared }
     @State private var path = NavigationPath()
 
     enum Route: Hashable {
@@ -53,6 +55,9 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $showRecorder) {
             RecorderView()
         }
+        .fullScreenCover(isPresented: $showDisplay) {
+            DisplayView()
+        }
         .alert("Something went wrong", isPresented: .init(
             get: { app.lastError != nil }, set: { if !$0 { app.lastError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -76,7 +81,7 @@ struct HomeView: View {
         ZStack(alignment: .topLeading) {
             // SwiftUI keeps this screen alive under a full-screen cover or a pushed page, and
             // RealityKit would go on drawing the hidden car: heat for nothing during a drive.
-            if showRecorder || !path.isEmpty {
+            if showRecorder || showDisplay || !path.isEmpty {
                 Color.clear
             } else {
                 CarSceneView(profile: app.selectedCar, viewpoint: .hero, showPhone: false, autoRotate: true)
@@ -106,6 +111,19 @@ struct HomeView: View {
             Spacer(minLength: 0)
             carPicker
             calibrationStatus
+
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                Button {
+                    showDisplay = true
+                } label: {
+                    Label("Show the iPhone's drive", systemImage: "ipad.landscape")
+                        .font(DriveFont.value(19))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(theme.accent)
+            }
 
             Button {
                 showRecorder = true
@@ -158,6 +176,9 @@ struct HomeView: View {
         let car = app.selectedCar
         return HStack(spacing: 8) {
             StatusChip(String(format: "Camera %.2f m", car.cameraHeight), systemImage: "arrow.up.and.down")
+            if !link.displays.isEmpty {
+                StatusChip(link.displays.map(\.device).joined(separator: ", "), systemImage: "ipad.landscape", severity: .ok)
+            }
             if car.isCalibrated {
                 StatusChip("Pitch \(DriveFormat.degrees(car.pitch))", systemImage: "checkmark.seal.fill", severity: .ok)
             } else {

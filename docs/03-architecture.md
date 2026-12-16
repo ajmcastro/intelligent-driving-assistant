@@ -23,6 +23,7 @@ intelligent-driving-assistant/
 │       ├── Anonymizer/        # face + plate blurring
 │       ├── DriveUI/           # design system, HUD, AR overlays, alert pill, edge glow
 │       ├── Scene3D/           # RealityKit 3D chase view, car models
+│       ├── Link/              # iPhone → iPad: Bonjour, framed TCP messages, clock estimate, reconnect
 │       ├── ida-replay/        # macOS CLI: detect, risk, eval, demo, check, …
 │       └── ida-anonymize/     # macOS CLI
 ├── ml/                        # Python (uv): session reader, training, Core ML export, labelling tool
@@ -33,7 +34,8 @@ intelligent-driving-assistant/
 
 The app target only wires things together and shows screens. Everything testable lives in
 `DriveKit`, so the Mac runs the same perception and risk code on recorded drives as the phone does
-live. The iPhone → iPad stream (M5) and the OBD client (M7) are not built yet.
+live. The iPhone → iPad link (M5) sends each pipeline result to the iPad; the OBD client (M7) is not
+built yet.
 
 ## 3.2 Data flow
 

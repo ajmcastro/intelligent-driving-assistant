@@ -716,6 +716,24 @@ Gaps carried forward (checks in the [device test backlog](#device-test-backlog))
 - iPad end-to-end latency < 250 ms; reconnects in < 5 s after a drop.
 - A full drive needs no touch on either device.
 
+**Progress**
+
+*Link and display (16 Dec 2026).* New `Link` module in DriveKit. The iPhone advertises
+`_ida-drive._tcp` over Bonjour from launch (peer-to-peer Wi-Fi allowed, so no router is needed) and
+the iPad's "Show the iPhone's drive" screen finds it and connects. Messages are framed over TCP
+(type byte, length, payload): hello, a state update per pipeline step (`RoadScene` + alert + phone
+status as JSON, ~3 KB), and ping/pong twice a second. The ping/pong estimates the phone's clock the
+way NTP does (shortest round trip wins), so the iPad shows how old each state is: the camera
+frame's host time on the phone → arrival on the iPad. With no data for 2.5 s the iPad drops the
+link and reconnects; state updates are skipped (never queued) when the network falls behind. The
+phone never waits for the iPad. Display layout follows §9.4 (HUD · 3D scene · video and map ·
+alert rail with recent alerts); the video panel is a placeholder until the video step.
+Checked: 8 tests over loopback (framing split and joined, corrupt streams, clock estimate, a display
+receiving 20 states in order, reconnect after the phone restarts in 0.5 s); two Simulators (iPhone
+replaying a demo drive, iPad showing scene, speed limit and the speeding alert, then the iPhone app
+killed and relaunched: the iPad showed "reconnecting" and came back by itself). Not yet measured
+on the devices: latency and reconnect time over peer-to-peer Wi-Fi.
+
 ---
 
 ## M6 — Hardening and evaluation

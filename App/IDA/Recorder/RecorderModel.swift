@@ -3,6 +3,7 @@ import AVFoundation
 import Capture
 import DriveCore
 import Foundation
+import Link
 import Observation
 import os
 import Perception
@@ -228,10 +229,20 @@ final class RecorderModel {
         let ego = EgoEstimator.ego(at: frame.t, location: location, recentMotion: motionHistory.recent(until: frame.t),
                                    fallbackPitch: drive.car.pitch, daylight: daylight.withLock { $0.isDay })
         let out = drive.process(frame, road: road, ego: ego, roll: roll, intrinsics: k)
+        PhoneLink.shared.publish(t: frame.t, drive: drive, status: linkStatus)
         if let recorder = active.current {
             recorder.log(TracksFrame(out.snapshot), stream: SessionLayout.tracks)
             for e in out.events { recorder.log(e, stream: SessionLayout.alerts) }
         }
+    }
+
+    /// Phone and drive status for the iPad's HUD.
+    private var linkStatus: LinkStatus {
+        LinkStatus(carId: drive.car.id, carName: drive.car.name, recording: isRecording, live: true,
+                   speed: location.map(\.speed).flatMap { $0 >= 0 ? $0 : nil },
+                   course: headingDegrees ?? location.flatMap { $0.course >= 0 ? $0.course : nil },
+                   latitude: location?.lat, longitude: location?.lon, thermal: thermal,
+                   battery: battery.level >= 0 ? battery.level : nil, charging: battery.level >= 0 ? battery.charging : nil)
     }
 
     private func startTimer() {

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// What an alert shows on screen. Built by the app from the alert engine's state.
-public struct AlertPresentation: Sendable, Equatable, Identifiable {
-    public enum Side: Sendable, Equatable {
+public struct AlertPresentation: Sendable, Equatable, Identifiable, Codable {
+    public enum Side: String, Sendable, Equatable, Codable {
         case left, centre, right
 
         /// Screen edge that glows: centre hazards light the bottom edge.

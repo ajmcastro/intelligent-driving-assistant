@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "Risk", targets: ["Risk"]),
         .library(name: "DriveUI", targets: ["DriveUI"]),
         .library(name: "Scene3D", targets: ["Scene3D"]),
+        .library(name: "Link", targets: ["Link"]),
         .executable(name: "ida-replay", targets: ["ida-replay"]),
         .executable(name: "ida-anonymize", targets: ["ida-anonymize"]),
     ],
@@ -48,6 +49,8 @@ let package = Package(
         .target(name: "DriveUI", dependencies: ["DriveCore"]),
         // RealityKit 3D content.
         .target(name: "Scene3D", dependencies: ["DriveCore", "DriveUI"]),
+        // iPhone → iPad link (M5): Bonjour discovery, framed messages over TCP, reconnects.
+        .target(name: "Link", dependencies: ["DriveCore", "DriveUI"]),
 
         .executableTarget(name: "ida-replay", dependencies: ["DriveCore", "Replay", "Recording", "Perception",
                                                           "Tracking", "WorldModel", "Risk"]),
@@ -60,6 +63,7 @@ let package = Package(
         .testTarget(name: "TrackingTests", dependencies: ["DriveCore", "Tracking"]),
         .testTarget(name: "RiskTests", dependencies: ["DriveCore", "Tracking", "WorldModel", "Risk", "Replay"]),
         .testTarget(name: "Scene3DTests", dependencies: ["DriveCore", "DriveUI", "Scene3D"]),
+        .testTarget(name: "LinkTests", dependencies: ["DriveCore", "DriveUI", "Link"]),
     ],
     swiftLanguageModes: [.v6]
 )
