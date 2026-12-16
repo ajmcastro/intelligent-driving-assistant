@@ -85,4 +85,27 @@ struct PedestrianTests {
         WorldModel.markRiders(&apart)
         #expect(apart[0].riding == nil && apart[0].isPedestrian)
     }
+
+    func waiting(_ o: WorldObject, crossingAt near: Double? = 25, speed: Double = 11, accel: Double = 0) -> [Hazard] {
+        let w = WorldSnapshot(t: 0, ego: EgoState(t: 0, speed: speed, yawRate: 0, pitch: 0.03, accel: accel),
+                              path: EgoPath(curvature: 0, halfWidth: 1.2), objects: [o], leadID: nil,
+                              markings: near.map { [crossing(near: $0)] } ?? [])
+        return RiskRules().evaluate(w, car: .cx5).filter { $0.kind == .pedestrianWaiting }
+    }
+
+    /// Someone standing at the kerb of a zebra crossing we reach within 4 s without slowing: a Caution.
+    @Test func waitingAtAZebraWhileWeDontSlow() throws {
+        let standing = person(lateral: 3.8, rate: 0, distance: 27)
+        let h = try #require(waiting(standing).first)
+        #expect(h.level == .caution)
+        #expect(HazardKind.pedestrianWaiting.text == "Peão na passadeira")
+        #expect(waiting(standing, crossingAt: nil).isEmpty)  // no crossing
+        #expect(waiting(person(lateral: 3.8, rate: 0, distance: 54), crossingAt: 52).isEmpty)  // over 4 s away
+        #expect(waiting(standing, accel: -1.5).isEmpty)  // already braking for them
+        #expect(waiting(standing, speed: 3).isEmpty)  // crawling up to it
+        #expect(waiting(person(lateral: 6, rate: 0, distance: 27)).isEmpty)  // back from the kerb
+        #expect(waiting(person(lateral: 3.8, rate: 1.2, distance: 27)).isEmpty)  // walking away
+        #expect(waiting(person(lateral: 3.8, rate: 0, distance: 40)).isEmpty)  // further down the street
+        #expect(waiting(person(lateral: 3.8, rate: 0, distance: 10), crossingAt: 10).isEmpty)  // 0.7 s: too late
+    }
 }

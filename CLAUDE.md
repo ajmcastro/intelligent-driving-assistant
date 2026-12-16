@@ -83,7 +83,7 @@ uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: l
   proportions, a taller person beside them, height against the people around), `Risk` (M2: `RiskRules` → `AlertEngine` with
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
-  light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians`, cyclist-passing (1.5 m) and animal-on-road rules in `RiskRules.cyclists`/`animals` (pedestrians need a crossing nearby
+  light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians` (and a waiting-at-a-zebra caution in `RiskRules.waiting`), cyclist-passing (1.5 m) and animal-on-road rules in `RiskRules.cyclists`/`animals` (pedestrians need a crossing nearby
   unless someone steps out fast at the kerb; children count from further out and warn earlier); `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
   (design system, HUD components, `DetectionOverlay`, `WorldOverlay` AR v2, `AlertPill`, `EdgeGlow`,
   `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk), `Scene3D` (RealityKit car/phone

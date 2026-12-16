@@ -509,8 +509,8 @@ recorded and with model-read road. DTLD could still be added to the training dat
      35 → 12 km/h; a red light, stopping) and an alert would only nag, so `ida-replay eval` now leaves
      a missed pedestrian warning out when speed fell ≥ 2 m/s over the 3 s before the entry or was
      under 2 m/s (`LabelEvaluator.yielding`). Left: 0 of 1 (894 s, a crowd at a crossing; the person
-     was first detected as they stepped in). Not done: a "someone at the kerb of a zebra while we
-     don't slow" caution; none of these drives has that case.
+     was first detected as they stepped in). "Someone at the kerb of a zebra while we don't slow": done
+     16 Dec, see below.
    - Cut-ins, rule unchanged. The 4 misses merged 25–30 m ahead at about our speed and became the
      car we followed at 1.1–2.2 s, with no headway or collision alert afterwards: no danger. Catching
      them needs a 3 s horizon and 30–35 m range, which raised the labelled false cut-ins from 4 to
@@ -617,6 +617,15 @@ recorded and with model-read road. DTLD could still be added to the training dat
    on video at ≥ 10 frames a second.
    Decision (15 Dec): turn signals stay with the amber reader at 16 / 25 (64 %); the ≥ 80 % check is left
    open. No alert uses turn signals yet (the cut-in rule doesn't need them).
+   Waiting at a zebra crossing (16 Dec): `pedestrian_waiting` caution ("Peão na passadeira") for someone
+   on foot standing at the kerb of a zebra crossing (near side 0.5–4.5 m from our path's middle, within 3 m
+   of the crossing's ends, not walking in nor away) that we would reach in 1–4 s at ≥ 15 km/h without
+   braking. Someone walking in still gets "Peão a atravessar" instead. The synthetic `pedestrian` scenario
+   now expects it ≥ 2.5 s before the bumper reaches the crossing: 3.3 s (2.8 s on a hot phone; the
+   stripes are found about 35 m ahead, which sets how early it can be). On the five drives (2.5 h) it
+   fires twice: a woman at the kerb by a crossing (plausible) and someone walking along the pavement near
+   faint stripes (doubtful); the labelled windows are unchanged. Without the 1 s minimum it also fired
+   0.3–0.8 s before three crossings, once at a light green for us. Not checked on a real case yet.
 
 **Done when**
 - Crossing-intent: on labelled clips, warns ≥ 1 s before the pedestrian enters the lane in ≥ 80 % of

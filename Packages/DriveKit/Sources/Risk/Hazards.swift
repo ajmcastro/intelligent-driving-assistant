@@ -55,6 +55,9 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
     case cutIn = "cut_in"
     /// A pedestrian walking towards our path, who would be in it when we get there (M4).
     case pedestrianEntering = "pedestrian"
+    /// Someone standing at the kerb of a zebra crossing we are about to reach without slowing (M4):
+    /// in Portugal they may step out and we must let them cross.
+    case pedestrianWaiting = "pedestrian_waiting"
     /// A cyclist ahead going our way that we are closing on and would pass with less than 1.5 m
     /// to spare (the legal minimum when overtaking a cyclist in Portugal) (M4).
     case cyclistAhead = "cyclist"
@@ -75,6 +78,7 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .laneDeparture: "Saída de faixa"
         case .cutIn: "Carro a entrar"
         case .pedestrianEntering: "Peão a atravessar"
+        case .pedestrianWaiting: "Peão na passadeira"
         case .cyclistAhead: "Ciclista: 1,5 m"
         case .animalOnRoad: "Animal na estrada"
         }
@@ -94,6 +98,7 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .laneDeparture: "Lane departure"
         case .cutIn: "Vehicle cutting in"
         case .pedestrianEntering: "Pedestrian entering the road"
+        case .pedestrianWaiting: "Pedestrian waiting at a zebra crossing"
         case .cyclistAhead: "Cyclist ahead: pass with 1.5 m"
         case .animalOnRoad: "Animal on the road"
         }
@@ -261,6 +266,20 @@ public struct RiskRules: Sendable {
         public var childOffCrossingRate = 0.9
         public var childSlack = 1.0
         public var childWarnTime = 2.5
+        /// Someone waiting at a zebra crossing (M4): on foot, near side `movingGap`–`waitMaxGap` m from
+        /// our path's middle, within `waitCrossingReach` m of the crossing's ends (range), not walking
+        /// in (slower than `pedRate`) nor clearly away (`waitAway` m/s), while we would reach the
+        /// crossing within `waitHorizon` s at `waitMinSpeed` m/s or more and aren't braking
+        /// (`waitBraking` m/s²): a Caution. Someone walking in is `pedestrianEntering`'s.
+        public var waitMaxGap = 4.5
+        public var waitCrossingReach = 3.0
+        public var waitAway = 0.5
+        public var waitHorizon = 4.0
+        /// Under this (s) from the crossing it is too late to be of use: on the five drives to 15 Dec,
+        /// 3 of the 5 moments came 0.3–0.8 s before the crossing (one at a light that was green for us).
+        public var waitMinTime = 1.0
+        public var waitMinSpeed = 4.2
+        public var waitBraking = 1.0
         /// Cyclists (M4): a bicycle with someone on it (a riding person's box on it: parked bikes
         /// have none), going our way (taken as at least `cycMinOwnSpeed` m/s), that we close on at
         /// `cycMinClosing` m/s or more and would reach within `cycHorizon` s, no further than
@@ -385,7 +404,9 @@ public struct RiskRules: Sendable {
         }
 
         out += cutIns(w, car: car)
-        out += pedestrians(w, car: car)
+        let entering = pedestrians(w, car: car)
+        out += entering
+        out += waiting(w, car: car).filter { h in !entering.contains { $0.objectID == h.objectID } }
         out += cyclists(w, car: car)
         out += animals(w, car: car)
 
@@ -488,6 +509,36 @@ public struct RiskRules: Sendable {
             out.append(Hazard(kind: .pedestrianEntering, level: reach < (child ? c.childWarnTime : c.pedWarnTime) ? .warning : .caution,
                               objectID: o.id, cls: o.cls, distance: bumperGap, ttc: reach, side: o.side, value: inward,
                               child: child ? true : nil))
+        }
+        return out
+    }
+
+    /// People waiting at the kerb of a zebra crossing we are about to reach (see `waitMaxGap`).
+    func waiting(_ w: WorldSnapshot, car: CarProfile) -> [Hazard] {
+        let c = config, speed = w.ego.speed ?? 0
+        guard speed >= c.waitMinSpeed, abs(w.ego.yawRate) < c.pedMaxTurnRate else { return [] }
+        if let a = w.ego.accel, -a >= c.waitBraking { return [] }
+        let crossings = w.markings.filter { m in
+            m.kind == .crossing && m.near > car.cameraBehindBumper
+                && (m.near - car.cameraBehindBumper) / speed <= c.waitHorizon
+                && (m.near - car.cameraBehindBumper) / speed >= c.waitMinTime
+        }
+        guard !crossings.isEmpty else { return [] }
+        var out: [Hazard] = []
+        for o in w.objects where o.isPedestrian && !o.coasting && (o.age ?? 0) >= c.pedMinAge
+            && o.distanceStd / o.distance < c.maxRelStd {
+            guard let m = crossings.first(where: {
+                o.distance > $0.near - c.waitCrossingReach && o.distance < ($0.far ?? $0.near) + c.waitCrossingReach
+            }) else { continue }
+            let gap = WorldModel.pathGap(o, path: w.path)
+            guard gap >= c.movingGap, gap < c.waitMaxGap else { continue }
+            let side: Double = o.lateral < w.path.centre(at: o.distance) ? -1 : 1
+            let inward = -side * ((o.lateralRate ?? 0) + w.ego.yawRate * o.distance)
+            guard inward < c.pedRate, inward > -c.waitAway else { continue }
+            let bumperGap = max(0.1, m.near - car.cameraBehindBumper)
+            out.append(Hazard(kind: .pedestrianWaiting, level: .caution, objectID: o.id, cls: o.cls,
+                              distance: bumperGap, ttc: bumperGap / speed, side: o.side, value: gap,
+                              child: o.child == true ? true : nil))
         }
         return out
     }

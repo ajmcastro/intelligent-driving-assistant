@@ -329,11 +329,14 @@ public struct DemoSessionBuilder: Sendable {
         if scenarioName == Scenario.pedestrian.rawValue, let p = pedestrian {
             // Their near side (25 cm from their middle) reaches our car's side.
             let enters = p.walkStart + (abs(p.x) - 0.25 - car.width / 2) / abs(p.speed)
+            let atCrossing = ((crossings.first?.s ?? p.s) - car.cameraBehindBumper) / egoSpeed
             return SessionLabels(scenario: scenarioName, expectations: [
                 .init(shouldWarn: true, kinds: ["pedestrian"], eventTime: enters, lead: 1,
                       note: "Person crosses from the right kerb from \(String(format: "%.1f", p.walkStart)) s, in front of the car \(String(format: "%.1f", enters)) s in."),
                 .init(shouldWarn: false, kinds: ["pedestrian"], to: p.walkStart,
                       note: "Standing at the kerb: no alert."),
+                .init(shouldWarn: true, kinds: ["pedestrian_waiting"], eventTime: atCrossing, lead: 2.5,
+                      note: "Waiting at the kerb of the zebra crossing while we keep 40 km/h: a caution in time to slow (bumper at the crossing \(String(format: "%.1f", atCrossing)) s in)."),
             ])
         }
         if scenarioName == Scenario.cyclist.rawValue, roadUsers.count == 2 {
