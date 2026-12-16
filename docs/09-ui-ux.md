@@ -115,6 +115,8 @@ replay 5 s before it.
   Other audio is ducked meanwhile. Stereo panning by side where supported (not yet).
 - **Mute** silences everything except Critical, for the current drive only. The recorder warns when
   the media volume is below 30 % (an app can't set it). The iPad never sounds.
+- **Automatic start**: the recorder's Auto button; a chip says what it waits for (mount, charger,
+  driving off) and counts down when parked. The trip summary opens when it stops.
 - **Day/night**: the phone switches theme from the camera's exposure; the iPad follows the phone.
 - **Smooth in, firm out**: alerts animate in fast (< 100 ms) and leave gently, never flicker.
 

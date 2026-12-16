@@ -78,6 +78,10 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
 - [ ] Recorder panel swap: rebuilding the camera preview on each swap froze the camera and the app for
   about 10 s (four 9 s gaps on 12 Dec). The camera and 3D views are now created once and only moved;
   check that swapping while recording leaves no gap (`ida-replay check`).
+- [ ] M5 on the devices: iPad latency (< 250 ms) and reconnect (< 5 s) over peer-to-peer Wi-Fi; alert
+  voice loud enough over road noise; trip summary after a real drive; automatic start and stop on a
+  drive with no touch (does the car cut USB power with the ignition? does GPS read 0, not −1, when
+  standing?); the "Start drive" shortcut from a Bluetooth automation.
 
 - [ ] M0: 30-minute drive records with no dropped frames and no thermal shutdown (`ida-replay check`).
   17 and 21 min: no drops, but thermal state "serious" from about 10 min. 41 min (12 Dec): 7 camera drops,
@@ -777,6 +781,26 @@ before the moment. `ida-replay summary <session>` prints the same. Checked: 4 te
 against speed × time, recorded alerts preferred over a rerun, escalation kept, episodes); the 15 Dec
 drive (23 min, 11.5 km) summarised in about 2 s in the Simulator, with 13 key moments (12 Warnings, 1 hard braking) in 12 episodes;
 the summary opening after a Simulator recording. Not yet tried on the phone after a real drive.
+
+*Automatic start (16 Dec 2026).* `AutoRecorder` (DriveCore) decides once a second from GPS speed,
+camera pitch/roll from gravity and the charging state. On the mount = landscape with the camera
+within 25° of level and 20° of upright, and charging. Starts after 3 s on the mount above 10 km/h.
+Stops after 3 min standing (below 2 km/h), after 15 s standing with the charger cut (the ignition
+cuts USB power in most cars), or 10 s off the mount while slow; losing power while moving or GPS in
+a tunnel doesn't stop it. A recording the driver stops by hand doesn't restart until the car has
+stood still. The recorder's new Auto button (kept between launches) turns it on; while on, the
+screen doesn't lock and a chip says what it waits for, or "stops in 2:41 if parked". When it stops,
+the trip summary opens; driving off again closes it and starts a new recording. iOS doesn't let an
+app use the camera from the background, so IDA has to be open: the new "Start drive" action in
+Shortcuts opens it straight into the recorder with Auto on (iPhone) or into the drive display
+(iPad), for an automation such as "when the iPhone connects to the car's Bluetooth", set to run
+without asking. The iPad also has "Open it when IDA starts". Checked: 7 tests (red light, parking,
+ignition off, loose cable, phone in a pocket, tunnel, manual stop); in the Simulator with a simulated
+GPS route: recording started 3 s after reaching 50 km/h, the countdown showed when the car stood,
+and it stopped after 3 min and showed the trip summary; the iPad opened the display at launch and
+connected. Fixed on the way: the trip summary's average speed counted GPS jumps while standing.
+Not yet tried: the shortcut itself (Shortcuts can't be driven from the command line) and anything on
+the devices.
 
 ---
 

@@ -9,6 +9,11 @@ struct HomeView: View {
     @Environment(\.driveTheme) private var theme
     @State private var showRecorder = false
     @State private var showDisplay = false
+    /// The recorder was opened by the "Start drive" shortcut: automatic start on.
+    @State private var recorderAuto = false
+    /// iPad: open the drive display at launch, so the iPad needs no touch either.
+    @AppStorage("autoDisplay") private var autoDisplay = false
+    private var router: LaunchRouter { LaunchRouter.shared }
     private var link: PhoneLink { PhoneLink.shared }
     @State private var path = NavigationPath()
 
@@ -52,9 +57,14 @@ struct HomeView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showRecorder) {
-            RecorderView()
+        .fullScreenCover(isPresented: $showRecorder, onDismiss: { recorderAuto = false }) {
+            RecorderView(autoArmed: recorderAuto ? true : nil)
         }
+        .onAppear {
+            if UIDevice.current.userInterfaceIdiom == .pad, autoDisplay { showDisplay = true }
+            openDriveIfAsked()
+        }
+        .onChange(of: router.openDrive) { openDriveIfAsked() }
         .fullScreenCover(isPresented: $showDisplay) {
             DisplayView()
         }
@@ -63,6 +73,18 @@ struct HomeView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(app.lastError ?? "")
+        }
+    }
+
+    /// The "Start drive" shortcut ran: the drive screen for this device.
+    private func openDriveIfAsked() {
+        guard router.openDrive else { return }
+        router.openDrive = false
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            showDisplay = true
+        } else if !showRecorder {
+            recorderAuto = true
+            showRecorder = true
         }
     }
 
@@ -123,6 +145,10 @@ struct HomeView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .tint(theme.accent)
+                Toggle("Open it when IDA starts", isOn: $autoDisplay)
+                    .font(DriveFont.label(13))
+                    .foregroundStyle(theme.textSecondary)
+                    .tint(theme.accent)
             }
 
             Button {

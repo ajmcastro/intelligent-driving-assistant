@@ -43,7 +43,7 @@ App (thin SwiftUI shell over DriveKit). Run from `App/`:
 xcodebuild -project IDA.xcodeproj -scheme IDA -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' -derivedDataPath ../.build/DerivedData build
 ```
 
-Also used: `iPad Pro 11-inch (M5)`. Install/launch with `xcrun simctl install <udid> ../.build/DerivedData/Build/Products/Release-iphonesimulator/IDA.app` and `xcrun simctl launch --terminate-running-process <udid> dev.local.ida` (bundle id is `$(IDA_BUNDLE_PREFIX).ida`, so it differs once `Signing.local.xcconfig` exists: launching `dev.local.ida` then opens an old build). Add `-fake-camera` (and `-fake-hot` for a hot phone, `-fake-day` for day colours) to the launch to see the recorder as on a phone (no picture; recording cycles a sample alert through the four levels) and check its layout. The Simulator has no camera and no motion: use Sessions → "Demo drive" (pick a scenario) to exercise replay; the synthetic video has no real objects, so choose Detections → "Recorded" to see tracking, alerts and the 3D view.
+Also used: `iPad Pro 11-inch (M5)`. Install/launch with `xcrun simctl install <udid> ../.build/DerivedData/Build/Products/Release-iphonesimulator/IDA.app` and `xcrun simctl launch --terminate-running-process <udid> dev.local.ida` (bundle id is `$(IDA_BUNDLE_PREFIX).ida`, so it differs once `Signing.local.xcconfig` exists: launching `dev.local.ida` then opens an old build). Add `-fake-camera` (and `-fake-hot` for a hot phone, `-fake-day` for day colours) to the launch to see the recorder as on a phone (no picture; recording cycles a sample alert through the four levels) and check its layout. The Simulator has no camera and no motion: use Sessions → "Demo drive" (pick a scenario) to exercise replay; the synthetic video has no real objects, so choose Detections → "Recorded" to see tracking, alerts and the 3D view. To try automatic start, turn Auto on in the recorder and drive a simulated route: `xcrun simctl location <udid> start --speed=14 38.7369,-9.1427 38.7468,-9.1460` (then `--speed=0.2` for standing, `clear` when done). `App/IDA/Launch/StartDriveIntent.swift` is the "Start drive" Shortcuts action.
 
 Python (`ml/`, uv, Python 3.12):
 
@@ -69,7 +69,7 @@ uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: l
 ## Architecture
 
 - `Packages/DriveKit` holds everything testable. Modules: `DriveCore` (types, clock, geometry, session
-  format, car profiles), `Capture` (camera/location/motion/heading/device sources, iOS only where
+  format, car profiles, M5 `AutoRecorder` = automatic start/stop rule), `Capture` (camera/location/motion/heading/device sources, iOS only where
   needed), `Recording` (HEVC writer + JSONL logs), `Replay` (session reader, `DemoSessionBuilder`,
   checks), `Perception` (M1: `Detector` = Core ML via Vision, `PerceptionEngine` = latest-frame-only
   pipeline shared by live and replay, `PerfMeter`, `DetectionComparison`; M3: `RoadReader` = lanes,

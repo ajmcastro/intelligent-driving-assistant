@@ -128,7 +128,7 @@ public struct TripSummary: Sendable {
 
         // Distance, speeds, route from GPS.
         let fixes = session.locations.filter { $0.hAcc >= 0 && $0.hAcc <= maxAccuracy }
-        var distance = 0.0, moving = 0.0, maxSpeed: Double?
+        var distance = 0.0, moving = 0.0, movingDistance = 0.0, maxSpeed: Double?
         var route: [(lat: Double, lon: Double)] = []
         for (i, f) in fixes.enumerated() {
             if f.speed >= 0 { maxSpeed = max(maxSpeed ?? 0, f.speed) }
@@ -139,7 +139,12 @@ public struct TripSummary: Sendable {
                 // A jump faster than 70 m/s (250 km/h) is a bad fix, not driving.
                 if dt > 0, step / dt < 70 {
                     distance += step
-                    if max(p.speed, f.speed) > 5 / 3.6 { moving += dt }
+                    // The average uses only steps while moving: a fix jumping about while the car
+                    // stands would otherwise add distance without time.
+                    if max(p.speed, f.speed) > 5 / 3.6 {
+                        moving += dt
+                        movingDistance += step
+                    }
                 }
             }
             if let last = route.last, Geo.metres(last.lat, last.lon, f.lat, f.lon) < 10, i != fixes.count - 1 { continue }
@@ -176,9 +181,10 @@ public struct TripSummary: Sendable {
         }
         moments.sort { $0.t < $1.t }
 
-        let duration = session.meta.duration ?? ((session.endTime ?? 0) - (session.startTime ?? 0))
+        var duration = session.meta.duration ?? ((session.endTime ?? 0) - (session.startTime ?? 0))
+        if duration <= 0, let a = session.locations.first, let b = session.locations.last { duration = b.t - a.t }
         return TripSummary(duration: duration, distance: distance, movingTime: moving, maxSpeed: maxSpeed,
-                           averageSpeed: moving > 10 ? distance / moving : nil, route: route, moments: moments,
+                           averageSpeed: moving > 10 ? movingDistance / moving : nil, route: route, moments: moments,
                            alertSource: source)
     }
 }

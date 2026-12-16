@@ -25,7 +25,8 @@ import Testing
         let fixes = session.locations
         let expected = zip(fixes, fixes.dropFirst()).reduce(0.0) { $0 + $1.0.speed * ($1.1.t - $1.0.t) }
         #expect(abs(trip.distance - expected) / expected < 0.1, "\(trip.distance) vs \(expected)")
-        #expect(trip.averageSpeed != nil)
+        let average = try #require(trip.averageSpeed), top = try #require(trip.maxSpeed)
+        #expect(average <= top + 0.5, "average \(average) top \(top)")
         #expect(trip.route.count >= 2)
         let kinds = Set(trip.moments.compactMap { if case .alert(let k) = $0.what { k } else { nil } })
         #expect(kinds.contains(.speeding) && kinds.contains(.redLight), "\(kinds)")

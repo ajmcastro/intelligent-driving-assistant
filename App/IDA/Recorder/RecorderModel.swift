@@ -59,6 +59,11 @@ final class RecorderModel {
     private(set) var lastSession: URL?
     /// True in daylight, from the camera's exposure (drives the day/night theme).
     private(set) var isDay = false
+    /// Automatic start and stop (M5): records when the car moves with the phone on the mount,
+    /// stops when parked. nil when off.
+    private(set) var autoStatus: AutoRecorder.Status?
+    private var auto = AutoRecorder()
+    private var autoTarget: (root: URL, car: CarProfile)?
     /// The phone's media volume (0–1), which is what alert sounds play at. iOS doesn't let an
     /// app raise it, so the recorder warns when it is low instead.
     private(set) var volume: Float = 1
@@ -294,12 +299,49 @@ final class RecorderModel {
                                       charging: battery.charging, fps: fps, framesWritten: framesWritten,
                                       framesDropped: framesDropped + recorder.framesSkipped, freeBytes: freeBytes))
         }
+        autoTick()
     }
 
     // MARK: - Recording
 
     func toggleRecording(root: URL, car: CarProfile) async {
-        if isRecording { await stopRecording() } else { startRecording(root: root, car: car) }
+        if isRecording {
+            if autoStatus != nil { auto.driverStopped() }
+            await stopRecording()
+        } else {
+            startRecording(root: root, car: car)
+        }
+    }
+
+    /// Turns automatic start and stop on or off. While on, the screen doesn't lock: the phone
+    /// waits on the mount with the recorder open (iOS doesn't let an app use the camera from the
+    /// background).
+    func setAuto(_ on: Bool, root: URL, car: CarProfile) {
+        autoTarget = on ? (root, car) : nil
+        auto = AutoRecorder()
+        #if targetEnvironment(simulator)
+        auto.config.requireCharging = false  // the Simulator has no battery
+        #endif
+        autoStatus = on ? .needsMount : nil
+        if on { UIApplication.shared.isIdleTimerDisabled = true }
+    }
+
+    private func autoTick() {
+        guard let target = autoTarget, cameraReady else { return }
+        let battery = DeviceStatus.battery
+        let input = AutoRecorder.Input(t: HostClock.now(), speed: location?.speed, fixTime: location?.t,
+                                       pitch: hasMotion ? pitch : nil, roll: hasMotion ? roll : nil,
+                                       charging: battery.level < 0 ? nil : battery.charging)
+        let action = auto.update(input, recording: isRecording)
+        autoStatus = auto.status
+        switch action {
+        case .start where phase == .ready:
+            startRecording(root: target.root, car: target.car)
+        case .stop:
+            Task { await stopRecording() }
+        default:
+            break
+        }
     }
 
     func startRecording(root: URL, car: CarProfile) {
