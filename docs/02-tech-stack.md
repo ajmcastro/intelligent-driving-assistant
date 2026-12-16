@@ -39,6 +39,20 @@ Details in [ML pipeline](05-ml-pipeline.md).
 | Faces (blurring) | Apple Vision face detection | — | built-in |
 | Number plates (blurring) | Pretrained open YOLO plate detector, fine-tuned on Portuguese plates | — | varies |
 
+### As built (Dec 2026)
+
+The first choices above held, with these differences (details in [Models](05-ml-pipeline.md)):
+
+| Planned | Built |
+|---|---|
+| Fine-tuned YOLO for all road users | COCO YOLO11s as is; effort went into geometry and rules |
+| YOLO-seg or UFLDv2 for lanes | TwinLiteNet (MIT, 0.4 M params) on the bottom of the frame, plus a hand-built zebra/stop-line finder |
+| Sign classes in the detector | One-class sign detector (YOLO11s, 1280 px) + 48 px crop classifier |
+| Depth Anything V2 | Deferred: ground + size distance fusion was enough so far |
+| CVAT / Label Studio, MLflow | Not needed: `ida-label` (own clip-and-answer page) for alert labels; brake lamps self-labelled from motion; plain JSON reports |
+| Temporal model for turn signals | Amber-share blink detector (no model); a TLD-LOKI model was tried and dropped |
+| Crossing intent model | Logistic regression on track features (PIE annotations), logged only |
+
 ## 2.3 Why not other options
 
 | Option | Reason not chosen |

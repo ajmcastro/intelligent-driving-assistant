@@ -236,7 +236,7 @@ later milestones should not assume more than ~20 fps of detections.
 **Goal:** collect good, synchronised, privacy-safe data and be able to replay it anywhere.
 
 **Tasks**
-1. Repository: folder layout from [Architecture](03-architecture.md#31-repository-layout-created-in-m0),
+1. Repository: folder layout from [Architecture](03-architecture.md#31-repository-layout),
    `.gitignore`, root `README.md`. (Done without Git LFS: models are git-ignored and rebuilt by
    script, see `models/README.md`.)
 2. Xcode project `IDA` (iPhone + iPad, SwiftUI) and Swift package `DriveKit` with `DriveCore`,

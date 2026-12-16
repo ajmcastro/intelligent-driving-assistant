@@ -1,93 +1,79 @@
 # 3. Architecture
 
-## 3.1 Repository layout (created in M0)
-
-Modules marked for later milestones (Perception, Tracking, WorldModel, Risk, Alerts, Transport, OBD)
-are added when their milestone starts; M0 has DriveCore, Capture, Recording, Replay, Anonymizer,
-DriveUI, Scene3D and the two CLIs.
+## 3.1 Repository layout
 
 ```
 intelligent-driving-assistant/
-├── CLAUDE.md                  # guidance for Claude Code (written from real code in M0)
-├── README.md
+├── README.md, CLAUDE.md       # overview; commands and conventions for Claude Code
 ├── docs/                      # these documents
-├── App/                       # Xcode project: thin iOS app (iPhone + iPad)
+├── App/                       # Xcode project: thin SwiftUI app (iPhone + iPad)
 │   ├── IDA.xcodeproj          # hand-written project; IDA/ is a synchronised folder group
 │   ├── Config/                # Base.xcconfig (+ git-ignored Signing.local.xcconfig)
-│   └── IDA/                   # app entry point, screens, assets (Info.plist keys are build settings)
-├── Packages/
-│   └── DriveKit/              # Swift package: all app logic, builds for iOS and macOS
-│       ├── Package.swift
-│       ├── Sources/
-│       │   ├── DriveCore/     # shared types: timestamps, frames, samples, geometry math
-│       │   ├── Capture/       # camera, location, motion sources (live)
-│       │   ├── Recording/     # session writer (video + sensor logs)
-│       │   ├── Replay/        # session reader, replays a drive as if live
-│       │   ├── Perception/    # Core ML / Vision model runners
-│       │   ├── Tracking/      # multi-object tracker, Kalman filters
-│       │   ├── WorldModel/    # ego state + tracked objects in vehicle coordinates
-│       │   ├── Risk/          # rules that turn the world model into hazards
-│       │   ├── Alerts/        # prioritisation, cooldowns, speech, sounds
-│       │   ├── Transport/     # iPhone → iPad stream (M5)
-│       │   ├── OBD/           # OBDLink MX+ client (M7)
-│       │   ├── Anonymizer/    # face + plate blurring
-│       │   ├── DriveUI/       # design system + reusable SwiftUI views (HUD, alerts, panels)
-│       │   ├── Scene3D/       # RealityKit: 3D scene view, AR overlay layer, 3D models
-│       │   │   └── Resources/ # USDZ models, materials
-│       │   ├── ida-replay/    # macOS command-line tool
-│       │   └── ida-anonymize/ # macOS command-line tool
-│       └── Tests/
-├── ml/                        # Python (uv): datasets, training, export, evaluation
-│   ├── pyproject.toml
-│   ├── src/ida_ml/            # session reader, dataset builders, training, export
-│   ├── configs/
-│   └── notebooks/
-├── models/                    # exported .mlpackage files (git-ignored, rebuilt by script; see models/README.md)
-└── data/                      # git-ignored: sessions/ (raw copies from the phone), anonymized/, datasets
+│   └── IDA/                   # screens, view models, Models/ (Core ML, git-ignored), CarModels/ (git-ignored)
+├── Packages/DriveKit/         # Swift package: all logic, builds for iOS and macOS, tested on the Mac
+│   └── Sources/
+│       ├── DriveCore/         # shared types: clock, samples, session format, geometry, Kalman, car profiles
+│       ├── Capture/           # camera, location, motion, heading, device sources (live, iOS)
+│       ├── Recording/         # HEVC writer + JSON Lines logs
+│       ├── Replay/            # session reader, synthetic DemoSessionBuilder, sync checks
+│       ├── Perception/        # Detector, PerceptionEngine, RoadReader (lanes/lights/signs), markings, poses, amber
+│       ├── Tracking/          # ByteTracker: two-round IoU matching, Kalman per box
+│       ├── WorldModel/        # objects in metres, ego, lanes, markings, mount, brake lamps, signals, facing, child, intent
+│       ├── Risk/              # RiskRules + RoadTracker/RoadRules → AlertEngine; DrivePipeline; eval tools
+│       ├── Anonymizer/        # face + plate blurring
+│       ├── DriveUI/           # design system, HUD, AR overlays, alert pill, edge glow
+│       ├── Scene3D/           # RealityKit 3D chase view, car models
+│       ├── ida-replay/        # macOS CLI: detect, risk, eval, demo, check, …
+│       └── ida-anonymize/     # macOS CLI
+├── ml/                        # Python (uv): session reader, training, Core ML export, labelling tool
+├── tools/blender/             # car model export script
+├── models/                    # exported .mlpackage files (git-ignored; see models/README.md)
+└── data/                      # git-ignored: sessions, detections, risk outputs, datasets, review clips
 ```
 
 The app target only wires things together and shows screens. Everything testable lives in
-`DriveKit`, so the Mac can run the same perception and risk code on recorded drives.
+`DriveKit`, so the Mac runs the same perception and risk code on recorded drives as the phone does
+live. The iPhone → iPad stream (M5) and the OBD client (M7) are not built yet.
 
 ## 3.2 Data flow
 
-```
- ┌──────────── Frame sources ────────────┐
- │ LiveCamera (iPhone)  │  ReplaySession  │   same protocol: FrameSource
- └───────────┬───────────────────────────┘
-             │ FramePacket (pixel buffer, timestamp, camera intrinsics)
-             ▼
- ┌──────────── Perception (per frame, different rates) ────────────┐
- │ Detector 15–30 fps │ Signs on crops │ Lanes 15 fps │ Depth 5–10 fps │ Pose on pedestrians │
- └───────────┬─────────────────────────────────────────────────────┘
-             │ Detections
-             ▼
- Tracking ── object IDs, boxes over time, image-space velocity, scale change
-             │
-             ▼
- WorldModel ── objects in vehicle coordinates (distance, lateral offset, relative speed)
-             │   + ego state (speed, heading, acceleration, location, speed limit, lanes)
-             │   ◄── SensorSources: Location, Motion, (OBD in Part 2)
-             ▼
- Risk ── hazards with severity and confidence (FCW, pedestrian, cut-in, red light, speeding, ...)
-             │
-             ▼
- Alerts ── priority, hysteresis, cooldown → banner + voice
-             │
-             ├──► DriveUI + Scene3D on iPhone (AR video, 3D scene, map, HUD)
-             └──► Transport → iPad (M5)
+```mermaid
+flowchart TD
+    subgraph Sources["Frame and sensor sources"]
+        CAM[Camera 1080p30<br/>live] 
+        REP[Recorded session<br/>replay]
+        SEN[GPS · motion 100 Hz · heading]
+    end
+    CAM --> PE
+    REP --> PE
+    PE[PerceptionEngine<br/>latest frame only] --> DET[Detections<br/>boxes, classes]
+    PE --> RR[RoadFrame<br/>lanes, markings, lights, signs,<br/>brake lamps, amber, poses]
+    DET --> TR[ByteTracker<br/>IDs, Kalman boxes]
+    TR --> WM[WorldModel<br/>distance, lateral, closing speed,<br/>TTC, ego path, lanes, child, intent]
+    RR --> WM
+    SEN --> WM
+    RR --> RT[RoadTracker<br/>speed limit, relevant light,<br/>STOP, road type]
+    WM --> RK[RiskRules + RoadRules<br/>hazards]
+    RT --> RK
+    RK --> AE[AlertEngine<br/>persistence, release, cooldown]
+    AE --> UI[HUD · AR overlay · 3D scene<br/>tones · pt-PT voice]
+    AE --> LOG[tracks.jsonl · alerts.jsonl]
 ```
 
+`DrivePipeline` (tracker → world model → rules → alerts) is the one path used live in the app, in
+the app's replay screen and by `ida-replay risk` / `eval` on the Mac, so a replayed drive gives the
+alerts the phone would have given.
+
 ### Concurrency model (Swift terms explained)
-- The camera delivers frames on its own background queue.
-- Each pipeline stage is an **actor** (a Swift object that processes one request at a time, like an
-  asyncio task that owns its state, so no locks are needed).
-- **Latest-frame-only back-pressure**: if a stage is busy, older frames are dropped instead of
+- The camera delivers frames on its own background queue and hands them to the engine through a
+  lock-protected inlet (`PerceptionInlet`); motion samples go into a lock-protected history.
+- **Latest-frame-only back-pressure**: if a model is busy, older frames are dropped instead of
   queued. Freshness matters more than completeness.
-- Heavy models (depth, signs) run less often and their results are attached to the nearest frames.
-- The UI reads a small `@Observable` snapshot of the world model on the main thread. The 3D scene
-  interpolates object positions between snapshots so motion stays smooth at 60 fps even when
-  perception runs at 20–30 fps.
+- Slower models (lanes, signs, lights) run at their own rates (`AnalysisRates`, set by the phone's
+  heat) and their latest result is attached to the next frames.
+- The UI reads small `@Observable` snapshots (`@Observable` is SwiftUI's way to redraw a view when a
+  property it reads changes, like a reactive store) on the main thread. The 3D scene interpolates
+  object positions between snapshots so motion stays smooth at 60 fps.
 
 ## 3.3 Time synchronisation
 
@@ -182,46 +168,64 @@ vehicle's nearer edge must come within 0.5 m of the path's middle, or 0.2 m when
 (under 4 m/s). Real lead cars span the middle (median −0.3 m on the 12 Dec drive); parked cars and
 buses at stops sit just beside it and caused most false "brake" alerts.
 
-## 3.6 Risk engine
+## 3.6 Tracking and world model
 
-Each rule reads the world model and produces a `Hazard` (type, object ID, severity, confidence,
-time-to-event). First rules and starting thresholds (tuned on recordings):
+- **Tracking** (`ByteTracker`, after ByteTrack): every track's box is predicted forward with a
+  constant-velocity Kalman filter; detections above 0.5 are matched first by IoU, then detections
+  between 0.2 and 0.5 are matched to the tracks still unmatched (a partly hidden car often comes back
+  with a low score, and this keeps its ID). New tracks need 2 hits; tracks are dropped after 1 s unseen.
+- **Distance** has two cues, fused by inverse-variance weighting: where the box touches the road
+  (accurate near, error growing with distance²) and the box size against a typical real size per
+  class (error proportional to distance, so it wins far away). While a car is near, its real width is
+  learned, so the size cue stays accurate as it moves away. A constant-acceleration Kalman filter per
+  track gives closing speed and acceleration; it is told only about the frame-to-frame jitter, not
+  the slow bias, so bias doesn't create false motion.
+- **Time to collision** comes from the box's growth rate (independent of distance errors), checked
+  against the filtered range and converted to the front bumper.
+- **Ego path**: from the lane lines when seen (`LaneTracker`, lines in metres), else bent by the yaw
+  rate from the gyroscope. Lateral positions have the phone's sideways mount angle removed
+  (`MountEstimator`).
+- **Per-object attributes** (M4): brake-lamp probability, blinking turn signal, which way a person
+  faces, child flag, crossing-intent score. See [Models](05-ml-pipeline.md#53-the-models).
 
-| Hazard | Trigger (initial) |
+## 3.7 Risk rules and alerts
+
+Each rule reads the world model (and `RoadState` for road rules) and produces a `Hazard`: kind,
+object, level and the figures behind it. Every threshold is a field of a `Config` struct with a
+comment on why it has that value, most of them tuned on labelled drives.
+
+| Alert (pt-PT text) | Fires when |
 |---|---|
-| Forward collision warning | Object in ego path, TTC < 2.5 s and closing |
-| Brake now (critical) | Object in ego path, TTC < 1.4 s |
-| Short following distance | Time headway < 1.0 s at > 30 km/h (2 s is the recommended rule) |
-| Lead vehicle braking | Lead car decelerating sharply (scale growth / brake lights) |
-| Pedestrian entering road | Pedestrian in or moving toward ego path corridor; higher priority for children and at zebra crossings |
-| Cut-in / lane change | Tracked vehicle's lateral motion crossing into ego lane |
-| Red light / stop sign | Approaching with speed not decreasing enough to stop |
-| Speeding | Speed > current limit + margin, held for a few seconds |
-| Lane departure | Crossing lane line at speed without matching steering cue |
-| Animal on road | Animal in or near ego path |
+| Forward collision ("Atenção à frente") | Object in our path, time to collision short, and the deceleration still needed after a reaction time is ≥ 2.5 m/s² while we aren't braking enough |
+| Brake now ("Trave!") | Same, ≥ 5 m/s² needed |
+| Short following distance ("Distância curta") | Time headway < 1 s above 30 km/h, held 3 s |
+| Lead vehicle braking ("Carro à frente a travar") | The car we follow decelerates sharply; by day cancelled when its brake lamps read off |
+| Cut-in ("Carro a entrar") | A vehicle beside us moves sideways into our path ahead |
+| Pedestrian entering ("Peão a atravessar") | A person walking into our path who we would reach soon; needs a zebra crossing nearby unless they step out fast at the kerb; children count from further out and warn earlier |
+| Pedestrian waiting ("Peão na passadeira") | Someone at the kerb of a zebra we reach in 1–4 s without slowing (caution) |
+| Cyclist ("Ciclista: 1,5 m") | We would pass a cyclist closer than 1.5 m (the legal minimum) |
+| Animal on road ("Animal na estrada") | An animal on or walking into our path |
+| Speeding ("Acima do limite") | Over the current limit by a margin, held 2 s; road-type default limits only as a caution |
+| Red light ("Sinal vermelho") | The light for going straight on is red and stopping needs more than a gentle deceleration |
+| STOP ahead ("STOP à frente") | A STOP sign or its stop line ahead at speed, unless a green light runs the junction |
+| Crossing ahead ("Passadeira") | A zebra crossing (paint or sign) reached within a few seconds (info) |
+| Lane departure ("Saída de faixa") | Drifting over a lane line at speed without turning |
 
-Added after the first real drives (`RiskRules.Config`): collision alerts also need a track older than
-0.4 s, enough deceleration still required after a reaction time (2.5 m/s² to warn, 5 to say brake),
-and a driver who isn't already braking enough. Vehicles don't alert in tight turns (over 0.2 rad/s),
-and oncoming ones only when squarely in a straight path. A red light needs detector confidence ≥ 0.5,
-must hang above the horizon and must not be something the sign model reads as a sign.
-
-"Ego path corridor": the projected area in front of the car, from lane lines when visible, else a
-fixed-width corridor bent by the current yaw rate (from the gyroscope).
-
-## 3.7 Alerts
-
-- **Levels**: Info (silent), Caution (visual), Warning (visual + tone), Critical (visual + tone + voice).
-- **Rules**: a hazard must persist for N frames before alerting; one voice alert at a time; cooldown
-  per hazard type and object; Critical pre-empts everything.
-- **Voice**: short pt-PT phrases ("Peão à frente", "Trave", "Criança a atravessar").
-- Every alert is logged with its inputs so false alerts can be reviewed on the Mac.
+**AlertEngine** turns hazards into alerts: a hazard must persist (per kind, 0.2–3 s), an alert stays
+at least 1.5 s and ends 0.7 s after its hazard, and the same alert on the same object waits 4 s
+(30 s for headway, 15 s for road rules) before it can return. Levels: **Info** (silent), **Caution**
+(visual), **Warning** (visual + tones), **Critical** (faster tones + pt-PT voice, ducking music).
+Every alert start, escalation and end is logged with its figures to `alerts.jsonl` for review.
 
 ## 3.8 Replay and testing
 
-- `ReplaySession` implements the same `FrameSource` and sensor protocols as the live sources.
-- `ida-replay` (macOS) runs the full pipeline on a recorded drive and writes detections, tracks,
-  hazards and alerts to JSON for analysis in Python, optionally with an annotated video.
-- The iOS Simulator runs the app in **Replay mode** on a short bundled clip, which is how the UI is
-  developed without a car.
-- Integration tests replay short labelled clips and check expected alerts fire (and false ones don't).
+- `RecordedSession` + `VideoFrameReader` replay a drive through the same engine as the live camera.
+- `ida-replay detect` runs the models on every frame (optionally with an annotated video), `risk`
+  runs `DrivePipeline` and writes tracks and alerts, `eval` scores alerts against `labels.json`
+  (see [evaluation](05-ml-pipeline.md#56-evaluating-the-whole-system)).
+- `DemoSessionBuilder` writes synthetic drives (rendered video, sensors, detections, road reads and
+  labels) for 14 scenarios, so every rule has a deterministic test with no car; the Simulator uses
+  them through Sessions → Demo drive.
+- Swift Testing suites cover geometry, tracking, every rule (including cases cut from real drives),
+  the session format and the 3D scene (an offscreen render: `IDA_RENDER_DIR=<dir> swift test
+  --filter RenderSnapshot`).

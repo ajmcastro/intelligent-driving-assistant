@@ -8,15 +8,30 @@ car itself through an OBDLink MX+ OBD-II adapter.
 **IDA is advisory only.** It never controls the car, and it is designed to need no touch while the
 car is moving.
 
+## Where to start
+
+| If you want to… | Read |
+|---|---|
+| Understand what IDA does and why it is built this way | [Analysis](01-analysis.md), then [Tech stack](02-tech-stack.md) |
+| Learn how a frame becomes an alert | [Architecture](03-architecture.md): data flow, geometry, tracking, world model, rules |
+| Learn the models: architectures, data, training, metrics | [Models, training and evaluation](05-ml-pipeline.md) |
+| See how alerts are evaluated on real drives | [Evaluation](05-ml-pipeline.md#56-evaluating-the-whole-system) |
+| Follow the decisions and experiments as they happened | [Roadmap](04-roadmap.md) (each milestone's notes) |
+| Build and run it | Root [README](../README.md), [Developer guide](08-developer-guide.md) |
+
+**Status (16 Dec 2026):** milestones M0–M4 are done (M4 with known gaps, listed in the roadmap);
+M5 (iPad display) is next. Five real drives (2.5 h, Mazda CX-5 and CX-60) are labelled and replayed
+for evaluation.
+
 ## Documents
 
 | # | Document | What it covers |
 |---|---|---|
 | 1 | [Analysis](01-analysis.md) | Requirements, what is feasible, constraints, risks, Portugal-specific points |
 | 2 | [Tech stack](02-tech-stack.md) | Chosen technologies and why |
-| 3 | [Architecture](03-architecture.md) | Modules, data flow, recording format, replay, geometry, risk engine |
+| 3 | [Architecture](03-architecture.md) | Modules, data flow, recording format, geometry, tracking, world model, risk rules and alerts, replay |
 | 4 | [Roadmap](04-roadmap.md) | Milestones M0–M8 with tasks and "done when" criteria |
-| 5 | [ML pipeline](05-ml-pipeline.md) | Models, classes, datasets, training on the Mac, Core ML export, evaluation |
+| 5 | [Models, training and evaluation](05-ml-pipeline.md) | Every model as built: architecture, data, training, metrics, phone cost; system evaluation on labelled drives |
 | 6 | [OBD integration](06-obd-integration.md) | OBDLink MX+, PIDs, per-car profiles (Mazda CX-5, CX-60, MX-5, Škoda Kodiaq, Mitsubishi Pajero) |
 | 7 | [Privacy and anonymization](07-privacy-and-anonymization.md) | Face and number-plate blurring, data handling |
 | 8 | [Developer guide](08-developer-guide.md) | Xcode and Swift orientation for a Python/ML engineer, devices, simulator |
@@ -37,9 +52,9 @@ car is moving.
 | UI / UX | Best possible look and usability; 3D where it helps (AR overlays on video, 3D "digital twin" scene, 3D map). See [UI, UX and 3D](09-ui-ux.md). |
 | Apple Developer | Paid Apple Developer Program account (signing team set in Xcode, not stored in the repo). |
 | Execution | Milestones start only when the owner says so (e.g. "Start M0"). |
+| Alert language | pt-PT alert texts and voice; English UI during development. |
 
 ## Open questions to settle later
 
-- Alert language: Portuguese (pt-PT), English, or both. Default proposal: pt-PT voice alerts, English UI during development.
-- Exact windshield mount and power setup (affects heat; see [Analysis](01-analysis.md#4-heat)).
-- iPhone 18 Pro Max camera formats and sensors: checked on the device during M0.
+- Exact windshield mount and power setup (affects heat: on a town drive the phone was "serious" hot
+  63 % of the time; see [Analysis](01-analysis.md#4-heat)).
