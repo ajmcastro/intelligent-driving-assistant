@@ -96,15 +96,28 @@ recording, the aiming guides are hidden and only status that needs attention is 
 
 Parked screens (recorder, sessions, calibration, settings, trip summary) use normal iOS navigation
 and can be richer: e.g. calibration shows a 3D model of the car with the phone position on the
-windshield; trip summary shows the route on a 3D map with alert markers.
+windshield; trip summary shows the route on a 3D map with alert markers. The trip summary opens
+when a recording stops and from each drive in Sessions: figures (distance, time, average and top
+speed), alert counts by level, and the key moments (Warning and above, and hard braking ≥ 0.3 g),
+those less than 4 s apart taken as one; tapping one flies the map to it, its play button opens the
+replay 5 s before it.
 
 ## 9.5 Alerts
 
 - **Edge glow** on the side of the hazard, in its severity colour; pulses only when Critical.
-- **Alert pill** at the bottom: icon + 2–3 words + distance (pt-PT, e.g. "Criança · 12 m").
+- **Alert pill** at the bottom: icon + 2–3 words + distance (pt-PT, e.g. "Criança · 12 m"). Text
+  colour per level and theme for ≥ 4.5 : 1 contrast (`DriveTheme.textOn`); distance only, no
+  seconds-to-collision.
 - **In-scene highlight**: the object itself glows in AR and 3D views.
-- **Sound**: short distinct tones per level; voice for Critical; stereo panning by side where
-  supported.
+- **Sound**: Info and Caution silent; Warning two tones then a 1–3 word pt-PT phrase naming what to
+  look at (`HazardKind.speech`: "Peão", "Ciclista", "Sinal vermelho"; speeding is tones only);
+  Critical three faster, higher tones and the voice ("Trave!"), cutting off any speech in progress.
+  Other audio is ducked meanwhile. Stereo panning by side where supported (not yet).
+- **Mute** silences everything except Critical, for the current drive only. The recorder warns when
+  the media volume is below 30 % (an app can't set it). The iPad never sounds.
+- **Automatic start**: the recorder's Auto button; a chip says what it waits for (mount, charger,
+  driving off) and counts down when parked. The trip summary opens when it stops.
+- **Day/night**: the phone switches theme from the camera's exposure; the iPad follows the phone.
 - **Smooth in, firm out**: alerts animate in fast (< 100 ms) and leave gently, never flicker.
 
 ## 9.6 Visual language

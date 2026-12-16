@@ -12,7 +12,10 @@ struct IDAApp: App {
                 .environment(\.driveTheme, .night)
                 .preferredColorScheme(.dark)
                 .tint(DriveTheme.night.accent)
-                .task { await model.onLaunch() }
+                .task {
+                    PhoneLink.shared.start()
+                    await model.onLaunch()
+                }
         }
     }
 }

@@ -17,6 +17,7 @@
 		1DA000000000000000000108 /* Tracking in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000208 /* Tracking */; };
 		1DA000000000000000000109 /* WorldModel in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA000000000000000000209 /* WorldModel */; };
 		1DA00000000000000000010A /* Risk in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA00000000000000000020A /* Risk */; };
+		1DA00000000000000000010B /* Link in Frameworks */ = {isa = PBXBuildFile; productRef = 1DA00000000000000000020B /* Link */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -47,6 +48,7 @@
 				1DA000000000000000000108 /* Tracking in Frameworks */,
 				1DA000000000000000000109 /* WorldModel in Frameworks */,
 				1DA00000000000000000010A /* Risk in Frameworks */,
+				1DA00000000000000000010B /* Link in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -109,6 +111,7 @@
 				1DA000000000000000000208 /* Tracking */,
 				1DA000000000000000000209 /* WorldModel */,
 				1DA00000000000000000020A /* Risk */,
+				1DA00000000000000000020B /* Link */,
 			);
 			productName = IDA;
 			productReference = 1DA000000000000000000301 /* IDA.app */;
@@ -246,10 +249,12 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = IDA;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "IDA records the road ahead through the windshield to detect road users, signs and hazards.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "IDA sends the drive from the iPhone to the iPad on the windshield over the local network.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "IDA logs position, speed and heading with each drive.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "IDA uses the motion sensors to measure the camera tilt and the car's braking and acceleration.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "IDA saves a drive video to Photos when you choose Save Video.";
@@ -282,10 +287,12 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = IDA;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "IDA records the road ahead through the windshield to detect road users, signs and hazards.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "IDA sends the drive from the iPhone to the iPad on the windshield over the local network.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "IDA logs position, speed and heading with each drive.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "IDA uses the motion sensors to measure the camera tilt and the car's braking and acceleration.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "IDA saves a drive video to Photos when you choose Save Video.";
@@ -378,6 +385,10 @@
 		1DA00000000000000000020A /* Risk */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Risk;
+		};
+		1DA00000000000000000020B /* Link */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Link;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

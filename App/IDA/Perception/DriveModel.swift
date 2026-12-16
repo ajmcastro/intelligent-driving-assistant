@@ -96,7 +96,7 @@ final class DriveModel {
         if let p = primary { alertSide = Self.side(p.side) }
         if sound {
             for e in out.events where e.event != .end {
-                sounder.play(level: e.level, text: e.text)
+                sounder.play(level: e.level, speech: e.speech)
             }
         }
         return out
@@ -195,8 +195,8 @@ final class DriveModel {
         case .laneDeparture:
             break
         default:
+            // Distance only: a glance takes in one number, and metres mean more than seconds to collision.
             if let d = a.distance { parts.append("\(Int(d.rounded())) m") }
-            if let ttc = a.ttc, ttc < 10, a.kind != .shortHeadway { parts.append(String(format: "%.1f s", ttc)) }
         }
         return AlertPresentation(id: a.id, title: a.text, detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
                                  severity: severity(a.level), systemImage: symbol(a), side: side(a.side))
@@ -209,7 +209,13 @@ final class DriveModel {
         case .motorcycle: return "motorcycle"
         default: break
         }
-        switch a.kind {
+        return symbol(kind: a.kind, child: a.child)
+    }
+
+    /// The alert's icon from its kind alone (trip summary, where the object class isn't kept).
+    static func symbol(kind: HazardKind, child: Bool?) -> String {
+        if kind == .pedestrianEntering, child == true { return "figure.and.child.holdinghands" }
+        switch kind {
         case .brakeNow: return "exclamationmark.octagon.fill"
         case .forwardCollision: return "car.rear.fill"
         case .leadBraking: return "car.rear.and.tire.marks"

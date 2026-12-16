@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Severity levels shared by every alert, overlay and 3D highlight (docs/09-ui-ux.md §9.2).
-public enum Severity: Int, Sendable, CaseIterable, Comparable {
+public enum Severity: Int, Sendable, CaseIterable, Comparable, Codable {
     case neutral, info, ok, caution, warning, critical
 
     public static func < (a: Severity, b: Severity) -> Bool { a.rawValue < b.rawValue }
@@ -39,6 +39,15 @@ public struct DriveTheme: Sendable, Equatable {
     /// Recording indicator.
     public var recording: Color
 
+    /// Text drawn on a severity colour (the alert pill). Chosen for contrast, ≥ 4.5:1 on every
+    /// level: dark text on the bright night colours; on the deeper day colours, white on Info and
+    /// Critical, dark on Caution and Warning.
+    public func textOn(_ s: Severity) -> Color {
+        let dark = Color(red: 0.06, green: 0.07, blue: 0.09)
+        guard name == "day" else { return dark }
+        return s == .info || s == .critical ? .white : dark
+    }
+
     public func color(_ s: Severity) -> Color {
         switch s {
         case .neutral: textPrimary
@@ -60,8 +69,8 @@ public struct DriveTheme: Sendable, Equatable {
         accent: Color(red: 0.20, green: 0.84, blue: 0.74),
         info: Color(red: 0.38, green: 0.66, blue: 1.00),
         ok: Color(red: 0.20, green: 0.84, blue: 0.62),
-        caution: Color(red: 1.00, green: 0.78, blue: 0.24),
-        warning: Color(red: 1.00, green: 0.55, blue: 0.18),
+        caution: Color(red: 1.00, green: 0.84, blue: 0.22),
+        warning: Color(red: 1.00, green: 0.50, blue: 0.14),
         critical: Color(red: 1.00, green: 0.27, blue: 0.27),
         recording: Color(red: 1.00, green: 0.23, blue: 0.30))
 

@@ -39,6 +39,7 @@ public struct AlertEvent: Sendable, Codable, Equatable {
     public var kid: Bool? = nil
 
     public var text: String { kind.text(child: kid) }
+    public var speech: String? { kind.speech(child: kid) }
 }
 
 /// What the screen and speaker should present now.

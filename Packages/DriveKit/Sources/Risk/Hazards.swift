@@ -70,7 +70,7 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .forwardCollision: "Atenção à frente"
         case .brakeNow: "Trave!"
         case .shortHeadway: "Distância curta"
-        case .leadBraking: "Carro à frente a travar"
+        case .leadBraking: "Carro a travar"
         case .speeding: "Acima do limite"
         case .redLight: "Sinal vermelho"
         case .stopAhead: "STOP à frente"
@@ -79,7 +79,7 @@ public enum HazardKind: String, Sendable, Codable, CaseIterable {
         case .cutIn: "Carro a entrar"
         case .pedestrianEntering: "Peão a atravessar"
         case .pedestrianWaiting: "Peão na passadeira"
-        case .cyclistAhead: "Ciclista: 1,5 m"
+        case .cyclistAhead: "Ciclista · 1,5 m"
         case .animalOnRoad: "Animal na estrada"
         }
     }
@@ -610,5 +610,26 @@ extension HazardKind {
     /// The alert's words, naming a child when it is about one.
     public func text(child: Bool?) -> String {
         child == true && self == .pedestrianEntering ? "Criança a atravessar" : text
+    }
+
+    /// What the voice says (pt-PT) when this alert reaches Warning or Critical: one to three words
+    /// naming the thing to look at, so the driver knows where to look without reading the screen.
+    /// nil = tones only: speeding is on the HUD all the time, and a voice repeating it would nag.
+    public func speech(child: Bool?) -> String? {
+        switch self {
+        case .brakeNow: "Trave!"
+        case .forwardCollision: "Atenção à frente"
+        case .leadBraking: "Carro a travar"
+        case .redLight: "Sinal vermelho"
+        case .stopAhead: "Stop"
+        case .cutIn: "Carro a entrar"
+        case .pedestrianEntering: child == true ? "Criança" : "Peão"
+        case .pedestrianWaiting: "Peão"
+        case .cyclistAhead: "Ciclista"
+        case .animalOnRoad: "Animal"
+        case .laneDeparture: "Faixa"
+        case .shortHeadway: "Distância"
+        case .speeding, .crossingAhead: nil
+        }
     }
 }

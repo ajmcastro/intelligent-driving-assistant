@@ -78,6 +78,10 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
 - [ ] Recorder panel swap: rebuilding the camera preview on each swap froze the camera and the app for
   about 10 s (four 9 s gaps on 12 Dec). The camera and 3D views are now created once and only moved;
   check that swapping while recording leaves no gap (`ida-replay check`).
+- [ ] M5 on the devices: iPad latency (< 250 ms) and reconnect (< 5 s) over peer-to-peer Wi-Fi; alert
+  voice loud enough over road noise; trip summary after a real drive; automatic start and stop on a
+  drive with no touch (does the car cut USB power with the ignition? does GPS read 0, not −1, when
+  standing?); the "Start drive" shortcut from a Bluetooth automation.
 
 - [ ] M0: 30-minute drive records with no dropped frames and no thermal shutdown (`ida-replay check`).
   17 and 21 min: no drops, but thermal state "serious" from about 10 min. 41 min (12 Dec): 7 camera drops,
@@ -715,6 +719,88 @@ Gaps carried forward (checks in the [device test backlog](#device-test-backlog))
 **Done when**
 - iPad end-to-end latency < 250 ms; reconnects in < 5 s after a drop.
 - A full drive needs no touch on either device.
+
+**Progress**
+
+*Link and display (16 Dec 2026).* New `Link` module in DriveKit. The iPhone advertises
+`_ida-drive._tcp` over Bonjour from launch (peer-to-peer Wi-Fi allowed, so no router is needed) and
+the iPad's "Show the iPhone's drive" screen finds it and connects. Messages are framed over TCP
+(type byte, length, payload): hello, a state update per pipeline step (`RoadScene` + alert + phone
+status as JSON, ~3 KB), and ping/pong twice a second. The ping/pong estimates the phone's clock the
+way NTP does (shortest round trip wins), so the iPad shows how old each state is: the camera
+frame's host time on the phone → arrival on the iPad. With no data for 2.5 s the iPad drops the
+link and reconnects; state updates are skipped (never queued) when the network falls behind. The
+phone never waits for the iPad. Display layout follows §9.4 (HUD · 3D scene · video and map ·
+alert rail with recent alerts); the video panel is a placeholder until the video step.
+Checked: 8 tests over loopback (framing split and joined, corrupt streams, clock estimate, a display
+receiving 20 states in order, reconnect after the phone restarts in 0.5 s); two Simulators (iPhone
+replaying a demo drive, iPad showing scene, speed limit and the speeding alert, then the iPhone app
+killed and relaunched: the iPad showed "reconnecting" and came back by itself). Not yet measured
+on the devices: latency and reconnect time over peer-to-peer Wi-Fi.
+
+*Video (16 Dec 2026).* The phone encodes the camera at 1280×720 with the hardware encoder (HEVC,
+H.264 if HEVC is missing; real-time, no B-frames, a keyframe every second, 2.5 Mbit/s) and sends
+each frame on the same link with its camera host time. The encoder only exists while an iPad is
+connected, drops a frame rather than queue when busy, and runs at 15 fps when the phone is hot
+("serious"). On the link, a display gets video only from a keyframe on: when it joins, or after a
+frame was skipped because more than 128 KB (~0.4 s) was still unsent; either case asks the encoder
+for a keyframe at once. The iPad hands the compressed frames to `AVSampleBufferDisplayLayer` (it
+decodes on the hardware decoder and shows each frame on arrival) and draws the AR overlay on top,
+using the camera intrinsics sent with the status. Replay sends video too, so two Simulators show
+it. Checked: 3 more tests (encode → frame → decode at 1280×720; a lost frame or a late join waits
+for the next keyframe; a display gets video starting at a keyframe); Simulators: video and overlay
+on the iPad at 22–29 ms from frame to arrival (same Mac, so this is encode + send + decode, without
+Wi-Fi). Not yet measured on the devices.
+
+*Alert design review (16 Dec 2026).* Pill text was white on the severity colour, 1.6–3.4 : 1
+contrast at night (Caution yellow worst); it is now dark on the night colours and dark or white by
+day, chosen per level for ≥ 4.5 : 1, on a nearly opaque pill. Caution and Warning were 16° apart in
+hue and now 27° (yellower Caution, redder Warning). The detail shows the distance only (no
+seconds-to-collision next to it), and the longest titles were shortened ("Carro a travar",
+"Ciclista · 1,5 m"). Voice: each kind has its own short pt-PT phrase naming what to look at
+("Peão", "Criança", "Ciclista", "Sinal vermelho", "Trave!"), separate from the screen text, and it
+is now spoken for Warning too (after the tones; a Warning never cuts off speech in progress, a
+Critical does). Speeding and the crossing notice stay tones-only or silent. Mute silences
+everything except Critical and lasts for the drive; iOS doesn't let an app set the volume, so the
+recorder shows a chip when the media volume is below 30 %. The iPad follows the phone between the
+day and night themes (the phone sends its daylight reading) and stays silent. Checked in the
+Simulator: all four levels in both themes (`-fake-camera` now cycles through them, `-fake-day`
+forces day colours). Not yet heard in the car: whether the voice is loud and clear enough over road
+noise, and whether Warning speech is too frequent on a real drive.
+
+*Trip summary (16 Dec 2026).* `TripSummary` (Risk) reads a session into distance (GPS fixes better
+than 30 m, jumps over 250 km/h dropped), moving time, average and top speed, the route thinned to
+one point every 10 m, and the moments: each alert once at its highest level, with where it
+happened, plus hard braking (≥ 0.3 g from the motion log). Alerts come from `alerts.jsonl` when the
+live pipeline ran (`tracks.jsonl` not empty), else from the pipeline run again over the saved
+detections (demo drives). Key moments (Warning, Critical, hard braking) less than 4 s apart are one
+episode, so "Atenção à frente" then "Trave!" for the same car is one row. The screen opens when a
+recording stops and from Sessions (replay is one tap further, top right): route on the 3D map with
+a marker per episode, figures, counts, and the list; a row's play button opens the replay 5 s
+before the moment. `ida-replay summary <session>` prints the same. Checked: 4 tests (distance
+against speed × time, recorded alerts preferred over a rerun, escalation kept, episodes); the 15 Dec
+drive (23 min, 11.5 km) summarised in about 2 s in the Simulator, with 13 key moments (12 Warnings, 1 hard braking) in 12 episodes;
+the summary opening after a Simulator recording. Not yet tried on the phone after a real drive.
+
+*Automatic start (16 Dec 2026).* `AutoRecorder` (DriveCore) decides once a second from GPS speed,
+camera pitch/roll from gravity and the charging state. On the mount = landscape with the camera
+within 25° of level and 20° of upright, and charging. Starts after 3 s on the mount above 10 km/h.
+Stops after 3 min standing (below 2 km/h), after 15 s standing with the charger cut (the ignition
+cuts USB power in most cars), or 10 s off the mount while slow; losing power while moving or GPS in
+a tunnel doesn't stop it. A recording the driver stops by hand doesn't restart until the car has
+stood still. The recorder's new Auto button (kept between launches) turns it on; while on, the
+screen doesn't lock and a chip says what it waits for, or "stops in 2:41 if parked". When it stops,
+the trip summary opens; driving off again closes it and starts a new recording. iOS doesn't let an
+app use the camera from the background, so IDA has to be open: the new "Start drive" action in
+Shortcuts opens it straight into the recorder with Auto on (iPhone) or into the drive display
+(iPad), for an automation such as "when the iPhone connects to the car's Bluetooth", set to run
+without asking. The iPad also has "Open it when IDA starts". Checked: 7 tests (red light, parking,
+ignition off, loose cable, phone in a pocket, tunnel, manual stop); in the Simulator with a simulated
+GPS route: recording started 3 s after reaching 50 km/h, the countdown showed when the car stood,
+and it stopped after 3 min and showed the trip summary; the iPad opened the display at launch and
+connected. Fixed on the way: the trip summary's average speed counted GPS jumps while standing.
+Not yet tried: the shortcut itself (Shortcuts can't be driven from the command line) and anything on
+the devices.
 
 ---
 

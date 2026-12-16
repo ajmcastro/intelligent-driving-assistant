@@ -181,3 +181,21 @@ func runEval(_ args: [String]) throws {
         }
     }
 }
+
+/// `ida-replay summary <session>`: what the trip-summary screen shows, as text.
+func runSummary(_ args: [String]) throws {
+    let session = try RecordedSession(folder: try sessionURL(args))
+    let trip = TripSummary.build(session)
+    print("\(session.meta.sessionId)")
+    print("  \(f(trip.duration / 60, 1)) min, \(f(trip.distance / 1000, 2)) km, moving \(f(trip.movingTime / 60, 1)) min")
+    print("  average \(trip.averageSpeed.map { f($0 * 3.6, 0) } ?? "–") km/h, top \(trip.maxSpeed.map { f($0 * 3.6, 0) } ?? "–") km/h")
+    let levels: [AlertLevel] = [.critical, .warning, .caution, .info]
+    print("  alerts (\(trip.alertSource.rawValue)): " + levels.map { "\(trip.count($0)) \($0)" }.joined(separator: ", "))
+    print("  key moments: \(trip.keyMoments.count) in \(trip.episodes.count) episodes")
+    for m in trip.moments {
+        let d = m.distance.map { " \(f($0, 0)) m" } ?? ""
+        let g: String
+        if case .hardBrake(let x) = m.what { g = " \(f(x, 2)) g" } else { g = "" }
+        print("  \(f(m.videoTime, 1).padding(toLength: 7, withPad: " ", startingAt: 0)) s  \(m.level)  \(m.text)\(d)\(g)")
+    }
+}

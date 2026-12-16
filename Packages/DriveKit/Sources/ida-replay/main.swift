@@ -16,6 +16,7 @@ let usage = """
           --seconds <s>     how many seconds to print (default 1)
           --kinds <list>    comma list of frame,location,motion,heading,device (default all)
       ida-replay brakes <session> [--threshold g]    Strong braking moments, to check video/sensor sync
+      ida-replay summary <session>                   Trip summary: distance, speeds, alerts and hard braking
       ida-replay demo   [--out <folder>] [--duration s] [--car cx5|cx60|mx5|kodiaq|pajero]
                         [--scenario <name>|all]      Generate synthetic demo session(s); scenarios:
                                                      following, stopped-traffic, lead-braking, steady,
@@ -133,6 +134,9 @@ func run(_ args: [String]) async throws {
         for e in events {
             print("  video \(e.videoTime.map { f($0, 2) } ?? "?") s   \(f(e.deceleration, 2)) g")
         }
+
+    case "summary":
+        try runSummary(args)
 
     case "demo":
         let out = URL(filePath: option("--out", in: args) ?? "data/sessions", directoryHint: .isDirectory)

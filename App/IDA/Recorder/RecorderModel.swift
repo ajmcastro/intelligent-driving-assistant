@@ -3,6 +3,7 @@ import AVFoundation
 import Capture
 import DriveCore
 import Foundation
+import Link
 import Observation
 import os
 import Perception
@@ -58,6 +59,14 @@ final class RecorderModel {
     private(set) var lastSession: URL?
     /// True in daylight, from the camera's exposure (drives the day/night theme).
     private(set) var isDay = false
+    /// Automatic start and stop (M5): records when the car moves with the phone on the mount,
+    /// stops when parked. nil when off.
+    private(set) var autoStatus: AutoRecorder.Status?
+    private var auto = AutoRecorder()
+    private var autoTarget: (root: URL, car: CarProfile)?
+    /// The phone's media volume (0–1), which is what alert sounds play at. iOS doesn't let an
+    /// app raise it, so the recorder warns when it is low instead.
+    private(set) var volume: Float = 1
 
     /// Object detection on the live camera (M1).
     let perception = PerceptionModel()
@@ -84,6 +93,8 @@ final class RecorderModel {
     static let fakeCamera = ProcessInfo.processInfo.arguments.contains("-fake-camera")
     /// Launch argument that pretends the phone is hot, to check what the screen shows then.
     static let fakeHot = ProcessInfo.processInfo.arguments.contains("-fake-hot")
+    /// Simulator: day colours, to check the day theme.
+    static let fakeDay = ProcessInfo.processInfo.arguments.contains("-fake-day")
     #endif
 
     var isRecording: Bool { phase == .recording }
@@ -138,10 +149,13 @@ final class RecorderModel {
         let frameCount = QueueCounter()
         let inlet = perception.inlet
         let daylight = self.daylight
+        let video = PhoneLink.shared.video
         camera.onFrame = { [weak self] frame in
             // Camera queue. Perception gets the frame first: it only keeps the latest one, so this
             // never blocks recording.
             inlet.submit(FrameInput(pixelBuffer: frame.pixelBuffer, t: frame.hostTime))
+            // To the iPad, when one is connected (the encoder drops frames rather than wait).
+            video.submit(frame.pixelBuffer, t: frame.hostTime)
             if let recorder = active.current {
                 do {
                     try recorder.appendFrame(frame.pixelBuffer, presentationTime: frame.presentationTime,
@@ -228,10 +242,21 @@ final class RecorderModel {
         let ego = EgoEstimator.ego(at: frame.t, location: location, recentMotion: motionHistory.recent(until: frame.t),
                                    fallbackPitch: drive.car.pitch, daylight: daylight.withLock { $0.isDay })
         let out = drive.process(frame, road: road, ego: ego, roll: roll, intrinsics: k)
+        PhoneLink.shared.publish(t: frame.t, drive: drive, status: linkStatus)
         if let recorder = active.current {
             recorder.log(TracksFrame(out.snapshot), stream: SessionLayout.tracks)
             for e in out.events { recorder.log(e, stream: SessionLayout.alerts) }
         }
+    }
+
+    /// Phone and drive status for the iPad's HUD.
+    private var linkStatus: LinkStatus {
+        LinkStatus(carId: drive.car.id, carName: drive.car.name, recording: isRecording, live: true,
+                   speed: location.map(\.speed).flatMap { $0 >= 0 ? $0 : nil },
+                   course: headingDegrees ?? location.flatMap { $0.course >= 0 ? $0.course : nil },
+                   latitude: location?.lat, longitude: location?.lon, thermal: thermal,
+                   battery: battery.level >= 0 ? battery.level : nil, charging: battery.level >= 0 ? battery.charging : nil,
+                   intrinsics: intrinsics, daylight: isDay)
     }
 
     private func startTimer() {
@@ -245,12 +270,15 @@ final class RecorderModel {
         thermal = DeviceStatus.thermal
         #if targetEnvironment(simulator)
         if Self.fakeHot { thermal = .serious }
+        if Self.fakeDay { isDay = true }
         #endif
         // Off at "serious", back on only at "nominal", so the panel doesn't come and go.
         if thermal >= .serious { savesPower = true } else if thermal == .nominal { savesPower = false }
+        PhoneLink.shared.video.setEvery(thermal >= .serious ? 2 : 1)
         perception.rates = .live(thermal: thermal, standing: standstill.update(location, at: HostClock.now()))
         battery = DeviceStatus.battery
         freeBytes = DiskSpace.free()
+        volume = AVAudioSession.sharedInstance().outputVolume
         if cameraReady {
             let s = camera.stats()
             fps = s.fps
@@ -271,12 +299,49 @@ final class RecorderModel {
                                       charging: battery.charging, fps: fps, framesWritten: framesWritten,
                                       framesDropped: framesDropped + recorder.framesSkipped, freeBytes: freeBytes))
         }
+        autoTick()
     }
 
     // MARK: - Recording
 
     func toggleRecording(root: URL, car: CarProfile) async {
-        if isRecording { await stopRecording() } else { startRecording(root: root, car: car) }
+        if isRecording {
+            if autoStatus != nil { auto.driverStopped() }
+            await stopRecording()
+        } else {
+            startRecording(root: root, car: car)
+        }
+    }
+
+    /// Turns automatic start and stop on or off. While on, the screen doesn't lock: the phone
+    /// waits on the mount with the recorder open (iOS doesn't let an app use the camera from the
+    /// background).
+    func setAuto(_ on: Bool, root: URL, car: CarProfile) {
+        autoTarget = on ? (root, car) : nil
+        auto = AutoRecorder()
+        #if targetEnvironment(simulator)
+        auto.config.requireCharging = false  // the Simulator has no battery
+        #endif
+        autoStatus = on ? .needsMount : nil
+        if on { UIApplication.shared.isIdleTimerDisabled = true }
+    }
+
+    private func autoTick() {
+        guard let target = autoTarget, cameraReady else { return }
+        let battery = DeviceStatus.battery
+        let input = AutoRecorder.Input(t: HostClock.now(), speed: location?.speed, fixTime: location?.t,
+                                       pitch: hasMotion ? pitch : nil, roll: hasMotion ? roll : nil,
+                                       charging: battery.level < 0 ? nil : battery.charging)
+        let action = auto.update(input, recording: isRecording)
+        autoStatus = auto.status
+        switch action {
+        case .start where phase == .ready:
+            startRecording(root: target.root, car: target.car)
+        case .stop:
+            Task { await stopRecording() }
+        default:
+            break
+        }
     }
 
     func startRecording(root: URL, car: CarProfile) {

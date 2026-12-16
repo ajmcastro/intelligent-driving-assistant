@@ -5,8 +5,8 @@ import Foundation
 /// What the AR overlay and the 3D scene draw: the road users around the car in metres and the
 /// ego path, already coloured by risk. Built by the app from the world model and alert state, so
 /// the UI module doesn't depend on the risk code.
-public struct RoadScene: Sendable, Equatable {
-    public struct Object: Sendable, Equatable, Identifiable {
+public struct RoadScene: Sendable, Equatable, Codable {
+    public struct Object: Sendable, Equatable, Identifiable, Codable {
         public var id: Int
         public var cls: ObjectClass
         /// Forward distance from the camera to the object's near face (m).
@@ -33,7 +33,7 @@ public struct RoadScene: Sendable, Equatable {
         /// Likely a child (M4): drawn smaller, with a bigger head.
         public var child: Bool
 
-        public enum Signal: Sendable, Equatable { case left, right, hazard }
+        public enum Signal: String, Sendable, Equatable, Codable { case left, right, hazard }
 
         public init(id: Int, cls: ObjectClass, distance: Double, lateral: Double, halfWidth: Double,
                     rangeRate: Double = 0, ttc: Double? = nil, inPath: Bool = false, isLead: Bool = false,
@@ -58,8 +58,8 @@ public struct RoadScene: Sendable, Equatable {
     }
 
     /// A lane line in metres: x(z) = c0 + c1·z + c2·z² for zMin…zMax.
-    public struct Lane: Sendable, Equatable {
-        public enum Kind: Sendable, Equatable { case left, right, other }
+    public struct Lane: Sendable, Equatable, Codable {
+        public enum Kind: String, Sendable, Equatable, Codable { case left, right, other }
         public var c0: Double, c1: Double, c2: Double
         public var zMin: Double, zMax: Double
         public var kind: Kind
@@ -80,7 +80,7 @@ public struct RoadScene: Sendable, Equatable {
     }
 
     /// A traffic sign read recently.
-    public struct Sign: Sendable, Equatable, Identifiable {
+    public struct Sign: Sendable, Equatable, Identifiable, Codable {
         public var id: Int
         public var cls: SignClass
         public var distance: Double?
@@ -96,7 +96,7 @@ public struct RoadScene: Sendable, Equatable {
     }
 
     /// A crossing or stop line on the road ahead (m from the camera).
-    public struct Marking: Sendable, Equatable, Identifiable {
+    public struct Marking: Sendable, Equatable, Identifiable, Codable {
         public var id: Int
         public var kind: MarkingKind
         /// Near edge and, for crossings, far edge (forward distance, m).

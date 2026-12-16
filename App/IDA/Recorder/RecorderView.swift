@@ -18,6 +18,13 @@ struct RecorderView: View {
     /// What the small panel shows on a phone (an iPad has room for both).
     @State private var panel = SmallPanel.scene
     @State private var confirmLeave = false
+    /// Automatic start and stop, kept between launches. `autoArmed` (from the "Start IDA drive"
+    /// shortcut) turns it on for this visit whatever the setting.
+    @AppStorage("autoRecord") private var autoStored = false
+    var autoArmed: Bool? = nil
+    @State private var autoOn = false
+    /// The drive just recorded, shown as a trip summary once it is saved.
+    @State private var finished: SessionSummary?
 
     enum SmallPanel: String, CaseIterable {
         case scene = "3D view", map = "Map", none = "No panel"
@@ -41,6 +48,17 @@ struct RecorderView: View {
         .onChange(of: model.isRecording) { _, recording in
             showGuides = !recording  // the guides are for aiming the phone; keep the road clear after that
             if !recording { rememberMount() }
+            if recording { finished = nil }  // auto start while the last trip's summary is up
+        }
+        .onChange(of: model.lastSession) { _, url in
+            guard let url, scenePhase == .active else { return }
+            app.refreshSessions()
+            finished = app.sessionSummary(at: url)
+        }
+        .fullScreenCover(item: $finished) { session in
+            NavigationStack {
+                TripSummaryView(session: session) { finished = nil }
+            }
         }
         .alert("Stop recording?", isPresented: $confirmLeave) {
             Button("Stop, save and leave") { dismiss() }  // onDisappear finishes the recording
@@ -48,7 +66,11 @@ struct RecorderView: View {
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
-        .task { await model.prepare(car: app.selectedCar) }
+        .task {
+            await model.prepare(car: app.selectedCar)
+            autoOn = autoArmed ?? autoStored
+            model.setAuto(autoOn, root: app.sessionsRoot, car: app.selectedCar)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { Task { await model.saveBeforeBackground() } }
         }
@@ -201,8 +223,19 @@ struct RecorderView: View {
     private var currentAlert: AlertPresentation? {
         #if targetEnvironment(simulator)
         if RecorderModel.fakeCamera, model.isRecording {
-            return AlertPresentation(id: 1, title: "Sinal vermelho", detail: "31 m", severity: .warning,
-                                     systemImage: "hand.raised.fill", side: .centre)
+            // Cycles through the four levels every 2 s, to check how each one reads.
+            let samples = [
+                AlertPresentation(id: 1, title: "Passadeira", detail: "40 m", severity: .info,
+                                  systemImage: "figure.walk", side: .centre),
+                AlertPresentation(id: 2, title: "Distância curta", detail: "14 m", severity: .caution,
+                                  systemImage: "arrow.down.and.line.horizontal.and.arrow.up", side: .centre),
+                AlertPresentation(id: 3, title: "Criança a atravessar", detail: "18 m", severity: .warning,
+                                  systemImage: "figure.and.child.holdinghands", side: .right),
+                AlertPresentation(id: 4, title: "Trave!", detail: "9 m", severity: .critical,
+                                  systemImage: "exclamationmark.octagon.fill", side: .centre),
+            ]
+            let elapsed = model.recordingStart.map { Date().timeIntervalSince($0) } ?? 0
+            return samples[Int(elapsed / 2) % samples.count]
         }
         #endif
         guard model.perception.enabled, isFresh else { return nil }
@@ -348,12 +381,14 @@ struct RecorderView: View {
                         RecordingBadge(elapsed: ctx.date.timeIntervalSince(start))
                     }
                     chips(checks.filter { $0.severity >= .caution })
+                    if let a = autoCheck, a.severity >= .caution { chips([a]) }
                 }
             } else {
                 if case .failed(let why) = model.phase, model.cameraAvailable {
                     StatusChip(why, systemImage: "exclamationmark.triangle", severity: .critical)
                 }
                 VStack(alignment: .leading, spacing: 8) {
+                    if let a = autoCheck { chips([a]) }
                     HStack(spacing: 8) { chips(Array(checks.prefix(3))) }
                     HStack(spacing: 8) { chips(Array(checks.dropFirst(3))) }
                 }
@@ -371,6 +406,22 @@ struct RecorderView: View {
         var id: String { symbol }
     }
 
+    /// Automatic start's state, first in the list while it's on.
+    private var autoCheck: Check? {
+        guard let s = model.autoStatus else { return nil }
+        let symbol = "autostartstop"
+        switch s {
+        case .needsMount: return Check(text: "Auto · put the phone on the mount", symbol: symbol, severity: .caution)
+        case .needsCharger: return Check(text: "Auto · plug in the charger", symbol: symbol, severity: .caution)
+        case .waitingToMove: return Check(text: "Auto · starts when you drive off", symbol: symbol, severity: .ok)
+        case .pausedByDriver: return Check(text: "Auto · paused until the car stops", symbol: symbol, severity: .info)
+        case .recording: return Check(text: "Auto", symbol: symbol, severity: .ok)
+        case .stoppingIn(let s):
+            return Check(text: "Auto · stops in \(s / 60):\(String(format: "%02d", s % 60)) if parked", symbol: symbol,
+                         severity: .caution)
+        }
+    }
+
     private var checks: [Check] {
         var list = [
             Check(text: gpsText, symbol: "location.fill", severity: gpsSeverity),
@@ -383,6 +434,10 @@ struct RecorderView: View {
                   severity: model.cameraAvailable && model.fps < 25 ? .caution : .neutral),
             Check(text: detectText, symbol: "viewfinder", severity: detectSeverity),
         ]
+        if model.volume < 0.3 {
+            list.append(Check(text: "Volume \(Int((model.volume * 100).rounded())) %", symbol: "speaker.wave.1",
+                              severity: model.volume < 0.1 ? .warning : .caution))
+        }
         if model.framesDropped > 0 {
             list.append(Check(text: "\(model.framesDropped) dropped", symbol: "exclamationmark.triangle", severity: .caution))
         }
@@ -416,10 +471,26 @@ struct RecorderView: View {
         .opacity(canRecord ? 1 : 0.35)
         .frame(maxHeight: .infinity)
         .overlay(alignment: .top) {
-            roundButton(muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                        label: muted ? "Turn alert sounds on" : "Mute alert sounds") {
-                muted.toggle()
-                model.drive.sounder.muted = muted
+            VStack(spacing: 12) {
+                roundButton(muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                            label: muted ? "Turn alert sounds on" : "Mute alert sounds (Critical alerts still sound)") {
+                    muted.toggle()
+                    model.drive.sounder.muted = muted
+                }
+                Button {
+                    autoOn.toggle()
+                    autoStored = autoOn
+                    model.setAuto(autoOn, root: app.sessionsRoot, car: app.selectedCar)
+                } label: {
+                    RoundIcon(symbol: "autostartstop")
+                        .overlay(alignment: .bottomTrailing) {
+                            Circle().fill(autoOn ? theme.ok : theme.textSecondary.opacity(0.5))
+                                .frame(width: 11, height: 11)
+                                .overlay(Circle().stroke(.black.opacity(0.5), lineWidth: 1))
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(autoOn ? "Automatic start is on" : "Automatic start is off")
             }
         }
         .overlay(alignment: .bottom) {

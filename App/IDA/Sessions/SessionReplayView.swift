@@ -1,6 +1,7 @@
 import AVFoundation
 import DriveCore
 import DriveUI
+import Link
 import MapKit
 import Perception
 import Replay
@@ -46,7 +47,8 @@ final class ReplayModel {
     private var frameTimer: Timer?
     private var ticks = 0
 
-    func load(_ url: URL) async {
+    /// - Parameter start: seconds into the video to start from (a moment picked in the trip summary).
+    func load(_ url: URL, start: Double? = nil) async {
         do {
             let s = try await Task.detached(priority: .userInitiated) { try RecordedSession(folder: url) }.value
             session = s
@@ -68,6 +70,11 @@ final class ReplayModel {
             observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 15), queue: .main) {
                 [weak self] time in
                 MainActor.assumeIsolated { self?.videoTime = time.seconds }
+            }
+            if let start, start > 0 {
+                // A seek before the item is ready is dropped: wait for it (a fraction of a second).
+                for _ in 0..<60 where item.status == .unknown { try? await Task.sleep(for: .milliseconds(50)) }
+                seek(to: start)
             }
             play()
             await perception.start()
@@ -123,11 +130,16 @@ final class ReplayModel {
         if isPlaying, player.rate == 0, atEnd { isPlaying = false }
         if ticks % 30 == 0 { perception.refreshPerf() }
         if detectionSource == .recorded { feedRecorded() }
-        guard detectionSource == .rerun, perception.isReady, let output = videoOutput, let session else { return }
+        let rerun = detectionSource == .rerun && perception.isReady
+        let video = PhoneLink.shared.video
+        guard rerun || video.isActive, let output = videoOutput, let session else { return }
         let itemTime = output.itemTime(forHostTime: CACurrentMediaTime())
         guard output.hasNewPixelBuffer(forItemTime: itemTime),
               let buffer = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil),
               let t = session.hostTime(videoTime: itemTime.seconds) else { return }
+        // The iPad sees replay as if live: stamped now, like the replayed states.
+        video.submit(buffer, t: HostClock.now())
+        guard rerun else { return }
         // Latency in replay is measured from hand-in, not from the (long past) recording time.
         perception.inlet.submit(FrameInput(pixelBuffer: buffer, t: t, arrival: HostClock.now()))
     }
@@ -146,6 +158,13 @@ final class ReplayModel {
                                    fallbackPitch: drive.car.pitch, daylight: session.isDay(at: frame.t))
         let roll = session.motion(at: frame.t).map { Geometry.roll(deviceGravity: $0.gravity) } ?? drive.car.roll
         drive.process(frame, road: road, ego: ego, roll: roll, intrinsics: intrinsics, sound: isPlaying)
+        let fix = session.location(at: frame.t)
+        PhoneLink.shared.publish(t: HostClock.now(), drive: drive, status: LinkStatus(
+            carId: drive.car.id, carName: drive.car.name,
+            speed: fix.flatMap { $0.speed >= 0 ? $0.speed : nil },
+            course: session.heading(at: frame.t).map { $0.trueHeading >= 0 ? $0.trueHeading : $0.magnetic }
+                ?? fix.flatMap { $0.course >= 0 ? $0.course : nil },
+            latitude: fix?.lat, longitude: fix?.lon, intrinsics: intrinsics, daylight: session.isDay(at: frame.t)))
     }
 
     /// Feeds the saved detections up to the current video time, in order. After a seek it starts
@@ -217,6 +236,8 @@ struct SessionReplayView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     var summary: SessionSummary
+    /// Seconds into the video to start from.
+    var start: Double? = nil
     @State private var model = ReplayModel()
     @State private var pendingDelete: SessionSummary?
     @State private var showGuides = true
@@ -233,7 +254,7 @@ struct SessionReplayView: View {
             app.delete(session)
             dismiss()
         }
-        .task { await model.load(summary.url) }
+        .task { await model.load(summary.url, start: start) }
         .onDisappear { model.stop() }
     }
 

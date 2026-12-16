@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// What an alert shows on screen. Built by the app from the alert engine's state.
-public struct AlertPresentation: Sendable, Equatable, Identifiable {
-    public enum Side: Sendable, Equatable {
+public struct AlertPresentation: Sendable, Equatable, Identifiable, Codable {
+    public enum Side: String, Sendable, Equatable, Codable {
         case left, centre, right
 
         /// Screen edge that glows: centre hazards light the bottom edge.
@@ -58,10 +58,11 @@ public struct AlertPill: View {
                     .opacity(0.9)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(theme.textOn(alert.severity))
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
-        .background(Capsule().fill(c.opacity(alert.severity >= .warning ? 0.85 : 0.6)))
+        // Nearly opaque: the text colour is chosen against the alert colour, not against what's behind.
+        .background(Capsule().fill(c.opacity(0.94)))
         .glassEffect(.regular.tint(c.opacity(0.4)), in: Capsule())
         .shadow(color: c.opacity(0.6), radius: alert.severity == .critical ? 24 : 12)
         .accessibilityElement(children: .combine)
@@ -74,11 +75,11 @@ public struct AlertPill: View {
         Color.gray
         EdgeGlow(side: .bottom, severity: .critical)
         VStack(spacing: 20) {
-            AlertPill(AlertPresentation(id: 1, title: "Trave!", detail: "9 m · 1.2 s", severity: .critical,
+            AlertPill(AlertPresentation(id: 1, title: "Trave!", detail: "9 m", severity: .critical,
                                         systemImage: "exclamationmark.octagon.fill", side: .centre))
-            AlertPill(AlertPresentation(id: 2, title: "Atenção à frente", detail: "18 m · 2.3 s", severity: .warning,
+            AlertPill(AlertPresentation(id: 2, title: "Atenção à frente", detail: "18 m", severity: .warning,
                                         systemImage: "car.rear.fill", side: .centre))
-            AlertPill(AlertPresentation(id: 3, title: "Distância curta", detail: "0.8 s", severity: .caution,
+            AlertPill(AlertPresentation(id: 3, title: "Distância curta", detail: "14 m", severity: .caution,
                                         systemImage: "arrow.down.and.line.horizontal.and.arrow.up", side: .centre))
         }
     }
