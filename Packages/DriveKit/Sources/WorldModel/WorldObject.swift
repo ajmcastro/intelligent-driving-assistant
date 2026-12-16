@@ -74,12 +74,15 @@ public struct WorldObject: Sendable, Codable, Equatable, Identifiable {
     /// Which way a person's body faces (M4, degrees, body pose averaged over a second): 0 = towards
     /// the camera, ±180 = away, +90 = towards the image's right; nil if unclear.
     public var facing: Double?
+    /// Chance a person starts crossing in front of us within 2 s (M4, `CrossingIntent`); logged only.
+    public var intent: Double?
 
     enum CodingKeys: String, CodingKey {
         case id, cls = "c", box = "b", distance = "d", distanceStd = "ds", source = "src", lateral = "x",
              halfWidth = "hw", rangeRate = "v", rangeAccel = "a", rangeAccelStd = "as", ttc, headway = "hdw", inPath = "path",
              coasting = "pred", age, trendClosing = "tc", shortTrendClosing = "tcs", lateralRate = "xr", sizeClosing = "tcw",
-             brakeLamp = "bl", turnSignal = "ts", height = "hm", riding = "ride", facing = "face", child = "kid"
+             brakeLamp = "bl", turnSignal = "ts", height = "hm", riding = "ride", facing = "face", child = "kid",
+             intent = "int"
     }
 
     public init(id: Int, cls: ObjectClass, box: Detection, distance: Double, distanceStd: Double,

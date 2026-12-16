@@ -109,3 +109,12 @@ struct PedestrianTests {
         #expect(waiting(person(lateral: 3.8, rate: 0, distance: 10), crossingAt: 10).isEmpty)  // 0.7 s: too late
     }
 }
+
+/// The crossing-intent model's numbers (logged only, see `CrossingIntent`).
+struct CrossingIntentTests {
+    @Test func walkingInSlowlyScoresHigherThanStandingByAFastRoad() {
+        let walking = CrossingIntent.probability(distance: 10, lateral: 2, inward: 1.4, closing: 3, speed: 3)
+        let standing = CrossingIntent.probability(distance: 25, lateral: 4, inward: 0, closing: 14, speed: 14)
+        #expect(walking > 0.5 && standing < 0.2)
+    }
+}

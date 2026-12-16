@@ -170,6 +170,9 @@ public struct WorldModel: Sendable {
         }
         Self.markRiders(&objects)
         markChildren(&objects, t: ego.t, imageHeight: Double(k.height))
+        for i in objects.indices where objects[i].isPedestrian && !objects[i].coasting {
+            objects[i].intent = (CrossingIntent.probability(objects[i], speed: ego.speed ?? 0) * 1000).rounded() / 1000
+        }
         objects.sort { $0.distance < $1.distance }
         let lead = objects.first { $0.inPath && $0.isVehicle && $0.distance > 0 }
         let ground = markings.update(road, t: ego.t, speed: ego.speed, cameraHeight: config.car.cameraHeight,

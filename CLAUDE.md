@@ -60,6 +60,7 @@ uv run --extra export ida-train-arrows crops|train|report   # ATLAS (data/datase
 uv run --extra export ida-signs report|yolo|train-detector|export-detector|crops|train-classifier   # MTSD + GTSRB → IDASignDetector, IDASignClassifier
 uv run --extra video --extra export ida-brakelamp crops --sessions ../data/sessions --blur-plates   # own drives (needs data/risk tracks) → data/datasets/brakelamp
 uv run --extra video ida-brakelamp sheet && uv run --extra export ida-brakelamp train   # review sheet; → IDABrakeLamp
+uv run --extra export ida-intent build && uv run --extra export ida-intent train   # PIE annotations (data/datasets/intent/PIE) → crossing-intent weights for CrossingIntent.swift
 uv run --extra video ida-label build <session>... --set <name>   # moments from data/risk/<name> → clips in data/review/label/<name>
 uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: local only); then: uv run ida-label write <name> → labels.json
 ```
@@ -80,7 +81,7 @@ uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: l
   from `RoadFrame.lamps`, and `turnSignal` from `TurnSignalDetector`: blink at 1–2.5 Hz in the amber share
   of each box side, read by `AmberMeter` into `RoadFrame.signals`; person `facing` angle from `FacingEstimator`
   on Vision body poses read by `PoseReader` into `RoadFrame.poses`; `child` from `ChildEstimator`: two of body
-  proportions, a taller person beside them, height against the people around), `Risk` (M2: `RiskRules` → `AlertEngine` with
+  proportions, a taller person beside them, height against the people around; `intent` from `CrossingIntent`, logged only), `Risk` (M2: `RiskRules` → `AlertEngine` with
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
   light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians` (and a waiting-at-a-zebra caution in `RiskRules.waiting`), cyclist-passing (1.5 m) and animal-on-road rules in `RiskRules.cyclists`/`animals` (pedestrians need a crossing nearby

@@ -405,6 +405,17 @@ recorded and with model-read road. DTLD could still be added to the training dat
 3. Crossing intent model: features = position relative to kerb/lane/zebra crossing, body orientation,
    velocity toward road, time near kerb. Start with a gradient-boosted model or small temporal network
    trained on JAAD/PIE plus own labelled clips.
+   First version (16 Dec), logged only: `CrossingIntent` (WorldModel), a logistic regression on what our
+   tracker gives (distance, sideways offset, sideways speed towards the middle, closing speed, our speed),
+   trained on PIE's annotations only (`ida-intent`, MIT; no videos), its boxes turned into metres with
+   PIE's calibration. PIE's camera looks 10° *up* (`cam_pitch_deg` −10: horizon 177 px below the centre,
+   which the people's boxes confirm). Target: starts crossing in front of the car within 2 s. PIE's test
+   sets: AUC 0.77 (sideways speed alone 0.72), AP 0.20 at a 5.5 % base rate (boosted trees: AUC 0.76,
+   AP 0.32). On our drives it scored the 6 real pedestrian alerts 0.48–0.71 and the false ones 0.27–0.42,
+   but our speed weighs so much that someone walking briskly onto a zebra 20 m ahead at 29 km/h scores
+   0.31, so no rule uses it: gating adult cautions at 0.4 would have removed one false alert and risked
+   real ones. It is written per person as `int` in tracks.jsonl, to be checked on later drives. JAAD
+   annotations are in `data/datasets/intent/JAAD` too (no numeric speed nor calibration: not used).
 4. Extra classes: e-scooter riders, trams, wild/farm animals (fine-tune detector).
    First look (15 Dec): today's COCO detector on 715 Open Images photos (validation/test, CC BY) of
    animals, box at least 5 % of the image wide, counted as found when read as any class the app maps to

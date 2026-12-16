@@ -238,7 +238,7 @@ def detections_table(rows: list[dict]) -> pd.DataFrame:
 TRACK_COLUMNS = [
     "t", "ego_v", "ego_yaw", "ego_pitch", "lead", "id", "c", "d", "ds", "src", "x", "hw",
     "v", "a", "as", "ttc", "hdw", "path", "pred", "bx", "by", "bw", "bh", "bl", "ts",
-    "hm", "ride", "face", "kid",
+    "hm", "ride", "face", "kid", "int",
 ]  # fmt: skip
 
 
@@ -251,8 +251,9 @@ def tracks_table(rows: list[dict]) -> pd.DataFrame:
     (lateral m, + right), ``hw`` (half width m), ``v`` (range rate m/s, < 0 closing), ``a`` and
     ``as`` (range acceleration and its 1-sigma), ``ttc`` and ``hdw`` (s), ``path`` (in the ego
     path), ``pred`` (predicted, not detected), ``bx, by, bw, bh`` (filtered box, normalised),
-    ``bl`` (probability its brake lamps are lit, M4; missing when not read). Frames with no
-    objects are kept as one row with ``id`` missing.
+    ``bl`` (probability its brake lamps are lit, M4; missing when not read), ``int`` (a person's
+    chance of starting to cross in front of us within 2 s, M4 crossing-intent model, logged only).
+    Frames with no objects are kept as one row with ``id`` missing.
     """
     out = []
     for r in rows:
