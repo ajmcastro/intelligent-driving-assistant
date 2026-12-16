@@ -59,6 +59,9 @@ final class RecorderModel {
     private(set) var lastSession: URL?
     /// True in daylight, from the camera's exposure (drives the day/night theme).
     private(set) var isDay = false
+    /// The phone's media volume (0–1), which is what alert sounds play at. iOS doesn't let an
+    /// app raise it, so the recorder warns when it is low instead.
+    private(set) var volume: Float = 1
 
     /// Object detection on the live camera (M1).
     let perception = PerceptionModel()
@@ -85,6 +88,8 @@ final class RecorderModel {
     static let fakeCamera = ProcessInfo.processInfo.arguments.contains("-fake-camera")
     /// Launch argument that pretends the phone is hot, to check what the screen shows then.
     static let fakeHot = ProcessInfo.processInfo.arguments.contains("-fake-hot")
+    /// Simulator: day colours, to check the day theme.
+    static let fakeDay = ProcessInfo.processInfo.arguments.contains("-fake-day")
     #endif
 
     var isRecording: Bool { phase == .recording }
@@ -246,7 +251,7 @@ final class RecorderModel {
                    course: headingDegrees ?? location.flatMap { $0.course >= 0 ? $0.course : nil },
                    latitude: location?.lat, longitude: location?.lon, thermal: thermal,
                    battery: battery.level >= 0 ? battery.level : nil, charging: battery.level >= 0 ? battery.charging : nil,
-                   intrinsics: intrinsics)
+                   intrinsics: intrinsics, daylight: isDay)
     }
 
     private func startTimer() {
@@ -260,6 +265,7 @@ final class RecorderModel {
         thermal = DeviceStatus.thermal
         #if targetEnvironment(simulator)
         if Self.fakeHot { thermal = .serious }
+        if Self.fakeDay { isDay = true }
         #endif
         // Off at "serious", back on only at "nominal", so the panel doesn't come and go.
         if thermal >= .serious { savesPower = true } else if thermal == .nominal { savesPower = false }
@@ -267,6 +273,7 @@ final class RecorderModel {
         perception.rates = .live(thermal: thermal, standing: standstill.update(location, at: HostClock.now()))
         battery = DeviceStatus.battery
         freeBytes = DiskSpace.free()
+        volume = AVAudioSession.sharedInstance().outputVolume
         if cameraReady {
             let s = camera.stats()
             fps = s.fps

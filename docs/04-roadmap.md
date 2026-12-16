@@ -748,6 +748,22 @@ for the next keyframe; a display gets video starting at a keyframe); Simulators:
 on the iPad at 22–29 ms from frame to arrival (same Mac, so this is encode + send + decode, without
 Wi-Fi). Not yet measured on the devices.
 
+*Alert design review (16 Dec 2026).* Pill text was white on the severity colour, 1.6–3.4 : 1
+contrast at night (Caution yellow worst); it is now dark on the night colours and dark or white by
+day, chosen per level for ≥ 4.5 : 1, on a nearly opaque pill. Caution and Warning were 16° apart in
+hue and now 27° (yellower Caution, redder Warning). The detail shows the distance only (no
+seconds-to-collision next to it), and the longest titles were shortened ("Carro a travar",
+"Ciclista · 1,5 m"). Voice: each kind has its own short pt-PT phrase naming what to look at
+("Peão", "Criança", "Ciclista", "Sinal vermelho", "Trave!"), separate from the screen text, and it
+is now spoken for Warning too (after the tones; a Warning never cuts off speech in progress, a
+Critical does). Speeding and the crossing notice stay tones-only or silent. Mute silences
+everything except Critical and lasts for the drive; iOS doesn't let an app set the volume, so the
+recorder shows a chip when the media volume is below 30 %. The iPad follows the phone between the
+day and night themes (the phone sends its daylight reading) and stays silent. Checked in the
+Simulator: all four levels in both themes (`-fake-camera` now cycles through them, `-fake-day`
+forces day colours). Not yet heard in the car: whether the voice is loud and clear enough over road
+noise, and whether Warning speech is too frequent on a real drive.
+
 ---
 
 ## M6 — Hardening and evaluation

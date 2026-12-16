@@ -2,8 +2,12 @@ import AVFoundation
 import Foundation
 import Risk
 
-/// Alert sounds: short tones for Warning, faster higher tones plus a pt-PT voice for Critical
-/// (docs/09-ui-ux.md §9.5). Music from other apps is lowered while an alert plays, then restored.
+/// Alert sounds (docs/09-ui-ux.md §9.5):
+/// - Info, Caution: silent (they are on screen).
+/// - Warning: two beeps, then one to three pt-PT words naming what to look at ("Peão", "Ciclista").
+/// - Critical: three faster, higher beeps and the voice ("Trave!").
+/// - Mute silences everything except Critical; it lasts for the drive (the recorder starts unmuted).
+/// Music from other apps is lowered while an alert plays, then restored.
 ///
 /// iOS notes:
 /// - `AVAudioSession` is the app's audio "contract" with the system. `.playback` keeps sounds
@@ -31,9 +35,9 @@ final class AlertSounder {
         criticalTone = makeTone(frequency: 1320, beeps: 3, beep: 0.09, gap: 0.05)
     }
 
-    /// Plays the sound for an alert that just started or escalated (Caution and Info are silent).
-    func play(level: AlertLevel, text: String) {
-        guard !muted, level >= .warning else { return }
+    /// Plays the sound for an alert that just started or escalated.
+    func play(level: AlertLevel, speech text: String?) {
+        guard level >= .warning, !muted || level == .critical else { return }
         let now = ProcessInfo.processInfo.systemUptime
         // Several alerts in the same instant: one sound is enough.
         guard now - lastPlay > 0.5 || level == .critical else { return }
@@ -44,15 +48,17 @@ final class AlertSounder {
             player.scheduleBuffer(tone, at: nil)
             player.play()
         }
-        if level == .critical {
-            speech.stopSpeaking(at: .immediate)
+        // A Critical alert cuts off whatever is being said; a Warning doesn't talk over it.
+        if level == .critical { speech.stopSpeaking(at: .immediate) }
+        let speaks = text != nil && !speech.isSpeaking
+        if speaks, let text {
             let u = AVSpeechUtterance(string: text)
             u.voice = AVSpeechSynthesisVoice(language: "pt-PT")
-            u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.1
+            u.rate = AVSpeechUtteranceDefaultSpeechRate * (level == .critical ? 1.15 : 1.05)
             u.preUtteranceDelay = 0.35  // after the beeps
             speech.speak(u)
         }
-        releaseAfter(level == .critical ? 2.5 : 1.0)
+        releaseAfter(speaks ? 2.5 : 1.0)
     }
 
     private func activate() -> Bool {

@@ -16,7 +16,7 @@ private func sampleState(seq: Int = 1, t: Double = 100) -> LinkState {
     scene.speedLimit = 50
     scene.light = .red
     scene.lightArrow = .left
-    let alert = AlertPresentation(id: 9, title: "Carro à frente a travar", detail: "18 m", severity: .warning,
+    let alert = AlertPresentation(id: 9, title: "Carro a travar", detail: "18 m", severity: .warning,
                                   systemImage: "car.rear.fill", side: .centre)
     let status = LinkStatus(carId: "cx5", carName: "Mazda CX-5", recording: true, live: true, speed: 13.9,
                             course: 87, latitude: 38.7, longitude: -9.1, thermal: .fair, battery: 0.8, charging: true)

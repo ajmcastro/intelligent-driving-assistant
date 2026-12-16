@@ -46,12 +46,15 @@ public struct LinkStatus: Codable, Sendable, Equatable {
     /// The camera's intrinsics (full-resolution pixels), so the display can draw the AR overlay
     /// on the video: the overlay only needs the scaling between the two sizes.
     public var intrinsics: CameraIntrinsics?
+    /// Daylight by the camera's exposure: the display switches to day colours with the phone.
+    public var daylight: Bool?
 
     public init(carId: String, carName: String, recording: Bool = false, live: Bool = false,
                 speed: Double? = nil, course: Double? = nil, latitude: Double? = nil, longitude: Double? = nil,
                 thermal: ThermalLevel? = nil, battery: Double? = nil, charging: Bool? = nil,
-                intrinsics: CameraIntrinsics? = nil) {
+                intrinsics: CameraIntrinsics? = nil, daylight: Bool? = nil) {
         self.intrinsics = intrinsics
+        self.daylight = daylight
         self.carId = carId
         self.carName = carName
         self.recording = recording

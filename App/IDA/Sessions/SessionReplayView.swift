@@ -158,7 +158,7 @@ final class ReplayModel {
             speed: fix.flatMap { $0.speed >= 0 ? $0.speed : nil },
             course: session.heading(at: frame.t).map { $0.trueHeading >= 0 ? $0.trueHeading : $0.magnetic }
                 ?? fix.flatMap { $0.course >= 0 ? $0.course : nil },
-            latitude: fix?.lat, longitude: fix?.lon, intrinsics: intrinsics))
+            latitude: fix?.lat, longitude: fix?.lon, intrinsics: intrinsics, daylight: session.isDay(at: frame.t)))
     }
 
     /// Feeds the saved detections up to the current video time, in order. After a seek it starts

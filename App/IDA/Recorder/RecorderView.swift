@@ -201,8 +201,19 @@ struct RecorderView: View {
     private var currentAlert: AlertPresentation? {
         #if targetEnvironment(simulator)
         if RecorderModel.fakeCamera, model.isRecording {
-            return AlertPresentation(id: 1, title: "Sinal vermelho", detail: "31 m", severity: .warning,
-                                     systemImage: "hand.raised.fill", side: .centre)
+            // Cycles through the four levels every 2 s, to check how each one reads.
+            let samples = [
+                AlertPresentation(id: 1, title: "Passadeira", detail: "40 m", severity: .info,
+                                  systemImage: "figure.walk", side: .centre),
+                AlertPresentation(id: 2, title: "Distância curta", detail: "14 m", severity: .caution,
+                                  systemImage: "arrow.down.and.line.horizontal.and.arrow.up", side: .centre),
+                AlertPresentation(id: 3, title: "Criança a atravessar", detail: "18 m", severity: .warning,
+                                  systemImage: "figure.and.child.holdinghands", side: .right),
+                AlertPresentation(id: 4, title: "Trave!", detail: "9 m", severity: .critical,
+                                  systemImage: "exclamationmark.octagon.fill", side: .centre),
+            ]
+            let elapsed = model.recordingStart.map { Date().timeIntervalSince($0) } ?? 0
+            return samples[Int(elapsed / 2) % samples.count]
         }
         #endif
         guard model.perception.enabled, isFresh else { return nil }
@@ -383,6 +394,10 @@ struct RecorderView: View {
                   severity: model.cameraAvailable && model.fps < 25 ? .caution : .neutral),
             Check(text: detectText, symbol: "viewfinder", severity: detectSeverity),
         ]
+        if model.volume < 0.3 {
+            list.append(Check(text: "Volume \(Int((model.volume * 100).rounded())) %", symbol: "speaker.wave.1",
+                              severity: model.volume < 0.1 ? .warning : .caution))
+        }
         if model.framesDropped > 0 {
             list.append(Check(text: "\(model.framesDropped) dropped", symbol: "exclamationmark.triangle", severity: .caution))
         }
@@ -417,7 +432,7 @@ struct RecorderView: View {
         .frame(maxHeight: .infinity)
         .overlay(alignment: .top) {
             roundButton(muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                        label: muted ? "Turn alert sounds on" : "Mute alert sounds") {
+                        label: muted ? "Turn alert sounds on" : "Mute alert sounds (Critical alerts still sound)") {
                 muted.toggle()
                 model.drive.sounder.muted = muted
             }

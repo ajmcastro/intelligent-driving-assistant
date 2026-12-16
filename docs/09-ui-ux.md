@@ -101,10 +101,17 @@ windshield; trip summary shows the route on a 3D map with alert markers.
 ## 9.5 Alerts
 
 - **Edge glow** on the side of the hazard, in its severity colour; pulses only when Critical.
-- **Alert pill** at the bottom: icon + 2–3 words + distance (pt-PT, e.g. "Criança · 12 m").
+- **Alert pill** at the bottom: icon + 2–3 words + distance (pt-PT, e.g. "Criança · 12 m"). Text
+  colour per level and theme for ≥ 4.5 : 1 contrast (`DriveTheme.textOn`); distance only, no
+  seconds-to-collision.
 - **In-scene highlight**: the object itself glows in AR and 3D views.
-- **Sound**: short distinct tones per level; voice for Critical; stereo panning by side where
-  supported.
+- **Sound**: Info and Caution silent; Warning two tones then a 1–3 word pt-PT phrase naming what to
+  look at (`HazardKind.speech`: "Peão", "Ciclista", "Sinal vermelho"; speeding is tones only);
+  Critical three faster, higher tones and the voice ("Trave!"), cutting off any speech in progress.
+  Other audio is ducked meanwhile. Stereo panning by side where supported (not yet).
+- **Mute** silences everything except Critical, for the current drive only. The recorder warns when
+  the media volume is below 30 % (an app can't set it). The iPad never sounds.
+- **Day/night**: the phone switches theme from the camera's exposure; the iPad follows the phone.
 - **Smooth in, firm out**: alerts animate in fast (< 100 ms) and leave gently, never flicker.
 
 ## 9.6 Visual language

@@ -9,9 +9,12 @@ import SwiftUI
 /// video and map at the side, and the alert rail at the bottom. Everything comes from the iPhone.
 struct DisplayView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.driveTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var model = DisplayModel()
+
+    /// Same rule as the phone's recorder: day colours while the phone's camera sees daylight.
+    private var isDay: Bool { model.state?.status.daylight == true }
+    private var theme: DriveTheme { isDay ? .day : .night }
 
     /// No state for this long → the phone is parked or paused; the scene dims.
     static let staleAfter = 1.5
@@ -53,6 +56,8 @@ struct DisplayView: View {
                     .allowsHitTesting(false)
             }
         }
+        .environment(\.driveTheme, theme)
+        .animation(.easeInOut(duration: 0.8), value: isDay)
         .onAppear {
             model.start()
             UIApplication.shared.isIdleTimerDisabled = true
