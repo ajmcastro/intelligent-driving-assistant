@@ -764,6 +764,20 @@ Simulator: all four levels in both themes (`-fake-camera` now cycles through the
 forces day colours). Not yet heard in the car: whether the voice is loud and clear enough over road
 noise, and whether Warning speech is too frequent on a real drive.
 
+*Trip summary (16 Dec 2026).* `TripSummary` (Risk) reads a session into distance (GPS fixes better
+than 30 m, jumps over 250 km/h dropped), moving time, average and top speed, the route thinned to
+one point every 10 m, and the moments: each alert once at its highest level, with where it
+happened, plus hard braking (≥ 0.3 g from the motion log). Alerts come from `alerts.jsonl` when the
+live pipeline ran (`tracks.jsonl` not empty), else from the pipeline run again over the saved
+detections (demo drives). Key moments (Warning, Critical, hard braking) less than 4 s apart are one
+episode, so "Atenção à frente" then "Trave!" for the same car is one row. The screen opens when a
+recording stops and from Sessions (replay is one tap further, top right): route on the 3D map with
+a marker per episode, figures, counts, and the list; a row's play button opens the replay 5 s
+before the moment. `ida-replay summary <session>` prints the same. Checked: 4 tests (distance
+against speed × time, recorded alerts preferred over a rerun, escalation kept, episodes); the 15 Dec
+drive (23 min, 11.5 km) summarised in about 2 s in the Simulator, with 13 key moments (12 Warnings, 1 hard braking) in 12 episodes;
+the summary opening after a Simulator recording. Not yet tried on the phone after a real drive.
+
 ---
 
 ## M6 — Hardening and evaluation

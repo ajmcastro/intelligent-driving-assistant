@@ -18,6 +18,8 @@ struct RecorderView: View {
     /// What the small panel shows on a phone (an iPad has room for both).
     @State private var panel = SmallPanel.scene
     @State private var confirmLeave = false
+    /// The drive just recorded, shown as a trip summary once it is saved.
+    @State private var finished: SessionSummary?
 
     enum SmallPanel: String, CaseIterable {
         case scene = "3D view", map = "Map", none = "No panel"
@@ -41,6 +43,16 @@ struct RecorderView: View {
         .onChange(of: model.isRecording) { _, recording in
             showGuides = !recording  // the guides are for aiming the phone; keep the road clear after that
             if !recording { rememberMount() }
+        }
+        .onChange(of: model.lastSession) { _, url in
+            guard let url, scenePhase == .active else { return }
+            app.refreshSessions()
+            finished = app.sessionSummary(at: url)
+        }
+        .fullScreenCover(item: $finished) { session in
+            NavigationStack {
+                TripSummaryView(session: session) { finished = nil }
+            }
         }
         .alert("Stop recording?", isPresented: $confirmLeave) {
             Button("Stop, save and leave") { dismiss() }  // onDisappear finishes the recording

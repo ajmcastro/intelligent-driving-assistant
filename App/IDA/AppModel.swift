@@ -72,6 +72,12 @@ final class AppModel {
         }
     }
 
+    /// The list entry for one session folder (e.g. the one just recorded).
+    func sessionSummary(at url: URL) -> SessionSummary? {
+        sessions.first { $0.url.standardizedFileURL == url.standardizedFileURL }
+            ?? (try? SessionMeta.read(from: url)).map { SessionSummary(url: url, meta: $0, sizeBytes: Self.folderSize(url)) }
+    }
+
     /// Permanently deletes a session folder (the UI confirms first).
     func delete(_ session: SessionSummary) {
         do {

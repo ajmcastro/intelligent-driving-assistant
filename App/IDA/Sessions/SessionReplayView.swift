@@ -47,7 +47,8 @@ final class ReplayModel {
     private var frameTimer: Timer?
     private var ticks = 0
 
-    func load(_ url: URL) async {
+    /// - Parameter start: seconds into the video to start from (a moment picked in the trip summary).
+    func load(_ url: URL, start: Double? = nil) async {
         do {
             let s = try await Task.detached(priority: .userInitiated) { try RecordedSession(folder: url) }.value
             session = s
@@ -69,6 +70,11 @@ final class ReplayModel {
             observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 15), queue: .main) {
                 [weak self] time in
                 MainActor.assumeIsolated { self?.videoTime = time.seconds }
+            }
+            if let start, start > 0 {
+                // A seek before the item is ready is dropped: wait for it (a fraction of a second).
+                for _ in 0..<60 where item.status == .unknown { try? await Task.sleep(for: .milliseconds(50)) }
+                seek(to: start)
             }
             play()
             await perception.start()
@@ -230,6 +236,8 @@ struct SessionReplayView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     var summary: SessionSummary
+    /// Seconds into the video to start from.
+    var start: Double? = nil
     @State private var model = ReplayModel()
     @State private var pendingDelete: SessionSummary?
     @State private var showGuides = true
@@ -246,7 +254,7 @@ struct SessionReplayView: View {
             app.delete(session)
             dismiss()
         }
-        .task { await model.load(summary.url) }
+        .task { await model.load(summary.url, start: start) }
         .onDisappear { model.stop() }
     }
 

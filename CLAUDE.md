@@ -28,6 +28,7 @@ swift run ida-replay eval ../../data/sessions   # alerts vs labels.json: pass ta
 swift run ida-replay check <session>         # stream rates, gaps, sync report
 swift run ida-replay events <session> --from 12 --seconds 2 --kinds motion,location
 swift run ida-replay brakes <session>
+swift run ida-replay summary <session>       # what the trip-summary screen shows: distance, speeds, alerts, hard braking
 swift run ida-replay detect <session>        # detector on every frame → data/detections/<name> (jsonl + annotated.mov), vs live
 swift run ida-replay detect <session> --road --no-video   # also lanes/lights/signs (App/IDA/Models) → road.jsonl
 swift run ida-replay detect <session> --road --from 1135 --seconds 20   # only part of the drive
@@ -85,7 +86,7 @@ uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: l
   persistence/release/cooldown; `DrivePipeline` = tracker→world→rules→alerts, the one path used live,
   in app replay and by `ida-replay risk/eval`; M3: `RoadTracker` (speed limit, confirmed signs, relevant
   light, road type → default limit, marked "assumed") and `RoadRules`; M4: cut-in rule in `RiskRules.cutIns`, pedestrian-entering rule in `RiskRules.pedestrians` (and a waiting-at-a-zebra caution in `RiskRules.waiting`), cyclist-passing (1.5 m) and animal-on-road rules in `RiskRules.cyclists`/`animals` (pedestrians need a crossing nearby
-  unless someone steps out fast at the kerb; children count from further out and warn earlier); `SessionRiskRunner`, `LabelEvaluator`), `DriveUI`
+  unless someone steps out fast at the kerb; children count from further out and warn earlier); `SessionRiskRunner`, `LabelEvaluator`; M5: `TripSummary` = distance, speeds, route, alerts from `alerts.jsonl` (or the pipeline rerun when the live one didn't run) and hard braking, grouped into episodes), `DriveUI`
   (design system, HUD components, `DetectionOverlay`, `WorldOverlay` AR v2, `AlertPill`, `EdgeGlow`,
   `RoadScene` = UI-side scene value so DriveUI doesn't depend on Risk), `Scene3D` (RealityKit car/phone
   scene and `RoadSceneView`, the 3D chase view, with M4 predicted-path arrows from `RoadScene.predictedPath`;

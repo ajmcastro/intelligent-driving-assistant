@@ -96,7 +96,11 @@ recording, the aiming guides are hidden and only status that needs attention is 
 
 Parked screens (recorder, sessions, calibration, settings, trip summary) use normal iOS navigation
 and can be richer: e.g. calibration shows a 3D model of the car with the phone position on the
-windshield; trip summary shows the route on a 3D map with alert markers.
+windshield; trip summary shows the route on a 3D map with alert markers. The trip summary opens
+when a recording stops and from each drive in Sessions: figures (distance, time, average and top
+speed), alert counts by level, and the key moments (Warning and above, and hard braking ≥ 0.3 g),
+those less than 4 s apart taken as one; tapping one flies the map to it, its play button opens the
+replay 5 s before it.
 
 ## 9.5 Alerts
 

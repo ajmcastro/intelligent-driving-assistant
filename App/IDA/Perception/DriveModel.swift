@@ -209,7 +209,13 @@ final class DriveModel {
         case .motorcycle: return "motorcycle"
         default: break
         }
-        switch a.kind {
+        return symbol(kind: a.kind, child: a.child)
+    }
+
+    /// The alert's icon from its kind alone (trip summary, where the object class isn't kept).
+    static func symbol(kind: HazardKind, child: Bool?) -> String {
+        if kind == .pedestrianEntering, child == true { return "figure.and.child.holdinghands" }
+        switch kind {
         case .brakeNow: return "exclamationmark.octagon.fill"
         case .forwardCollision: return "car.rear.fill"
         case .leadBraking: return "car.rear.and.tire.marks"

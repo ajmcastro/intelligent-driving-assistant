@@ -38,7 +38,7 @@ struct SessionsView: View {
                 .disabled(app.isGeneratingDemo)
             }
         }
-        .navigationDestination(for: SessionSummary.self) { SessionReplayView(summary: $0) }
+        .navigationDestination(for: SessionSummary.self) { TripSummaryView(session: $0) }
         .onAppear { app.refreshSessions() }
         .confirmDelete($pendingDelete) { app.delete($0) }
     }
