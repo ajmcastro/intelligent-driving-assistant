@@ -151,11 +151,12 @@ import Testing
         return l
     }
 
-    func red(_ l: LightDetection, signs: [SignDetection] = []) -> Bool {
+    func red(_ l: LightDetection, signs: [SignDetection] = [], daylight: Bool? = nil) -> Bool {
         var tracker = RoadTracker()
         var s = RoadState()
         for t in [0.0, 0.1, 0.2] {
-            s = tracker.update(RoadFrame(t: t, signs: signs, lights: [l]), t: t, intrinsics: k, speed: 10, horizon: 0.42)
+            s = tracker.update(RoadFrame(t: t, signs: signs, lights: [l]), t: t, intrinsics: k, speed: 10, horizon: 0.42,
+                               daylight: daylight)
         }
         return s.light?.state == .red
     }
@@ -168,6 +169,17 @@ import Testing
         let sign = SignDetection(cls: .speedLimit50, p: 0.9, pd: 0.8, x: 0.485, y: 0.2, w: 0.02, h: 0.035)
         #expect(!red(light(pd: 0.6), signs: [sign]))  // the sign model says it is a sign
         #expect(red(light(pd: 0.95), signs: [sign]))
+    }
+
+    /// 10 Dec at night: blurred tail lights of the car ahead read as a big red light just above the
+    /// horizon line. At night a light must stand 1 m above it; by day the slope allowance stays.
+    @Test func atNightLowRedLightsAreTailLights() {
+        var low = LightDetection(state: .red, p: 0.9, x: 0.52, y: 0.36, w: 0.03, h: 0.059)
+        low.pd = 0.7
+        #expect(red(low))
+        #expect(red(low, daylight: true))
+        #expect(!red(low, daylight: false))
+        #expect(red(light(pd: 0.7), daylight: false))  // a real light high up
     }
 
     // MARK: - 12 Dec drive: parked cars and buses beside the path

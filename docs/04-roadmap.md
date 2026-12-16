@@ -167,6 +167,18 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   before the junction's light was in view (it was green). STOP signs now remind from 45 m, and green
   readings outnumbering red 2:1 count as a green junction. False 6 → 3 of 20, real 6/6. Left: STOP
   signs at red lights, which the labels count both ways (2 real, 1 false).
+  Red light and STOP (16 Dec, all five drives): red-light false alarms 4 → 2 of 10, STOP 5 → 4 of 27,
+  real ones all kept (6/6, 11/11); `--heat serious` unchanged. Red: the two night ones (10 Dec 487 s
+  and 1098 s) were blurred tail lights of the car ahead and a round red sign in our headlights, read
+  as big red lights just above the horizon line (0.1–0.2 m; real lights by day 3–4 m, once 0.2 m on a
+  slope). At night a light must now stand 1 m above it (`nightLightAbove`, from `Ego.daylight`). STOP:
+  at 10 Dec 990 s our light was green but another lane's red was always in view, so the 2:1 vote never
+  called it green. Greens read 3 times in 1.5 s, down to detector 0.25, now mark a junction run by
+  lights (`RoadState.junctionLightSeen`, no STOP reminder for 8 s) whatever reds are seen; as many
+  amber readings forget it. Any colour, or no amber reset, lost 2 real STOPs: red read at the sign
+  (12 Dec 2123 s) and a far green turning amber (2277 s). Left: the 13 Dec left-turn red (read as a
+  full disc 24 times, left arrow 6, our green not detected); a green 1 s too weak at 10 Dec 263 s;
+  STOP misread on radar signs (13 Dec 995 s); two plain false STOPs (10 Dec 344 s, 12 Dec 2217 s).
   Crossings (14 Dec): 7 of the 9 false reminders were painted "crossings" with no crossing sign on
   motorways and dual carriageways: lane arrows and dashes lined up across 8.3–11.7 m (real ones
   without a sign ≤ 7.2 m). Paint wider than 8 m now needs a crossing sign. False 9 → 3 of 15, real

@@ -465,6 +465,35 @@ struct ScenarioRun {
         #expect(state.greenLightSeen != nil)
     }
 
+    /// Weak greens (detector 0.25–0.5) among reds still mark a junction run by lights (no STOP
+    /// reminder); the same light turning amber forgets it.
+    @Test func weakGreensAmongRedsMakeALitJunctionUntilAmber() {
+        func light(_ s: LightState, x: Double, pd: Double) -> LightDetection {
+            var l = LightDetection(state: s, p: 0.9, x: x, y: 0.2, w: 14 / 1280, h: 40 / 720)
+            l.pd = pd
+            return l
+        }
+        let reds = [light(.red, x: 0.45, pd: 0.9), light(.red, x: 0.5, pd: 0.9)]
+        func run(_ frames: [[LightDetection]]) -> RoadState {
+            var tracker = RoadTracker()
+            var state = RoadState()
+            for (i, lights) in frames.enumerated() {
+                let t = Double(i) * 0.1
+                state = tracker.update(RoadFrame(t: t, lights: lights), t: t, intrinsics: k, speed: 8)
+            }
+            return state
+        }
+        let green = light(.green, x: 0.6, pd: 0.3), amber = light(.yellow, x: 0.6, pd: 0.3)
+        let lit = run(Array(repeating: reds + [green], count: 5))
+        #expect(lit.greenLightSeen == nil && lit.junctionLightSeen != nil)
+        let w = world(speed: 50, markings: [marking(.stopLine, near: 25)])  // t = 10
+        #expect(!RoadRules().evaluate(RoadState(stopSignSeen: 6, junctionLightSeen: 9), world: w, car: .cx5)
+            .contains { $0.kind == .stopAhead })
+        #expect(run(Array(repeating: reds + [green], count: 5) + Array(repeating: [amber], count: 5))
+            .junctionLightSeen == nil)
+        #expect(run(Array(repeating: reds + [light(.green, x: 0.6, pd: 0.2)], count: 5)).junctionLightSeen == nil)
+    }
+
     /// A small left arrow far off is often read as an unsure disc. Read as a turn arrow far more
     /// often than as a sure disc, it is taken as a turn arrow, and on its own it gives no red.
     @Test func lightOftenReadAsATurnArrowIsOne() {

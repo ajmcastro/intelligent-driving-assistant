@@ -82,10 +82,14 @@ public struct RoadState: Sendable, Codable, Equatable {
     /// showing green, the STOP sign or crossing there needs no reminder (the sign is for when the light
     /// is off or flashing amber; on red the red-light rule warns).
     public var greenLightSeen: Double?
+    /// When a green light ahead was last seen, more loosely than `greenLightSeen` (weaker detections,
+    /// no vote against reds). A STOP sign at a junction run by lights applies only when they are off
+    /// or flashing amber, so a green there means no STOP reminder.
+    public var junctionLightSeen: Double?
 
     public init(speedLimit: Int? = nil, limitAssumed: Bool = false, limitSince: Double? = nil,
                 roadType: RoadType? = nil, signs: [SeenSign] = [], light: RelevantLight? = nil,
-                stopSignSeen: Double? = nil, greenLightSeen: Double? = nil) {
+                stopSignSeen: Double? = nil, greenLightSeen: Double? = nil, junctionLightSeen: Double? = nil) {
         self.speedLimit = speedLimit
         self.limitAssumed = limitAssumed
         self.limitSince = limitSince
@@ -94,6 +98,7 @@ public struct RoadState: Sendable, Codable, Equatable {
         self.light = light
         self.stopSignSeen = stopSignSeen
         self.greenLightSeen = greenLightSeen
+        self.junctionLightSeen = junctionLightSeen
     }
 }
 
@@ -155,6 +160,11 @@ public struct RoadTracker: Sendable {
         public var minLightDetector = 0.5
         /// Lights must be in this horizontal band of the image to apply to us.
         public var lightBand = 0.22...0.78
+        /// At night a light's bottom edge must be at least this far (m) above the horizon line, with no
+        /// allowance for slopes. Blurred tail lights of cars ahead read as red lights with boxes so big
+        /// that they seem near and a little above it: 0.1–0.2 m on the 10 Dec drive (2 false alerts);
+        /// the real red lights by day were 3–4 m up (once 0.2 m, on a slope).
+        public var nightLightAbove = 1.0
         public var lightHold = 1.0
         /// Turning this much (degrees) in `lightTurnWindow` s means we are already in the junction:
         /// the red lights then in view are for the road we turn into (2 of the false red-light
@@ -166,6 +176,15 @@ public struct RoadTracker: Sendable {
         public var greenOverRed = 2.0
         public var greenVotes = 5
         public var lightVoteWindow = 1.5
+        /// Green lights ahead seen this often (`junctionLightReadings` readings within
+        /// `lightVoteWindow` s, at least `minLightP` sure, in `lightBand`) with a detector score of at
+        /// least `junctionLightDetector` mark a junction run by lights (`RoadState.junctionLightSeen`),
+        /// whatever reds are also seen (10 Dec, 990 s: another lane's red always in view). Looser than
+        /// `minLightDetector`: lights far ahead score 0.25–0.35 (10 Dec, 263 s). Green only: at real
+        /// STOPs the detector reads red at the sign (12 Dec 2123 s) or green turning amber (2277 s): as
+        /// many amber readings forget the green.
+        public var junctionLightDetector = 0.25
+        public var junctionLightReadings = 3
         /// Arrow confidence below which the arrow counts as unknown.
         public var minArrowP = 0.7
         /// Confident readings of the same arrow after which the light keeps it through unsure frames.
@@ -241,6 +260,8 @@ public struct RoadTracker: Sendable {
     private var headings: [(t: Double, h: Double)] = []
     /// Red and green readings ahead, for `Config.greenOverRed`.
     private var lightVotes: [(t: Double, state: LightState)] = []
+    private var junctionLights: [(t: Double, state: LightState)] = []
+    private var night = false
     /// A much lower limit passed at speed, waiting for the car to slow (see `Config.exitDrop`).
     private var provisional: (limit: Int, t: Double)?
     /// Signs from the latest run of the sign models (a few times a second).
@@ -257,6 +278,7 @@ public struct RoadTracker: Sendable {
         state.signs = []
         state.light = nil
         state.greenLightSeen = nil
+        state.junctionLightSeen = nil
         lastLight = nil
         lastMainLight = nil
         turnOnly = nil
@@ -268,6 +290,7 @@ public struct RoadTracker: Sendable {
         lastUpdate = nil
         headings = []
         lightVotes = []
+        junctionLights = []
         provisional = nil
         recentSigns = (-.infinity, [])
     }
@@ -283,9 +306,12 @@ public struct RoadTracker: Sendable {
     ///     apply when read.
     ///   - horizon: image row of the horizon (normalised), to tell lights from tail lights.
     ///   - yawRate: ego yaw rate (rad/s), to end a read speed limit at the next junction.
+    ///   - daylight: false at night, when lights must stand higher (see `Config.nightLightAbove`).
     public mutating func update(_ road: RoadFrame?, t: Double, intrinsics k: CameraIntrinsics,
-                                speed: Double? = nil, horizon: Double? = nil, yawRate: Double? = nil) -> RoadState {
+                                speed: Double? = nil, horizon: Double? = nil, yawRate: Double? = nil,
+                                daylight: Bool? = nil) -> RoadState {
         let c = config
+        night = daylight == false
         if let yawRate { trackTurns(yawRate, t: t) }
         if let j = junctionAhead, let last = lastUpdate, t > last {
             let left = j - max(0, speed ?? 0) * (t - last)
@@ -388,6 +414,18 @@ public struct RoadTracker: Sendable {
         if let signs = road?.signs, !signs.isEmpty { recentSigns = (t, signs) }
         if t - recentSigns.t > 0.5 || t < recentSigns.t { recentSigns.signs = [] }
         recordTurnHints(road?.lights ?? [], t: t, intrinsics: k)
+        junctionLights.removeAll { t - $0.t > c.lightVoteWindow || $0.t > t }
+        for l in road?.lights ?? [] where (l.state == .green || l.state == .yellow) && l.p >= c.minLightP
+            && c.lightBand.contains(l.x + l.w / 2)
+            && isTrafficLight(l, horizon: horizon, intrinsics: k, minDetector: c.junctionLightDetector) {
+            junctionLights.append((t, l.state))
+        }
+        // Amber after the green: the lights turn (or flash), so the STOP may apply again.
+        if junctionLights.filter({ $0.state == .yellow }).count >= c.junctionLightReadings {
+            state.junctionLightSeen = nil
+        } else if junctionLights.filter({ $0.state == .green }).count >= c.junctionLightReadings {
+            state.junctionLightSeen = t
+        }
         let lights = (road?.lights ?? []).filter { isTrafficLight($0, horizon: horizon, intrinsics: k) }
         lightVotes.removeAll { t - $0.t > c.lightVoteWindow || $0.t > t }
         for l in lights where l.p >= c.minLightP && c.lightBand.contains(l.x + l.w / 2)
@@ -424,8 +462,9 @@ public struct RoadTracker: Sendable {
 
     /// Rejects what the detector takes for a light: weak detections, road signs, and lamps too low
     /// to be a traffic light (tail lights, reflections).
-    func isTrafficLight(_ l: LightDetection, horizon: Double?, intrinsics k: CameraIntrinsics) -> Bool {
-        if let pd = l.pd, pd < config.minLightDetector { return false }
+    func isTrafficLight(_ l: LightDetection, horizon: Double?, intrinsics k: CameraIntrinsics,
+                        minDetector: Double? = nil) -> Bool {
+        if let pd = l.pd, pd < (minDetector ?? config.minLightDetector) { return false }
         let cx = l.x + l.w / 2, cy = l.y + l.h / 2
         // The sign model knows signs better: it wins unless the detector is clearly surer.
         if recentSigns.signs.contains(where: { s in
@@ -435,7 +474,7 @@ public struct RoadTracker: Sendable {
         // Lights hang at least 2 m above the road, so their bottom edge is well above the camera
         // (and the horizon). The allowance for slopes grows with distance.
         let above = (horizon - (l.y + l.h)) * Double(k.height) * d / k.fy
-        return above > 0.4 - 0.02 * d
+        return above > (night ? config.nightLightAbove : 0.4 - 0.02 * d)
     }
 
     /// The light's arrow, if it was read with enough confidence.
@@ -745,7 +784,9 @@ public struct RoadRules: Sendable {
         // STOP: its stop line when seen (the distance to stop at), else the sign. Neither STOP nor
         // crossing reminders where a green light runs the junction.
         let green = road.greenLightSeen.map { w.t - $0 >= 0 && w.t - $0 < c.greenLightWindow } ?? false
-        var stopHazard = green
+        // A green light seen, even weakly or among reds, runs the junction: no STOP reminder.
+        let lit = road.junctionLightSeen.map { w.t - $0 >= 0 && w.t - $0 < c.greenLightWindow } ?? false
+        var stopHazard = green || lit
         if !stopHazard, let seen = road.stopSignSeen, w.t - seen < c.stopLineSignWindow, let line = lines.first {
             let gap = max(0.5, line.near - car.cameraBehindBumper)
             let needed = v * v / (2 * gap)
