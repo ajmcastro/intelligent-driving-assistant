@@ -43,7 +43,7 @@ select { font:inherit; background:#0d0f14; color:var(--text); border:1px solid #
 </main>
 <aside>
   <select id="filter"><option value="">All moments</option><option value="todo">Not answered</option>
-    <option value="alert">Alerts</option><option value="pedestrian">Pedestrians</option><option value="cut_in">Cut-ins</option><option value="signal">Turn signals</option></select>
+    <option value="alert">Alerts</option><option value="pedestrian">Pedestrians</option><option value="cut_in">Cut-ins</option><option value="signal">Turn signals</option><option value="timing">Label times</option></select>
   <div id="count"></div><div class="progress"><div id="bar"></div></div><div id="list"></div>
 </aside>
 <script>
@@ -62,7 +62,18 @@ const KIND_HELP = {
   cyclist: "Cyclist: would you really have passed the boxed cyclist closer than 1.5 m?",
   animal: "Animal: was the boxed animal really on the road or walking onto it?",
 };
+const WHEN = {
+  crossing: "Mark the <b>last moment a reminder of this zebra crossing still helps</b>: the latest point where you could still slow down gently if someone stepped onto it.",
+  stop_sign: "Mark the <b>last moment a reminder of the STOP still helps</b>: the latest point where you could still stop gently at the line.",
+  speeding: "Mark the <b>last moment a speeding warning is still timely</b>: a few seconds after you passed the sign or went over the limit.",
+  headway: "Mark the <b>last moment a \"too close\" warning is still useful</b>: where the gap had clearly become too short.",
+  cut_in: "Pause when the boxed vehicle's wheels cross <b>our lane's line</b> and <b>Mark</b> (the app should warn by then).",
+  pedestrian: "Pause when the boxed person's foot crosses <b>our lane's line</b> and <b>Mark</b> (the app should warn 1 s before).",
+};
 const TYPES = {
+  timing: { q: e => e.kinds.map(k => WHEN[k] || `Mark when the ${k} event really happened.`).join("<br>")
+              + `<br><span class="dim">Red line: the app's alert now (${e.alert_s ?? "none"} s). Grey line: the label's deadline now (${e.label_s} s). The label was: ${e.label_note}</span>`,
+           a: [["yes", "marked", "Use my mark", "1"], ["no", "keep", "Keep the label", "2"], ["unsure", "unsure", "Not sure", "3"]], mark: true },
   alert: { q: e => e.kinds.map(k => KIND_HELP[k] || k).join("<br>"),
            a: [["yes", "real", "Real", "1"], ["no", "false", "False alarm", "2"], ["unsure", "unsure", "Not sure", "3"]] },
   pedestrian: { q: e => `Did the boxed ${e.kid ? "child" : "person"} step into <b>our lane</b> in front of us (not just onto the road beside parked cars)? If yes, pause on the moment their foot crosses our lane's line and press <b>Mark</b>.`,
@@ -72,7 +83,7 @@ const TYPES = {
   signal: { q: e => `Was the boxed vehicle's turn signal blinking around the red part of the clip? (The app: ${e.why}.) Answer only if you can see its rear or side lamps clearly, in daylight.`,
            a: [["yes", "left", "Left", "1"], ["yes", "right", "Right", "2"], ["yes", "hazard", "Hazards", "3"], ["no", "none", "None", "4"], ["unsure", "unsure", "Can't tell", "5"]] },
 };
-const DOT = { real: "y", yes: "y", left: "y", right: "y", hazard: "y", false: "n", no: "n", none: "n", unsure: "u" };
+const DOT = { marked: "y", keep: "n", real: "y", yes: "y", left: "y", right: "y", hazard: "y", false: "n", no: "n", none: "n", unsure: "u" };
 let E = [], cur = 0, shown = [];
 let ans = JSON.parse(localStorage.getItem("ida-label:" + location.port) || "{}");
 const v = document.getElementById("v");
@@ -92,7 +103,7 @@ function list() {
   for (const i of shown) {
     const e = E[i], a = ans[e.clip]?.a || "";
     const d = document.createElement("div"); d.className = "item" + (i === cur ? " cur" : "");
-    const what = e.type === "alert" ? e.kinds.join(", ") : e.type.replace("_", "-");
+    const what = e.type === "alert" || e.type === "timing" ? e.kinds.join(", ") : e.type.replace("_", "-");
     const m = Math.floor(e.video_s / 60), s = String(Math.round(e.video_s % 60)).padStart(2, "0");
     d.innerHTML = `<span>${e.drive.slice(5, 10)} ${e.drive.slice(11, 16)} · ${m}:${s} · ${what}</span><span class="dot ${DOT[a] || ""}"></span>`;
     d.onclick = () => show(i); L.appendChild(d);
@@ -104,14 +115,15 @@ function list() {
 }
 function timeline() {
   const e = E[cur], T = document.getElementById("timeline"); T.innerHTML = "";
-  const len = (e.type === "alert" ? 8 : 6) + 3;
+  const len = e.clip_len ?? (e.type === "alert" ? 8 : 6) + 3;
   const put = (t, c) => { const i = document.createElement("i"); i.style.left = (100 * t / len) + "%"; i.style.background = c; T.appendChild(i); };
+  if (e.label_s != null) put(e.label_s - e.clip_start, "#8a90a0");
   put(e.video_s - e.clip_start, "#ff5d5d");
   const m = ans[e.clip]?.mark; if (m != null) put(m - e.clip_start, "#5aa9ff");
 }
 function show(i) {
   cur = Math.max(0, Math.min(E.length - 1, i)); const e = E[cur], T = TYPES[e.type];
-  const title = e.type === "alert" ? e.kinds.join(" + ") + ` (${e.levels.join("/")})` : { pedestrian: "Person walking towards our path", cut_in: "Vehicle moving towards our lane", signal: "Turn signal" }[e.type];
+  const title = e.type === "alert" ? e.kinds.join(" + ") + ` (${e.levels.join("/")})` : e.type === "timing" ? `When did it happen? ${e.kinds.join(" + ")}` : { pedestrian: "Person walking towards our path", cut_in: "Vehicle moving towards our lane", signal: "Turn signal" }[e.type];
   document.getElementById("title").textContent = `${cur + 1} of ${E.length}: ${title}${e.kid ? " · child" : ""}`;
   const m = Math.floor(e.video_s / 60), s = Math.round(e.video_s % 60);
   document.getElementById("sub").textContent = `Drive ${e.drive.replace("_", " ")} · ${m} min ${s} s into the video` + (e.d ? ` · ${e.d.toFixed(0)} m away` : "");
@@ -121,13 +133,13 @@ function show(i) {
   const B = document.getElementById("answers"); B.innerHTML = "";
   if (T.mark) {
     const b = document.createElement("button"); b.className = "mark"; b.id = "markbtn";
-    b.innerHTML = (a.mark != null ? `Marked at ${(a.mark - e.clip_start).toFixed(2)} s — mark again` : "Mark entry here") + " <kbd>M</kbd>";
+    b.innerHTML = (a.mark != null ? `Marked at ${(a.mark - e.clip_start).toFixed(2)} s — mark again` : e.type === "timing" ? "Mark here" : "Mark entry here") + " <kbd>M</kbd>";
     b.onclick = mark; B.appendChild(b);
   }
   for (const [cls, val, label, key] of T.a) {
     const b = document.createElement("button"); b.className = cls + (a.a === val ? " sel" : "");
     b.innerHTML = `${label} <kbd>${key}</kbd>`; b.dataset.a = val; b.onclick = () => answer(val);
-    if (T.mark && val === "yes" && a.mark == null) b.disabled = true;
+    if (T.mark && (val === "yes" || val === "marked") && a.mark == null) b.disabled = true;
     B.appendChild(b);
   }
   document.getElementById("note").value = a.note || "";
@@ -138,7 +150,7 @@ function mark() {
   save(); show(cur);
 }
 function answer(val) {
-  const e = E[cur]; if (TYPES[e.type].mark && val === "yes" && ans[e.clip]?.mark == null) return;
+  const e = E[cur]; if (TYPES[e.type].mark && (val === "yes" || val === "marked") && ans[e.clip]?.mark == null) return;
   ans[e.clip] = { ...(ans[e.clip] || {}), a: val, note: document.getElementById("note").value }; save();
   const next = shown.find(i => i > cur && !ans[E[i].clip]?.a);
   show(next ?? Math.min(E.length - 1, cur + 1));

@@ -908,8 +908,21 @@ was tried and not kept, each scored at every frame / cool / hot:
   +2 to +5 false;
 - cut-in horizon 0.8 → 1.2 s (cars flagged in our path before they qualify): +1 warned, +4 false.
 
-Of the 19 misses (cool), 6 are less than 1.6 s late on labels placed 1.00 s after the old alert, which
-re-labelling with the real moment would settle; 6 crossing/STOP reminders come much later or not at all
+Of the 19 misses (cool), 6 are less than 1.6 s late. Four of their labels had been placed 1.00 s after the
+old alert, so they were re-marked by eye on 17 Dec (`ida-label retime`, set `late6`): when the vehicle or
+person crossed our lane's line, or the last moment a reminder still helps. Every new mark is still before
+today's alert, so all six are real misses, late by 0.3–1.5 s:
+
+| Drive | Kind | Was | Marked | Alert (cool) |
+|---|---|---|---|---|
+| 10 Dec 17:56 | cut-in | 410.12 | 409.95 | 0.33 s late |
+| 10 Dec 17:56 | crossing | 890.19 | 890.58 | 0.94 s late |
+| 12 Dec | pedestrian (needs 1 s before) | 894.02 | 894.41 | 0.36 s before |
+| 12 Dec | speeding | 2246.72 | 2245.57 | 1.45 s late |
+| 12 Dec | headway | 2362.39 | 2362.77 | 0.55 s late |
+| 13 Dec | crossing | 1545.70 | 1546.38 | 0.89 s late |
+
+The totals don't change (79/95 every frame, 75/94 cool, 69/94 hot). Besides those 6, 6 crossing/STOP reminders come much later or not at all
 (markings or signs not confirmed in time); 7 are cut-ins. The cut-in rule sits at the trade-off found on
 15 Dec. Lane changes and exits need our own indicator, from the car (M7–M8).
 

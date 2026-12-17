@@ -69,6 +69,7 @@ uv run --extra export ida-optimize-models   # 8-bit palettised copies of App/IDA
 uv run --extra video ida-label build <session>... --set <name>   # moments from data/risk/<name> → clips in data/review/label/<name>
 uv run ida-label serve <name>   # answering page on 127.0.0.1:8765 (raw video: local only); then: uv run ida-label write <name> → labels.json
 uv run ida-label tag <session> --tags rain   # conditions the sensors can't tell, for the report's breakdown
+uv run --extra video ida-label retime <session>@<label time>... --set <name>   # re-mark when labelled events happened (then serve, write)
 ```
 
 ## Architecture

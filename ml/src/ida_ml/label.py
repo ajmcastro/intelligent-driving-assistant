@@ -24,6 +24,11 @@ Steps::
     uv run ida-label serve 1215        # http://127.0.0.1:8765, answers saved to answers.json
     uv run ida-label write 1215        # -> data/sessions/<name>/labels.json
     uv run ida-label tag <session> --tags rain   # conditions for ida-replay report
+    uv run --extra video ida-label retime <session>@<event_time> ... --set late   # re-mark label times
+
+``retime`` is for should-warn labels whose time is in doubt (for example set at "old alert + 1 s"): each clip
+shows the app's alert now and the label's deadline, and you mark when the event really happened (or the
+last moment a warning still helps). ``write`` then replaces just those labels' ``event_time``.
 
 The clips are raw video: they stay in ``data/review`` (git-ignored) and the page is served on
 127.0.0.1 only.
@@ -254,7 +259,10 @@ def cut_clips(session: Path, risk: Path, cands: list[dict], out_dir: Path, prefi
     for c in cands:
         before = ALERT_BEFORE if c["type"] == "alert" else BEFORE
         start, end = c["t"] - before, c["t"] + AFTER
+        if "span" in c:  # retime: the whole stretch from before the label to after the alert
+            start, end = c["span"]
         c["clip_start"] = round(start - t0, 3)
+        c["clip_len"] = round(end - start, 3)
         name = f"{prefix}_{c['n']:03d}.mp4"
         c["clip"] = f"clips/{name}"
         boxes = boxes_of(tracks, c.get("obj"), start - 0.5, end + 0.5)
@@ -339,6 +347,72 @@ def build(args: argparse.Namespace) -> None:
     events_path.write_text(json.dumps(sorted(events, key=lambda e: (e["drive"], e["t"])), indent=1))
     shutil.copy(PAGE, out_dir / "index.html")
     print(f"{len(events)} moments in {out_dir}. Next: uv run ida-label serve {args.set}")
+
+
+def label_at(labels: list[dict], event_time: float) -> dict | None:
+    """The should-warn label with this event time (to within 0.06 s)."""
+    for e in labels:
+        if e.get("should_warn") and abs(e.get("event_time", -1e9) - event_time) < 0.06:
+            return e
+    return None
+
+
+def retime(args: argparse.Namespace) -> None:
+    out_dir = REVIEW / args.set
+    events_path = out_dir / "events.json"
+    if events_path.exists() and not args.again:
+        raise SystemExit(f"{out_dir} exists (--again to rebuild it; answers.json is kept)")
+    by_drive: dict[str, list[float]] = defaultdict(list)
+    for item in args.labels:
+        drive, _, at = item.partition("@")
+        by_drive[drive].append(float(at))
+    events: list[dict] = []
+    for drive, times in by_drive.items():
+        session = SESSIONS / drive
+        risk = Path(args.risk) if args.risk else RISK / drive
+        if (risk / drive / "alerts.jsonl").exists():
+            risk = risk / drive
+        t0 = read_jsonl(session / "frames.jsonl")[0]["t"]
+        labels = json.loads((session / "labels.json").read_text())["expectations"]
+        alerts = [a for a in read_jsonl(risk / "alerts.jsonl") if a["event"] == "start"]
+        cands = []
+        for at in times:
+            lab = label_at(labels, at)
+            if lab is None:
+                raise SystemExit(f"{drive}: no should-warn label at {at} s")
+            lo = t0 + lab.get("from", at - 10)
+            hits = [a for a in alerts if a["kind"] in lab["kinds"] and a["t"] >= lo]
+            alert = min(hits, key=lambda a: abs(a["t"] - (t0 + at)), default=None)
+            moment = alert["t"] if alert else t0 + at
+            first = min(moment, t0 + at)
+            cands.append(
+                {
+                    "type": "timing",
+                    "t": moment,
+                    "span": [first - ALERT_BEFORE, max(moment, t0 + at) + AFTER],
+                    "kinds": lab["kinds"],
+                    "levels": [alert["level"]] if alert else [],
+                    "obj": alert.get("obj") if alert else None,
+                    "d": alert.get("d") if alert else None,
+                    "alert_s": round(alert["t"] - t0, 2) if alert else None,
+                    "label_s": at,
+                    "lead": lab.get("lead", 0),
+                    "label_note": lab.get("note", ""),
+                }
+            )
+        first_n = len(events) + 1
+        for i, c in enumerate(sorted(cands, key=lambda c: c["t"])):
+            c["n"], c["drive"] = first_n + i, drive
+            c["video_s"] = round(c["t"] - t0, 2)
+        print(f"{drive}: {len(cands)} labels — cutting clips")
+        cut_clips(session, risk, cands, out_dir / "clips", drive[:16])
+        for c in cands:
+            c.pop("span")
+        events += cands
+    out_dir.mkdir(parents=True, exist_ok=True)
+    events_path.write_text(json.dumps(sorted(events, key=lambda e: (e["drive"], e["t"])), indent=1))
+    shutil.copy(PAGE, out_dir / "index.html")
+    print(f"{len(events)} labels in {out_dir}. Next: uv run ida-label serve {args.set}")
 
 
 def serve(args: argparse.Namespace) -> None:
@@ -441,7 +515,8 @@ def write(args: argparse.Namespace) -> None:
         labels = json.loads(path.read_text()) if path.exists() else {"expectations": []}
         mine = f"[ida-label {args.set} "
         before = len(labels["expectations"]) + len(labels.get("signals", []))
-        labels["expectations"] = [x for x in labels["expectations"] if mine not in (x.get("note") or "")]
+        if not any(e["type"] == "timing" for e in evs):  # a retime set edits labels, never drops them
+            labels["expectations"] = [x for x in labels["expectations"] if mine not in (x.get("note") or "")]
         signals = [x for x in labels.get("signals", []) if mine not in (x.get("note") or "")]
         removed = before - len(labels["expectations"]) - len(signals)
         added = Counter()
@@ -450,6 +525,21 @@ def write(args: argparse.Namespace) -> None:
             if not a or not a.get("a"):
                 continue
             tag = f"{mine}{e['n']}]"
+            if e["type"] == "timing":
+                if a["a"] != "marked" or a.get("mark") is None:
+                    continue
+                lab = next(
+                    (x for x in labels["expectations"] if tag in (x.get("note") or "")), None
+                ) or label_at(labels["expectations"], e["label_s"])
+                if lab is None:
+                    continue
+                note = (a.get("note") or "").strip()
+                lab["event_time"] = round(a["mark"], 2)
+                lab["from"] = round(min(lab.get("from", a["mark"] - 10), a["mark"] - 8), 2)
+                was = f"Retimed from {e['label_s']} s."
+                lab["note"] = f"{e['label_note']} {was} {note} {tag}".replace("  ", " ")
+                added["timing"] += 1
+                continue
             new = expectations(e, a, tag)
             labels["expectations"] += new
             added[e["type"]] += len(new)
@@ -513,12 +603,17 @@ def main() -> None:
     s.add_argument("--port", type=int, default=8765)
     w = sub.add_parser("write", help="answers -> labels.json in each session")
     w.add_argument("set")
+    r = sub.add_parser("retime", help="clips to re-mark when labelled events happened")
+    r.add_argument("labels", nargs="+", help="<session name>@<event_time of the label, video seconds>")
+    r.add_argument("--set", required=True, help="name of the review set (folder in data/review/label)")
+    r.add_argument("--risk", help="ida-replay risk output, or a folder of them by session name")
+    r.add_argument("--again", action="store_true", help="rebuild the set's clips")
     t = sub.add_parser("tag", help="conditions for the evaluation report: rain, fog, glare…")
     t.add_argument("sessions", nargs="+", help="session folders or names in data/sessions")
     t.add_argument("--tags", nargs="+", required=True)
     t.add_argument("--remove", action="store_true")
     args = p.parse_args()
-    {"build": build, "serve": serve, "write": write, "tag": tag}[args.cmd](args)
+    {"build": build, "retime": retime, "serve": serve, "write": write, "tag": tag}[args.cmd](args)
 
 
 if __name__ == "__main__":
