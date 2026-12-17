@@ -33,6 +33,12 @@ struct PerfTimelineTests {
         #expect(w.contains { $0.hasPrefix("Only 150 MB") })
     }
 
+    @Test func warmUpGrowthIsNotALeak() {
+        // +200 MB in the first 20 min, then flat: what the soak showed.
+        let samples = (0..<3600).map { sample(Double($0), memory: 450 + min(Double($0), 1200) / 6) }
+        #expect(PerfTimeline(samples).warnings.isEmpty)
+    }
+
     @Test func slowerTargetWhenHotIsNotAWarning() {
         let samples = (0..<600).map { sample(Double($0), fps: 15, target: 15, thermal: .serious) }
         #expect(PerfTimeline(samples).warnings.isEmpty)

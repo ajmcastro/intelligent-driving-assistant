@@ -22,8 +22,10 @@ public struct PerfTimeline: Sendable {
 
     /// Samples are once a second; a hole longer than this means the pipeline (or the app) stopped.
     public static let maxGap = 5.0
-    /// Memory may grow this much between the first and the last window before it counts as a leak.
-    public static let maxGrowthMb = 150.0
+    /// Memory rises while caches and models warm up (about 20 min in the 17 Dec soak), then should stay flat.
+    public static let warmUpMinutes = 20.0
+    /// Growth after the warm-up, first to last window, that counts as a leak (M6: < 50 MB from minute 20 to 60).
+    public static let maxGrowthMb = 50.0
     /// Room left under the limit below which iOS may end the app soon.
     public static let minAvailableMb = 200.0
 
@@ -75,10 +77,11 @@ public struct PerfTimeline: Sendable {
                 lowSince = nil
             }
         }
-        // Memory: growth from the first window to the last, and room left.
-        let mem = windows.compactMap(\.memoryMb)
-        if let first = mem.first, let last = mem.last, mem.count >= 3, last - first > Self.maxGrowthMb {
-            warnings.append(String(format: "Memory grew from %.0f to %.0f MB over the drive.", first, last))
+        // Memory: growth after the warm-up (needs two windows after it), and room left.
+        let settled = windows.filter { $0.fromMinute >= Self.warmUpMinutes }.compactMap(\.memoryMb)
+        if settled.count >= 2, let first = settled.first, let last = settled.last, last - first > Self.maxGrowthMb {
+            warnings.append(String(format: "Memory grew from %.0f to %.0f MB after the first %.0f min.",
+                                   first, last, Self.warmUpMinutes))
         }
         if let least = windows.compactMap(\.memoryAvailableMb).min(), least < Self.minAvailableMb {
             warnings.append(String(format: "Only %.0f MB left under iOS's memory limit at one point.", least))

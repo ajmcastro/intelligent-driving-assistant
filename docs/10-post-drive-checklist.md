@@ -1,6 +1,6 @@
 # Long-drive checklist
 
-What to do before and after the 2-hour winter drive that closes M6, and what counts as a pass. The
+What to do before and after the 1-hour winter drive that closes M6, and what counts as a pass. The
 pass conditions are M6's "Done when" in the [roadmap](04-roadmap.md). The same steps work for any long
 drive (the summer drive in the [device backlog](04-roadmap.md#device-test-backlog), for example).
 
@@ -11,7 +11,7 @@ drive (the summer drive in the [device backlog](04-roadmap.md#device-test-backlo
 - [ ] The phone is in its mount, landscape, with the USB-C side to the right, and **on the charger**.
   The drive tests the phone charging and recording at the same time.
 - [ ] Low Power Mode is off. There's enough free space: the 41-min drive on 12 Dec took 3.1 GB, so
-  allow about 10 GB for 2 h. The recorder shows the free space.
+  allow about 5 GB an hour (10 GB for a 2-hour trip). The recorder shows the free space.
 - [ ] Pick the right car profile (the mount angle carries over from the last drive in that car).
 - [ ] Start recording by hand, or with Auto on. Then don't touch the phone until the end, so the
   drive is one session.
@@ -42,10 +42,12 @@ Pass:
   runs, so a hole means the app or the pipeline stopped (a camera freeze shows up the same way).
 - **No `Detection below 75 % of its target` warning.** The target already allows for heat: 20 a second
   when cool, 15 when "serious". Running at 15 while hot is the plan, not a failure.
-- **No `Memory grew` or `Only N MB left` warning.** The table's memory column should stay flat after the
-  first 10–20 min. In the Simulator soak (17 Dec) it rose within a drive and settled around 600 MB.
-  "left MB" is the room under iOS's limit for the app.
+- **No `Memory grew` or `Only N MB left` warning.** Memory may rise in the first 20 min, then must grow less
+  than 50 MB to minute 60 (first to last row from 20 min on). In the Simulator soak (17 Dec) it rose for
+  about 20 min and settled around 600 MB. "left MB" is the room under iOS's limit for the app.
+- **The drive lasted at least 60 min** (Duration line), in one session.
 - **Video and `frames.jsonl` have the same frame count**, with few camera drops (7 in 41 min on 12 Dec).
+  An hour of video is past 4 GB: it must also play to the end in QuickTime.
 - **Thermal**: note when it reached "serious" (10–16 min on the December drives) and whether it ever
   reached "critical". "Critical" isn't a failure, but write it down.
 
@@ -85,7 +87,7 @@ uv run ida-label serve <name>        # answer on http://127.0.0.1:8765, then:
 uv run ida-label write <name>
 uv run ida-label tag <drive> --tags rain   # conditions the sensors can't tell, if any
 cd ../Packages/DriveKit
-swift run -c release ida-replay report ../../data/sessions --note "2-hour winter drive"
+swift run -c release ida-replay report ../../data/sessions --note "1-hour winter drive"
 ```
 
 Pass: the "Phone, hot" column holds every alert check that the other columns pass, and false alerts per
