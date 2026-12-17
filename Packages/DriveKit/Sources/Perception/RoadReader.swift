@@ -156,11 +156,19 @@ public final class SignDetector: @unchecked Sendable {
     public static let bundledModelName = "IDASignDetector"
     private var request: CoreMLRequest
     public var minConfidence = 0.35
+    /// Model input width over height. A model wider than the frame (e.g. 1280×480 against 16:9)
+    /// reads only the top band of the frame with its shape: signs stand above the road (on the five
+    /// drives to 15 Dec, 99.9 % of sign boxes ended in the top 69 % of the frame).
+    public let inputAspect: Double?
+    private var bandHeight: Double?
 
     public init(modelURL: URL) async throws {
-        var request = CoreMLRequest(model: try CoreMLModelContainer(model: try await ModelLoader.load(modelURL)))
+        let model = try await ModelLoader.load(modelURL)
+        var request = CoreMLRequest(model: try CoreMLModelContainer(model: model))
         request.cropAndScaleAction = .scaleToFit
         self.request = request
+        inputAspect = model.modelDescription.inputDescriptionsByName.values.lazy
+            .compactMap(\.imageConstraint).first.map { Double($0.pixelsWide) / Double($0.pixelsHigh) }
     }
 
     public static func bundled(in bundle: Bundle = .main) async throws -> SignDetector? {
@@ -170,13 +178,23 @@ public final class SignDetector: @unchecked Sendable {
 
     /// Boxes (normalised, top-left origin) and confidences.
     public func detect(_ pixelBuffer: CVPixelBuffer) async throws -> [(p: Double, x: Double, y: Double, w: Double, h: Double)] {
+        let frameAspect = Double(CVPixelBufferGetWidth(pixelBuffer)) / Double(CVPixelBufferGetHeight(pixelBuffer))
+        let band = inputAspect.map { min(1, frameAspect / $0) } ?? 1
+        if band != bandHeight {
+            // Vision's normalised rects have a bottom-left origin: the top band starts at y = 1 − band.
+            request.regionOfInterest = NormalizedRect(x: 0, y: 1 - band, width: 1, height: band)
+            bandHeight = band
+        }
         let observations = try await request.perform(on: pixelBuffer, orientation: .up)
         return observations.compactMap { o in
             // Not `labels`: with one class Vision always reports 1.0 there (see `Detector`).
             guard let obj = o as? RecognizedObjectObservation,
                   Double(obj.confidence) >= minConfidence else { return nil }
+            // These boxes come back relative to the region of interest (measured 16 Dec on the 15 Dec drive:
+            // y and height were the whole-frame values ÷ 0.667), unlike Vision's face boxes: map them
+            // back. The band spans the full width and starts at the top, so x is unchanged.
             let b = obj.boundingBox
-            return (Double(obj.confidence), b.origin.x, 1 - b.origin.y - b.height, b.width, b.height)
+            return (Double(obj.confidence), b.origin.x, (1 - b.origin.y - b.height) * band, b.width, b.height * band)
         }
     }
 }

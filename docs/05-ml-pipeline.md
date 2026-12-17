@@ -38,7 +38,7 @@ Two patterns repeat:
 |---|---|---|---|---|---|---|
 | `IDAObjectDetector` | Road users, traffic lights, stop signs | YOLO11s (Ultralytics), pretrained, NMS in the model | 640×384 | COCO (not retrained) | COCO mAP50-95 47 % (published) | AGPL-3.0 |
 | `IDALaneSegmenter` | Lane lines + drivable area masks | TwinLiteNet, 0.4 M params, ESPNet-style | bottom 272 rows of 640×360 | BDD100K (pretrained) | 4.4 ms on M4 Neural Engine | MIT |
-| `IDASignDetector` | Any traffic sign (1 class) | YOLO11s fine-tuned | 1280 px | MTSD + BDD100K signs | val P 0.85, R 0.70, mAP50 0.78 | AGPL-3.0 / CC BY-NC-SA |
+| `IDASignDetector` | Any traffic sign (1 class) | YOLO11s fine-tuned | top 1280×480 of the frame (`--export-height 480`; was 1280×736: −40 % time, same alerts) | MTSD + BDD100K signs | val P 0.85, R 0.70, mAP50 0.78 | AGPL-3.0 / CC BY-NC-SA |
 | `IDASignClassifier` | 30 Portuguese sign types + `other` | 6-conv CNN | 48×48 crop | MTSD crops, GTSRB, rendered Portuguese signs | val accuracy 98.7 % | non-commercial data |
 | `IDALightState` | red / yellow / green / off | 6-conv CNN | 32×32 crop | BDD100K + ATLAS | red recall 97 % (ATLAS), 91 % (BDD100K) | non-commercial data |
 | `IDALightArrow` | circle / left / right / straight / straight+left / straight+right | 6-conv CNN | 64×64 crop | ATLAS | 92 % right on lights ≥ 28 px | CC BY-NC-SA 4.0 |

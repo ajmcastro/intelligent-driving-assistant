@@ -73,6 +73,9 @@ public struct AlertEngine: Sendable {
         /// Crossings come close together in town (13 Dec: two 12 s apart); a crossing passed can't
         /// remind again, so the next one may come sooner.
         public var crossingCooldown = 6.0
+        /// Red light, STOP and crossing reminders: how long the hazard must last. Their inputs are
+        /// already confirmed over several readings (signs, markings and light states each by their tracker).
+        public var roadPersist = 0.1
         public var minDisplay = 1.5
         public var release = 0.7
         public var cooldown = 4.0
@@ -159,7 +162,7 @@ public struct AlertEngine: Sendable {
             case .pedestrianEntering: 0.3
             case .pedestrianWaiting: 0.5
             case .cyclistAhead, .animalOnRoad: 0.4
-            case .redLight, .stopAhead, .crossingAhead: 0.25
+            case .redLight, .stopAhead, .crossingAhead: config.roadPersist
             default: config.persist[h.level] ?? 0.2
             }
             let sustained = t - pending[key]!.since >= needed

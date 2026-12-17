@@ -141,8 +141,10 @@ uv run ida-label tag <session> --tags rain   # conditions the sensors can't tell
 - **Vision confidence**: use `observation.confidence`. `labels[0].confidence` is rescaled to sum to 1, so a
   0.25 guess reads 0.99. Sessions recorded with builds up to commit 570af10 hold the wrong scores: re-run
   `ida-replay detect --road` before tuning on them.
-- **Vision regions of interest**: with the Swift Vision API (`DetectFaceRectanglesRequest`, `CoreMLRequest`),
-  boxes found inside `regionOfInterest` come back in whole-frame normalised coordinates; don't map them again.
+- **Vision regions of interest**: with the Swift Vision API, face boxes (`DetectFaceRectanglesRequest`) found inside
+  `regionOfInterest` come back in whole-frame normalised coordinates, but a `CoreMLRequest` detector's
+  `RecognizedObjectObservation`s come back relative to the region (measured with the cropped sign detector,
+  16 Dec 2026): `SignDetector` maps them back. Check with a known frame before relying on either.
 - **Sideways mount angle** comes from `MountEstimator` (lane lines while driving straight); lateral positions
   in `WorldSnapshot` already have it removed. Use `intrinsics.turned(by: heading)` to project them. The app
   saves it in the car profile (`mountHeading`/`mountOffset`) so the next drive starts from it.

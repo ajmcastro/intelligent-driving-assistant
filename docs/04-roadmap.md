@@ -856,6 +856,34 @@ signs more often when one is in view, or to confirm a sign from fewer sightings 
 False alerts are worst at 60–90 km/h (92 per 30 min, from 2.9 min of normal driving) and in daylight;
 there is no labelled motorway (> 90 km/h) or rain yet.
 
+*Signs and road reminders at the phone's rates (16 Dec 2026).* Tracing the misses in the first
+report found three causes, none of them the sign tracker:
+- Replay thinned sign readings wrongly. `detect --road` reads signs on one frame in six; replay at a
+  phone's rate skipped frames for the detector and dropped any sign reading on them, so a hot run saw
+  signs only when the two cadences lined up. The phone reads signs on frames the detector analyses,
+  so replay now hands a skipped reading to the next analysed frame (`SessionRiskRunner`).
+- Red-light, STOP and crossing reminders waited 0.25 s on top of inputs their trackers had already
+  confirmed; at the phone's rates a crossing found late (9 m ahead at 35 km/h) was past the 0.5 s
+  "too late" cut before the wait ended. Now 0.1 s (`AlertEngine.Config.roadPersist`); 0 added two
+  false alerts.
+- Hot, the lane model runs 5 times a second, and a stop line found in only some reads was dropped
+  before its second sighting. Unconfirmed markings are now held for 6 lane reads or 0.6 s, whichever
+  is longer (`MarkingTracker.Config.holdReads`).
+
+| Should warn, early enough | Every frame | Phone, cool | Phone, hot |
+|---|---|---|---|
+| First report | 80 / 95 | 68 / 94 (72 %) | 58 / 94 (62 %) |
+| Now (`data/reports/2026-12-16T1856_7b35aad0`) | 79 / 95 | 75 / 94 (80 %) | 68 / 94 (72 %) |
+
+Warnings also come 0.15 s earlier. False alerts per 30 min, cool: 42.1 → 45.8. The difference is two
+crossing reminders that replay used to drop and the phone gives (the every-frame figure is
+unchanged). The every-frame run loses one STOP label (10 Dec, 49 s): the reminder for a queue creeping
+to the STOP now comes 0.3 s before the label's window opens. Hot STOP reminders are 6 of 11 (cool 10):
+in town below 30 km/h they depend on the stop line, read 5 times a second hot. Not changed:
+lane-departure false alerts at 60–90 km/h (4 of the 9 there) are lane changes and an exit, with
+drifts of 0.3–0.9 m/s, and the one real departure drifted as fast. Telling them apart needs the
+indicator or more labelled drifts.
+
 *Model optimisation (16 Dec 2026, task 2).* `ida-optimize-models` writes 8-bit palettised copies of the
 app's models to `models/optimized/w8` (the detectors' network is compressed and their
 non-maximum-suppression step kept). Every model is about half the size (detectors 19.1 → 9.7 MB).
@@ -869,7 +897,22 @@ reads are within 1–2 %, and the alerts are the same at the phone's cool rates 
 switch: the app keeps its models until the size gain shows as less heat.
 The sign detector is the most expensive model per frame (8.7 ms on the Mac against 2.1 for the object
 detector: it reads 1280×736 to keep 20-pixel signs). Cropping it to where signs appear, as was done
-for lanes, is the next thing to try; it needs the sign detector re-exported from its training run.
+for lanes, was tried next (16 Dec): on the real drives the lowest sign's bottom edge is at 0.61 of the
+frame height (p99; p99.9 0.69, every STOP ≤ 0.60), so `ida-signs export-detector --export-height 480
+--out ../models/optimized/crop480/IDASignDetector.mlpackage` reads the top 1280×480 and `SignDetector`
+sets Vision's region of interest to the band the model's input aspect gives (the full 1280×736 model gets
+the whole frame, so nothing changes for it). Vision returns that model's boxes relative to the region,
+so they are mapped back (y and height × band). On the Mac: 8.1 → 4.9 ms (−40 %). On the 15 Dec drive
+94 % of sign reads agree and the alerts are identical at all three rates; on all five labelled drives:
+
+| | Every frame | Phone, cool | Phone, hot |
+|---|---|---|---|
+| Full 1280×736 | 79/95, 42.1 false/30 min | 75/94, 45.8 | 68/94, 31.1 |
+| Cropped 1280×480 | 79/95, 40.3 | 75/94, 45.8 | 69/94, 32.9 |
+
+No loss, so the app now uses the cropped one (16 Dec; report `2026-12-16T2130_52284f7f`, no replay stale); the full model is kept in
+`models/optimized/full736` and its replays in `data/detections-full736`. `ida-replay` now hashes a
+symlinked model package by its target (a scratch model set of links hashed as empty before).
 Not done: input-size changes for the object detector, and Xcode's Core ML performance report on the
 phone (needs the device).
 

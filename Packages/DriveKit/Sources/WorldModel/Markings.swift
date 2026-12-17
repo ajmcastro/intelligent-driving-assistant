@@ -37,6 +37,11 @@ public struct MarkingTracker: Sendable {
         /// Unconfirmed markings are dropped after this long unseen (s); confirmed ones are
         /// carried until passed, for at most `carry` seconds.
         public var hold = 0.6
+        /// ...or this many lane reads, if longer (1.2 s hot, when the lane model runs 5 times a second):
+        /// a stop line found in only some reads was otherwise never seen twice in time. Hot replay of
+        /// the five drives to 15 Dec: 67 → 68 of 94 warnings, false alerts unchanged; cool and
+        /// every-frame runs keep the 0.6 s.
+        public var holdReads = 6.0
         public var carry = 5.0
         public var alpha = 0.5
         public init() {}
@@ -45,6 +50,9 @@ public struct MarkingTracker: Sendable {
     public var config: Config
     private var markings: [GroundMarking] = []
     private var lastT: Double?
+    private var lastRead: Double?
+    /// Typical time between lane reads (`lanesRead` not false), smoothed.
+    private var readInterval = 0.1
     private var nextID = 1
 
     public init(config: Config = Config()) {
@@ -54,6 +62,8 @@ public struct MarkingTracker: Sendable {
     public mutating func reset() {
         markings = []
         lastT = nil
+        lastRead = nil
+        readInterval = 0.1
     }
 
     /// Ground position of one image marking, or nil when off the road model.
@@ -88,6 +98,12 @@ public struct MarkingTracker: Sendable {
             markings[i].near -= moved
             markings[i].far = markings[i].far.map { $0 - moved }
         }
+
+        if let road, road.lanesRead != false {
+            if let r = lastRead, t - r > 0, t - r < 2 { readInterval += 0.2 * (t - r - readInterval) }
+            lastRead = t
+        }
+        let hold = max(c.hold, c.holdReads * readInterval)
 
         var matched = Set<Int>()
         for m in road?.markings ?? [] {
@@ -138,7 +154,7 @@ public struct MarkingTracker: Sendable {
         markings.removeAll { m in
             let passed = (m.far ?? m.near) < -1
             let confirmed = m.sightings >= c.confirmations
-            return passed || t - m.lastSeen > (confirmed ? c.carry : c.hold)
+            return passed || t - m.lastSeen > (confirmed ? c.carry : hold)
         }
         return markings.filter { $0.sightings >= c.confirmations }.sorted { $0.near < $1.near }
     }

@@ -37,12 +37,25 @@ public enum SessionRiskRunner {
         var laneFrames = (left: 0, right: 0)
         let roadByTime = Dictionary((road ?? session.road).map { ($0.t, $0) }) { a, _ in a }
         var pacer = (detect: Pacer(), lanes: Pacer(), signs: Pacer()), standstill = StandstillDetector()
+        // Sign readings on a frame the paced detector skips, for the next frame it analyses.
+        var skippedSigns: (t: Double, signs: [SignDetection])?
         for frame in (detections ?? session.detections).sorted(by: { $0.t < $1.t }) {
             var road = roadByTime[frame.t]
             if let heat {
                 let standing = standstill.update(session.location(at: frame.t), at: frame.t)
                 let rates = AnalysisRates.live(thermal: heat, standing: standing)
-                guard pacer.detect.due(frame.t, rate: rates.detect) else { continue }
+                guard pacer.detect.due(frame.t, rate: rates.detect) else {
+                    if let signs = road?.signs, !signs.isEmpty { skippedSigns = (frame.t, signs) }
+                    continue
+                }
+                // `detect --road` reads signs on one frame in six (five a second); the phone reads them
+                // on frames the detector analyses. A reading on a frame skipped here goes to the next
+                // analysed frame (at most 0.2 s later), or a hot run would see signs only when the
+                // two cadences happen to line up (STOP reminders 4 of 11 hot before this).
+                if let s = skippedSigns, (road?.signs ?? []).isEmpty, frame.t - s.t <= 0.2, road != nil {
+                    road?.signs = s.signs
+                }
+                skippedSigns = nil
                 // A recording made on a hot phone has lane reads on only some frames: pace those,
                 // or the pacer spends its turn on a frame the phone never read.
                 if road?.lanesRead == false || !pacer.lanes.due(frame.t, rate: rates.lanes) {
@@ -88,17 +101,19 @@ public enum LabelEvaluator {
 
         public var description: String {
             let e = expectation
+            let at = e.eventTime.map { String(format: " at %.1f s", $0) } ?? ""
             if discounted {
                 return "SKIP  should warn (\(e.kinds.joined(separator: "/"))): no warning needed, the driver was already slowing"
             }
             if e.shouldWarn {
                 guard let w = warnedAt, let m = margin else {
-                    return "\(passed ? "PASS" : "FAIL")  should warn (\(e.kinds.joined(separator: "/"))) — no alert"
+                    return "\(passed ? "PASS" : "FAIL")  should warn (\(e.kinds.joined(separator: "/"))\(at)) — no alert"
                 }
-                return "\(passed ? "PASS" : "FAIL")  should warn: alert at \(String(format: "%.2f", w)) s, "
+                return "\(passed ? "PASS" : "FAIL")  should warn (\(e.kinds.joined(separator: "/"))\(at)): alert at \(String(format: "%.2f", w)) s, "
                     + "\(String(format: "%.2f", m)) s before the event (need ≥ \(String(format: "%.1f", e.lead)) s)"
             }
-            return "\(passed ? "PASS" : "FAIL")  should not warn: \(falseAlerts) alert(s)"
+            let window = e.from.map { String(format: " at %.1f s", $0) } ?? ""
+            return "\(passed ? "PASS" : "FAIL")  should not warn (\(e.kinds.joined(separator: "/"))\(window)): \(falseAlerts) alert(s)"
         }
     }
 

@@ -24,7 +24,9 @@ Commands::
     uv run --extra export ida-signs report              # what was found, how labels map
     uv run --extra export ida-signs yolo                # MTSD (+BDD) -> data/datasets/signs_yolo
     uv run --extra export ida-signs train-detector      # long: run in the background
-    uv run --extra export ida-signs export-detector     # best.pt -> Core ML (also done after training)
+    uv run --extra export ida-signs export-detector     # best.pt -> Core ML, top 1280x480 of the frame
+    uv run --extra export ida-signs export-detector --export-height 736 --no-app \
+        --out ../models/optimized/full736/IDASignDetector.mlpackage   # whole 16:9 frame (before 16 Dec)
     uv run --extra export ida-signs crops               # MTSD + GTSRB + synthetic -> data/datasets/sign_crops
     uv run --extra export ida-signs train-classifier
 
@@ -596,11 +598,12 @@ def cmd_export_detector(args) -> None:
     exported = Path(
         model.export(format="coreml", nms=True, imgsz=(args.export_height, args.imgsz), half=True)
     )
-    target = OUT / "sign-detector.mlpackage"
+    target = Path(args.out) if args.out else OUT / "sign-detector.mlpackage"
+    target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         shutil.rmtree(target)
     shutil.move(str(exported), target)
-    (OUT / "sign-detector.source.txt").write_text(
+    (target.parent / f"{target.stem}.source.txt").write_text(
         "base: yolo11s COCO (AGPL-3.0), fine-tuned on MTSD (CC BY-NC-SA) + BDD100K signs\n"
         f"classes: sign\ninput: {args.imgsz}x{args.export_height}\n"
     )
@@ -709,12 +712,13 @@ def main() -> None:
     for name in ("train-detector", "export-detector"):
         t = sub.add_parser(name)
         t.add_argument("--imgsz", type=int, default=1280)
-        t.add_argument("--export-height", type=int, default=736, help="Core ML input height (16:9-ish)")
+        t.add_argument("--export-height", type=int, default=480, help="480: top of frame; 736: whole")
         t.add_argument("--epochs", type=int, default=60)
         t.add_argument("--batch", type=int, default=8)
         t.add_argument("--workers", type=int, default=8)
         t.add_argument("--resume", action="store_true")
         t.add_argument("--no-app", action="store_true")
+        t.add_argument("--out", help="Core ML package to write (default models/signs/...)")
     c = sub.add_parser("crops", help="classifier crops from MTSD, GTSRB and synthetic artwork")
     c.add_argument("--max-other", type=int, default=30000)
     c.add_argument("--synthetic", type=int, default=600, help="synthetic crops per class")

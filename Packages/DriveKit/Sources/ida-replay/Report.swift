@@ -11,8 +11,10 @@ struct ModelVersion: Codable, Equatable {
     var sha: String
     var bytes: Int
 
-    static func of(_ package: URL) throws -> ModelVersion {
+    static func of(_ linked: URL) throws -> ModelVersion {
         let fm = FileManager.default
+        // A symlinked package (a scratch model set) would otherwise enumerate as empty.
+        let package = linked.resolvingSymlinksInPath()
         var files: [(String, URL)] = []
         let base = package.standardizedFileURL.path
         if let e = fm.enumerator(at: package, includingPropertiesForKeys: [.isRegularFileKey]) {
@@ -29,7 +31,7 @@ struct ModelVersion: Codable, Equatable {
             bytes += data.count
         }
         let hex = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        return ModelVersion(name: package.deletingPathExtension().lastPathComponent, sha: String(hex.prefix(12)), bytes: bytes)
+        return ModelVersion(name: linked.deletingPathExtension().lastPathComponent, sha: String(hex.prefix(12)), bytes: bytes)
     }
 
     /// Every .mlpackage directly in `folder`, by name.
