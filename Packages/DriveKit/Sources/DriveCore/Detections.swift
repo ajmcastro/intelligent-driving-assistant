@@ -152,11 +152,17 @@ public struct PerfSample: Codable, Sendable, Equatable {
     public var thermal: ThermalLevel
     /// Analysed frames per second aimed for (`AnalysisRates`), nil in older recordings.
     public var targetFps: Double?
+    /// App memory footprint in MB (`MemoryUsage`), nil in recordings before 17 Dec 2026.
+    public var memoryMb: Double?
+    /// MB left before iOS ends the app, nil in older recordings and off the phone.
+    public var memoryAvailableMb: Double?
 
     public init(t: Double, cameraFps: Double, detectFps: Double, inferMsP50: Double, inferMsP95: Double,
                 latencyMsP50: Double, latencyMsP95: Double, skipped: Int, thermal: ThermalLevel,
-                targetFps: Double? = nil) {
+                targetFps: Double? = nil, memoryMb: Double? = nil, memoryAvailableMb: Double? = nil) {
         self.targetFps = targetFps
+        self.memoryMb = memoryMb
+        self.memoryAvailableMb = memoryAvailableMb
         self.t = t
         self.cameraFps = cameraFps
         self.detectFps = detectFps

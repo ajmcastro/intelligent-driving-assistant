@@ -115,7 +115,7 @@ class Session:
 
     @cached_property
     def perf(self) -> pd.DataFrame:
-        """Perception performance, 1 Hz: fps, model time and latency percentiles, thermal state."""
+        """Perception performance, 1 Hz: fps, model time and latency percentiles, heat, memory (MB)."""
         return self.stream("perf")
 
     @cached_property

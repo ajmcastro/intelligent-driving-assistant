@@ -36,6 +36,7 @@ for evaluation.
 | 7 | [Privacy and anonymization](07-privacy-and-anonymization.md) | Face and number-plate blurring, data handling |
 | 8 | [Developer guide](08-developer-guide.md) | Xcode and Swift orientation for a Python/ML engineer, devices, simulator |
 | 9 | [UI, UX and 3D](09-ui-ux.md) | Design principles, AR view, 3D scene view, map, layouts, alerts, visual language |
+| 10 | [Long-drive checklist](10-post-drive-checklist.md) | Before and after a long test drive: what to run, what counts as a pass |
 
 ## Decisions so far
 

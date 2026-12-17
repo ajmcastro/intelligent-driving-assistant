@@ -14,6 +14,8 @@ public struct RecordedSession: Sendable {
     public let detections: [DetectionFrame]
     /// Lanes, lights and signs seen live (M3); empty for older sessions.
     public let road: [RoadFrame]
+    /// Once-a-second performance while recording (M1+): rates, latency, heat, memory.
+    public let perf: [PerfSample]
     /// Day or night from the frames' exposure (`DaylightEstimator.timeline`).
     public let daylight: [(t: Double, isDay: Bool)]
 
@@ -30,6 +32,7 @@ public struct RecordedSession: Sendable {
         detections = try JSONLines.readIfPresent(DetectionFrame.self, from: url(SessionLayout.detections))
             .sorted { $0.t < $1.t }
         road = try JSONLines.readIfPresent(RoadFrame.self, from: url(SessionLayout.road)).sorted { $0.t < $1.t }
+        perf = try JSONLines.readIfPresent(PerfSample.self, from: url(SessionLayout.perf)).sorted { $0.t < $1.t }
         daylight = DaylightEstimator.timeline(frames)
     }
 

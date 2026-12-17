@@ -302,7 +302,9 @@ final class RecorderModel {
                                         inferMsP50: p.inferMsP50, inferMsP95: p.inferMsP95,
                                         latencyMsP50: p.latencyMsP50, latencyMsP95: p.latencyMsP95,
                                         skipped: perception.skipped, thermal: thermal,
-                                        targetFps: perception.rates.detect))
+                                        targetFps: perception.rates.detect,
+                                        memoryMb: MemoryUsage.footprintMB(),
+                                        memoryAvailableMb: MemoryUsage.availableMB()))
             }
             framesWritten = recorder.framesWritten
             recorder.log(DeviceSample(t: HostClock.now(), thermal: thermal, battery: battery.level,

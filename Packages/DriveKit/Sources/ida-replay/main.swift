@@ -10,7 +10,7 @@ let usage = """
 
     USAGE
       ida-replay list   <folder>                     List sessions inside a folder
-      ida-replay check  <session>                    Quality report (frames, sensor rates, thermal)
+      ida-replay check  <session>                    Quality report (frames, sensor rates, thermal; rates, memory and stalls over time)
       ida-replay events <session> [options]          Print the merged, time-ordered sensor stream
           --from <s>        start at this many seconds into the video (default 0)
           --seconds <s>     how many seconds to print (default 1)

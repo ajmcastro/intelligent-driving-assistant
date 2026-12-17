@@ -86,7 +86,8 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
   (or says when and for how long); a crash report arrives after a crash; the reduced 3D view and the
   8-bit models (once copied into the app) against the originals in Xcode's Core ML performance
   report, and on heat over the same drive.
-- [ ] M6 done: 2-hour winter drive in one go without the pipeline stopping (see M6 "Done when").
+- [ ] M6 done: 2-hour winter drive in one go without the pipeline stopping (see M6 "Done when"); steps
+  and pass conditions in the [long-drive checklist](10-post-drive-checklist.md).
 - [ ] Summer (June 2027 or later): 2-hour drive in sun without the pipeline stopping, phone charging;
   note the thermal state over time, how long the hot rates last, and any stall or shutdown.
 
@@ -919,6 +920,12 @@ second (CPU only, shared with other work), p95 latency 220–255 ms throughout, 
 Diagnostics logged no stall or memory warning. The run ended in a crash of the soak code itself (its last sample
 and its end called each other), fixed and checked with a 1-min run. What the Simulator can't show: the Neural
 Engine, heat and the camera; that is the 2-hour winter drive.
+
+*Memory in the drive log (17 Dec 2026).* `perf.jsonl` now also holds `memory_mb` (the app's footprint) and
+`memory_available_mb` (room left under iOS's limit), once a second. `ida-replay check` prints rates, latency,
+memory and heat per 10 min and warns about holes in the perf log, detection below 75 % of its target for over a
+minute, memory growth over 150 MB and less than 200 MB left. On the 12 Dec drive it finds the four 9–10 s
+panel-swap freezes. The [long-drive checklist](10-post-drive-checklist.md) lists what to run after the 2-hour drive.
 
 *Model optimisation (16 Dec 2026, task 2).* `ida-optimize-models` writes 8-bit palettised copies of the
 app's models to `models/optimized/w8` (the detectors' network is compressed and their

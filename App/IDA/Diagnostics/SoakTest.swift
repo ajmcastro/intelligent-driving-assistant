@@ -1,5 +1,4 @@
 import Capture
-import Darwin
 import DriveCore
 import Foundation
 import Observation
@@ -93,7 +92,7 @@ final class SoakRunner {
     private func write() {
         let perf = model?.perception.perf
         let s = Sample(minute: (elapsedMinutes * 10).rounded() / 10, session: current?.url.lastPathComponent ?? "",
-                       video_time: model?.videoTime ?? 0, memory_mb: Self.footprintMB(),
+                       video_time: model?.videoTime ?? 0, memory_mb: MemoryUsage.footprintMB(),
                        detect_fps: perf?.detectFps ?? 0, infer_ms_p50: perf?.inferMsP50 ?? 0,
                        latency_ms_p95: perf?.latencyMsP95 ?? 0, skipped: model?.perception.skipped ?? 0,
                        thermal: DeviceStatus.thermal.rawValue)
@@ -107,21 +106,6 @@ final class SoakRunner {
                 try? line.write(to: url)
             }
         }
-    }
-
-    /// Memory the app is charged for (what iOS compares against its limit before ending an app).
-    ///
-    /// iOS concept: `task_info` is the Mach kernel call behind Xcode's memory gauge; `phys_footprint`
-    /// is the figure Jetsam (iOS's out-of-memory killer) uses.
-    nonisolated static func footprintMB() -> Double {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let kr = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
     }
 }
 

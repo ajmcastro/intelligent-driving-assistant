@@ -28,7 +28,7 @@ swift run ida-replay eval ../../data/sessions   # alerts vs labels.json: pass ta
 swift run -c release ida-replay report ../../data/sessions --note "what changed"   # M6: eval at every frame + hot, by conditions/kind/class → data/reports/<date>_<model set>/report.md|json, vs the previous one
 swift run -c release ida-replay bench ../../App/IDA/Models ../../models/optimized/w8   # ms per prediction of each model on this Mac, side by side
 swift run ida-replay compare ../../data/detections/<name> ../../data/detections-w8/<name>   # two detect --road runs of one drive, frame by frame (eval/report take --detections <folder>)
-swift run ida-replay check <session>         # stream rates, gaps, sync report
+swift run ida-replay check <session>         # stream rates, gaps, sync; perf/memory per 10 min, stalls (docs/10-post-drive-checklist.md)
 swift run ida-replay events <session> --from 12 --seconds 2 --kinds motion,location
 swift run ida-replay brakes <session>
 swift run ida-replay summary <session>       # what the trip-summary screen shows: distance, speeds, alerts, hard braking

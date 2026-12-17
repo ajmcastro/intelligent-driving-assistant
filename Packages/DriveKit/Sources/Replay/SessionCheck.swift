@@ -24,6 +24,8 @@ public struct SessionCheck: Sendable, CustomStringConvertible {
     public var maxThermal: ThermalLevel?
     public var framesDroppedByCamera: Int?
     public var videoFrameCount: Int?
+    /// Live pipeline over time (rates, latency, memory, heat), from perf.jsonl.
+    public var perf: PerfTimeline
     public var warnings: [String]
 
     public init(session s: RecordedSession, videoFrameCount: Int? = nil) {
@@ -45,6 +47,7 @@ public struct SessionCheck: Sendable, CustomStringConvertible {
         maxThermal = s.devices.map(\.thermal).max()
         framesDroppedByCamera = s.devices.last?.framesDropped
         self.videoFrameCount = videoFrameCount
+        perf = PerfTimeline(s.perf)
 
         var w: [String] = []
         if s.frames.isEmpty { w.append("No frames logged.") }
@@ -61,6 +64,7 @@ public struct SessionCheck: Sendable, CustomStringConvertible {
         }
         if s.motions.isEmpty { w.append("No motion samples.") }
         if s.locations.isEmpty { w.append("No GPS fixes.") }
+        w += perf.warnings
         warnings = w
     }
 
@@ -89,6 +93,7 @@ public struct SessionCheck: Sendable, CustomStringConvertible {
                          + "\(f(s.rateHz)) Hz, max gap \(f(s.maxGap)) s")
         }
         lines.append("Thermal   max \(maxThermal?.rawValue ?? "–")")
+        lines += perf.lines
         lines.append(warnings.isEmpty ? "OK        no problems found" : "Warnings:")
         lines += warnings.map { "  • \($0)" }
         return lines.joined(separator: "\n")

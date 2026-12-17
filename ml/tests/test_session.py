@@ -115,6 +115,8 @@ def test_detections_and_perf(tmp_path: Path) -> None:
         "latency_ms_p95": 80,
         "skipped": 3,
         "thermal": "nominal",
+        "memory_mb": 512.5,
+        "memory_available_mb": 1800.0,
     }
     (folder / "perf.jsonl").write_text(json.dumps(perf) + "\n")
 
@@ -126,6 +128,7 @@ def test_detections_and_perf(tmp_path: Path) -> None:
     assert pd.isna(d["c"].iloc[2])
     assert d.groupby("t").size().tolist() == [2, 1]
     assert s.perf["detect_fps"].iloc[0] == 24.5
+    assert s.perf["memory_mb"].iloc[0] == 512.5
     assert load_detections(folder).equals(d)
 
 
