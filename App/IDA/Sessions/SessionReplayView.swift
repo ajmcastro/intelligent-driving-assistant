@@ -46,6 +46,8 @@ final class ReplayModel {
     private var videoOutput: AVPlayerItemVideoOutput?
     private var frameTimer: Timer?
     private var ticks = 0
+    /// Called when playback reaches the end (the soak test moves to the next drive).
+    var onEnd: (() -> Void)?
 
     /// - Parameter start: seconds into the video to start from (a moment picked in the trip summary).
     func load(_ url: URL, start: Double? = nil) async {
@@ -127,7 +129,7 @@ final class ReplayModel {
     private func pullFrame() {
         ticks += 1
         // Playing past the end stops the player without telling us: show the play button again.
-        if isPlaying, player.rate == 0, atEnd { isPlaying = false }
+        if isPlaying, player.rate == 0, atEnd { isPlaying = false; onEnd?() }
         if ticks % 30 == 0 { perception.refreshPerf() }
         if detectionSource == .recorded { feedRecorded() }
         let rerun = detectionSource == .rerun && perception.isReady
@@ -238,6 +240,8 @@ struct SessionReplayView: View {
     var summary: SessionSummary
     /// Seconds into the video to start from.
     var start: Double? = nil
+    /// Set by the soak test (`-soak`), which takes over the model.
+    var soak: SoakRunner? = nil
     @State private var model = ReplayModel()
     @State private var pendingDelete: SessionSummary?
     @State private var showGuides = true
@@ -254,7 +258,10 @@ struct SessionReplayView: View {
             app.delete(session)
             dismiss()
         }
-        .task { await model.load(summary.url, start: start) }
+        .task {
+            soak?.attach(model)
+            await model.load(summary.url, start: start)
+        }
         .onDisappear { model.stop() }
     }
 

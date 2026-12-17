@@ -894,6 +894,32 @@ lane-departure false alerts at 60–90 km/h (4 of the 9 there) are lane changes 
 drifts of 0.3–0.9 m/s, and the one real departure drifted as fast. Telling them apart needs the
 indicator or more labelled drifts.
 
+*False alerts and misses that are left (17 Dec 2026).* At the cool rates 25 of the ~250 alerts marked
+wrong still fire: cut-in 5, crossing reminder 4, speeding 4, lane departure 4, STOP 3, pedestrian 2, red
+light, headway and collision 1 each. Each is a reading the rules can't tell from a real one: a limit or
+STOP sign for an exit or the side road (the speeding ones come 2 s after a 40 or 60 sign is read, as
+real ones do), speed-camera signs read as STOP, a seated person, our own lane changes and exits. What
+was tried and not kept, each scored at every frame / cool / hot:
+- crossing reminders capped by distance: the right ones also start at 40–64 m, the wrong ones at 18–73;
+- our own drift in the lane (lane tracker) taken out of a car's sideways speed for cut-ins: −2 warned,
+  no false alert removed; with the other sign +1 warned, +4 false (the drift reading is too noisy);
+- cut-ins up to 30 m (3 of the 7 missed cut-ins were 26–30 m ahead at 70–83 km/h): no cut-in gained,
+  +2 to +5 false;
+- cut-in horizon 0.8 → 1.2 s (cars flagged in our path before they qualify): +1 warned, +4 false.
+
+Of the 19 misses (cool), 6 are less than 1.6 s late on labels placed 1.00 s after the old alert, which
+re-labelling with the real moment would settle; 6 crossing/STOP reminders come much later or not at all
+(markings or signs not confirmed in time); 7 are cut-ins. The cut-in rule sits at the trade-off found on
+15 Dec. Lane changes and exits need our own indicator, from the car (M7–M8).
+
+*Soak test in the Simulator (17 Dec 2026).* `-soak 130` replayed the five real drives in a loop for 130 min
+(detector re-run on every drive). Memory rises within a drive (about 460–520 MB at its start, up to 590–670 MB
+by its end) and falls back at each drive switch, so nothing builds up across drives. Detection held about 5 a
+second (CPU only, shared with other work), p95 latency 220–255 ms throughout, thermal stayed nominal and
+Diagnostics logged no stall or memory warning. The run ended in a crash of the soak code itself (its last sample
+and its end called each other), fixed and checked with a 1-min run. What the Simulator can't show: the Neural
+Engine, heat and the camera; that is the 2-hour winter drive.
+
 *Model optimisation (16 Dec 2026, task 2).* `ida-optimize-models` writes 8-bit palettised copies of the
 app's models to `models/optimized/w8` (the detectors' network is compressed and their
 non-maximum-suppression step kept). Every model is about half the size (detectors 19.1 → 9.7 MB).

@@ -16,6 +16,8 @@ struct HomeView: View {
     private var router: LaunchRouter { LaunchRouter.shared }
     private var link: PhoneLink { PhoneLink.shared }
     @State private var path = NavigationPath()
+    /// `-soak <minutes>`: replay the real drives in a loop (M6 long-run test).
+    @State private var soak: SoakRunner?
 
     enum Route: Hashable {
         case sessions, calibration, device
@@ -65,6 +67,13 @@ struct HomeView: View {
             openDriveIfAsked()
         }
         .onChange(of: router.openDrive) { openDriveIfAsked() }
+        .fullScreenCover(item: $soak) { SoakView(runner: $0) }
+        .task {
+            if let minutes = SoakRunner.minutes, soak == nil {
+                app.refreshSessions()
+                soak = SoakRunner(sessions: app.sessions, minutes: minutes)
+            }
+        }
         .fullScreenCover(isPresented: $showDisplay) {
             DisplayView()
         }
