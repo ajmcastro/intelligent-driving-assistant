@@ -6,15 +6,58 @@ drive (the summer drive in the [device backlog](04-roadmap.md#device-test-backlo
 
 ## Before the drive
 
-- [ ] Install the current build on the iPhone from Xcode. The home screen shows the commit: it should
-  match `git log -1` (no `+`, so nothing uncommitted went in).
-- [ ] The phone is in its mount, landscape, with the USB-C side to the right, and **on the charger**.
-  The drive tests the phone charging and recording at the same time.
-- [ ] Low Power Mode is off. There's enough free space: the 41-min drive on 12 Dec took 3.1 GB, so
-  allow about 5 GB an hour (10 GB for a 2-hour trip). The recorder shows the free space.
-- [ ] Pick the right car profile (the mount angle carries over from the last drive in that car).
-- [ ] Start recording by hand, or with Auto on. Then don't touch the phone until the end, so the
-  drive is one session.
+### Both devices
+
+- [ ] Install the current build on the iPhone and the iPad from Xcode. The home screen shows the commit:
+  it should match `git log -1` (no `+`, so nothing uncommitted went in). Builds made with a free Apple
+  account stop opening after 7 days: if the app won't open on the day, install it again.
+- [ ] Wi-Fi and Bluetooth on, on both. They needn't be joined to a network: the iPad finds the iPhone
+  over peer-to-peer Wi-Fi, with no router.
+- [ ] The first time IDA opens, iOS asks to find devices on the local network: **Allow** on both. If it
+  was refused: Settings › Privacy & Security › Local Network › IDA.
+
+### iPhone: records and analyses
+
+- [ ] In its mount on the windshield, landscape, with the top edge to the **left** (USB-C on the right),
+  and **on the charger** for the whole drive: the drive tests charging and recording at the same time.
+- [ ] Low Power Mode off; volume up, so the alert voice is heard over the road.
+- [ ] Enough free space: the 41-min drive on 12 Dec took 3.1 GB, so allow about 5 GB an hour (10 GB for a
+  2-hour trip). The recorder shows the free space.
+- [ ] Pick the right car on the home screen (the mount angle carries over from the last drive in that car).
+- [ ] **Auto off.** M6 needs one recording of at least an hour, and Auto stops a recording by itself after
+  3 min standing still, 15 s after the charger is cut while stopped, or 10 s off the mount: a long queue
+  or a fuel stop would split the drive.
+  - Where: tap **Record a drive** on the home screen. In the recorder, the column of round buttons on the
+    right edge has, from the top: the speaker (alert sounds), then **Auto** (a round button with an "A"
+    in a circular arrow). Its small dot is **green when Auto is on, grey when off**; tap it to switch.
+    While Auto is on, the status panel at the bottom left starts with a line "Auto · …".
+  - The setting is kept between launches, so check the dot each time.
+  - Open IDA by hand, not with the "Start drive" shortcut or a Bluetooth automation: those turn Auto on
+    for that drive whatever the button says.
+  - Test Auto on a different drive (an M5 check in the device backlog).
+- [ ] Tap the big red record button before moving off. Then **don't touch the phone until you park**, not
+  even to swap the camera and 3D panels (that check belongs on another drive; a stall here fails M6).
+
+### iPad: shows the drive
+
+- [ ] Open IDA and tap **Show the iPhone's drive** on the home screen. (The switch below it, **Open it when
+  IDA starts**, skips this tap next time.) The display says "Open IDA on the iPhone…" until it finds the
+  phone; then the picture comes by itself, as the iPhone offers the drive as soon as IDA is open on it.
+- [ ] Place it where it **doesn't block the view of the road** (low on the dashboard or in a vent holder),
+  facing you. It stays awake by itself while showing the drive; on a charger if there's a second one.
+- [ ] The corner shows the delay in ms: the M5 check is under 250 ms. Read it only when stopped.
+- [ ] Reconnect check (M5), parked: switch away from IDA on the iPad and back, or turn its Wi-Fi off and
+  on; the picture should return within 5 s.
+
+Having the iPad connected makes the iPhone encode video for it, so a little more heat: that is how IDA
+will be used, so it is the right set-up for the test.
+
+### At the end
+
+- [ ] Park, then stop the recording by hand (the red button). The trip summary that follows is an M5 check:
+  does it match the drive?
+- [ ] Jot down: about when the phone felt hot, whether the alert voice was loud enough, the iPad delay
+  you saw, and the time of any alert you didn't understand or moment you expected one.
 
 ## Copy it to the Mac
 
