@@ -89,8 +89,9 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
 - [ ] M6 done: 1-hour winter drive in one go without the pipeline stopping (see M6 "Done when"); steps
   and pass conditions in the [long-drive checklist](10-post-drive-checklist.md). Two on different days
   are better than one.
-- [ ] Start of a recording: no gap in the first 10 s (`ida-replay check`), with the iPad connected and
-  without; Device › Diagnostics says how long the encoder took if over 0.5 s (6.3 s freeze on 18 Dec).
+- [x] Start of a recording: no gap in the video, with the iPad connected and without (18 Dec, build ac8135f).
+- [ ] First recording after an install, opened from the home screen (not run by Xcode): no "Video encoder took …"
+  entry in Device › Diagnostics. Tells the debugger from a slow first recording.
 - [ ] When a long trip happens anyway: 2 hours or more in one go, same checklist. Not needed for M6.
 - [ ] Summer (June 2027 or later): 1-hour drive or longer in sun without the pipeline stopping, phone
   charging; note the thermal state over time, how long the hot rates last, and any stall or shutdown.
@@ -954,13 +955,24 @@ minute, memory growth over 50 MB after the first 20 min, and less than 200 MB le
 panel-swap freezes. The [long-drive checklist](10-post-drive-checklist.md) lists what to run after the 1-hour drive.
 
 *Freeze at the start of a recording (18 Dec 2026).* A 2-min indoor recording, the first on iOS 27.3, held one
-frame and then nothing for 6.3 s: camera, detection and screen all stopped. The video encoder was started by the
-first frame, on the camera's queue, and the screen waited for that queue once a second to read the frame rate.
-That the encoder was the slow part is likely, not proven. Now `SessionRecorder.prepare` starts it before the
-recording goes live, frames are written on a queue of their own (at most 4 waiting, the rest counted as
-skipped), and `CameraSource.stats` never waits; it also reads 0 fps when the camera stops, so the "Camera
-stopped" entry can fire on a phone. Diagnostics notes an encoder start over 0.5 s and any write over 0.5 s. To be
-confirmed on the phone.
+frame and then nothing for 6.3 s: camera, detection and screen all stopped. First guess: the video encoder, started
+by the first frame on the camera's queue. Four more recordings point to Xcode's debugger instead:
+
+| Recording | Build | Started from | Stall |
+|---|---|---|---|
+| 10:07 | 782b0ee | Xcode, first recording of the run | 6.3 s, in the video |
+| 10:28 | 782b0ee | home screen | none |
+| 10:29, iPad | 782b0ee | home screen | none |
+| 10:33 | ac8135f | Xcode, first recording of the run | 9.1 s, before the video starts |
+| 10:35, iPad | ac8135f | Xcode, second recording of the run | none |
+
+In both stalls one detection also took 5–8 s, so the whole app was held, not only the encoder. Likely reason: the
+first recording loads the video frameworks, and the debugger pauses the app while it reads their symbols. Not ruled
+out: the first recording after any install is slow. Either way a drive started from the home screen, after one test
+recording, is clear of it. A further test recording opened from the home screen left nothing in Diagnostics. The changes made on the first guess stay, as they hold for any slow encoder:
+`SessionRecorder.prepare` starts it before the recording goes live, frames are written on a queue of their own (at
+most 4 waiting, the rest counted as skipped), and `CameraSource.stats` never waits and reads 0 fps when the camera
+stops, so the "Camera stopped" entry can fire on a phone. Diagnostics notes an encoder start or a write over 0.5 s.
 
 *Model optimisation (16 Dec 2026, task 2).* `ida-optimize-models` writes 8-bit palettised copies of the
 app's models to `models/optimized/w8` (the detectors' network is compressed and their
@@ -1055,3 +1067,29 @@ report arriving (needs the phone).
 **Done when**
 - OBD-fused speed used whenever connected; GPS fallback works.
 - CX-60, MX-5, Kodiaq and Pajero profiles calibrated and their OBD signals documented.
+
+---
+
+## Proposed — Apple Watch companion
+
+Idea of 18 Dec 2026 (Apple Watch Ultra 4). Not scheduled: after M6, and only when asked for. The watch would be an
+extra channel, never the only way an alert reaches the driver, and it analyses nothing.
+
+**Tasks**
+1. Delay test first: a bare watch app that taps the wrist when the iPhone tells it to (WatchConnectivity), kept
+   awake by a workout session that the iPhone starts with the recording (needs Health permission). Measure the
+   delay over a few hundred messages, wrist down, and the watch battery used in an hour.
+2. "Mark this moment": the double-tap gesture saves a time mark in the recording, for `ida-label` to turn into
+   review clips (false, missed or interesting alerts). The watch records the time itself, converted to the iPhone's
+   host clock, so a slow message doesn't matter. Needs a new stream in the session format (Swift and Python).
+3. Wrist alerts, only if the delay test passes: the two most serious levels, each with its own pattern, and none
+   when the message arrives too late to help.
+4. Maybe later: heart rate in the recording, as a hint for moments to review.
+
+**Left out:** drowsiness detection (heart rate and wrist movement aren't reliable enough), steering from the wrist
+(the iPhone's gyroscope gives the yaw rate), crash detection (Apple's covers it), any drive view on the watch
+(draws the eyes off the road).
+
+**Done when**
+- Delay test: 95 % of taps start within 0.3 s of the alert; otherwise only the moment marks are built.
+- A mark made in a drive shows up as a review clip at the right moment (± 0.5 s).

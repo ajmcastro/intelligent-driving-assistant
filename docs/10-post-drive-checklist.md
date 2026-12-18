@@ -11,6 +11,8 @@ drive (the summer drive in the [device backlog](04-roadmap.md#device-test-backlo
 - [ ] Install the current build on the iPhone and the iPad from Xcode. The home screen shows the commit:
   it should match `git log -1` (no `+`, so nothing uncommitted went in). Builds made with a free Apple
   account stop opening after 7 days: if the app won't open on the day, install it again.
+- [ ] After installing, press **Stop** in Xcode, unplug, and open IDA **from the home screen**. Run from Xcode, the
+  app can freeze for 6–9 s at the first recording (18 Dec). Then make a 20 s test recording on the iPhone.
 - [ ] Wi-Fi and Bluetooth on, on both. They needn't be joined to a network: the iPad finds the iPhone
   over peer-to-peer Wi-Fi, with no router.
 - [ ] The first time IDA opens, iOS asks to find devices on the local network: **Allow** on both. If it
