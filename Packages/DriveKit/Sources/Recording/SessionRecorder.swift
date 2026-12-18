@@ -2,10 +2,13 @@
 import CoreMedia
 import DriveCore
 import Foundation
+import os
 
 /// Records one drive into a session folder (docs/03-architecture.md §3.4).
 ///
-/// - Video frames: call `appendFrame` from the camera's serial queue.
+/// - Live video frames: `await prepare()` first, then call `submitFrame` from the camera's queue. It never
+///   waits: frames are written on a queue of their own, so a slow encoder can't hold up the camera.
+/// - Offline (demo sessions, tests): call `appendFrame` from one serial queue; it writes before returning.
 /// - Sensor samples: call `log(_:)` from any thread; writes are serialised on an internal queue.
 /// - Call `finish()` once at the end.
 public final class SessionRecorder: @unchecked Sendable {
@@ -21,7 +24,18 @@ public final class SessionRecorder: @unchecked Sendable {
     /// would otherwise sit in memory for minutes.
     private let flushInterval = 2.0
 
-    // Camera queue only.
+    /// Writes live frames, one at a time.
+    private let videoQueue = DispatchQueue(label: "ida.recorder.video", qos: .userInitiated)
+    private struct Waiting { var frames = 0; var refused = 0 }
+    private let waiting = OSAllocatedUnfairLock(initialState: Waiting())
+    /// Frames that may wait for the encoder. The camera has few buffers to lend: hold on to too many
+    /// and it stops delivering.
+    static let maxWaiting = 4
+    /// Called on the video queue when writing one frame took longer than `slowWrite` (s).
+    public var onSlowWrite: (@Sendable (Double) -> Void)?
+    static let slowWrite = 0.5
+
+    // Video queue only (or the caller's queue when offline).
     private var frameIndex = 0
     private var firstFrameTime: Double?
     private var lastFrameTime: Double?
@@ -51,9 +65,52 @@ public final class SessionRecorder: @unchecked Sendable {
     }
 
     public var framesWritten: Int { video.framesWritten }
-    public var framesSkipped: Int { video.framesSkipped }
+    public var framesSkipped: Int { video.framesSkipped + waiting.withLock { $0.refused } }
 
-    /// Appends a camera frame. Must be called on one serial queue.
+    /// Opens the video file and starts the encoder, away from the camera and main queues.
+    /// - Returns: how long it took (s).
+    @discardableResult
+    public func prepare() async throws -> Double {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Double, any Error>) in
+            videoQueue.async {
+                let start = HostClock.now()
+                c.resume(with: Result { try self.video.prepare(); return HostClock.now() - start })
+            }
+        }
+    }
+
+    /// Hands over a live camera frame and returns at once. The frame is skipped (and counted) when
+    /// `maxWaiting` others are still waiting for the encoder. `onError` is called on the video queue.
+    ///
+    /// Swift note: `CVPixelBuffer` isn't `Sendable`, so the compiler refuses to pass it to another queue.
+    /// `LiveFrame` vouches for it: nobody writes to a camera buffer after it was delivered.
+    public func submitFrame(_ pixelBuffer: CVPixelBuffer, presentationTime: CMTime, hostTime: Double,
+                            exposure: Double? = nil, iso: Double? = nil, lens: Double? = nil,
+                            intrinsics: CameraIntrinsics? = nil, onError: @escaping @Sendable (any Error) -> Void) {
+        let admitted = waiting.withLock { w -> Bool in
+            guard w.frames < Self.maxWaiting else { w.refused += 1; return false }
+            w.frames += 1
+            return true
+        }
+        guard admitted else { return }
+        let frame = LiveFrame(pixelBuffer: pixelBuffer)
+        videoQueue.async {
+            defer { self.waiting.withLock { $0.frames -= 1 } }
+            let start = HostClock.now()
+            do {
+                try self.appendFrame(frame.pixelBuffer, presentationTime: presentationTime, hostTime: hostTime,
+                                     exposure: exposure, iso: iso, lens: lens, intrinsics: intrinsics)
+            } catch {
+                onError(error)
+            }
+            let took = HostClock.now() - start
+            if took > Self.slowWrite { self.onSlowWrite?(took) }
+        }
+    }
+
+    private struct LiveFrame: @unchecked Sendable { let pixelBuffer: CVPixelBuffer }
+
+    /// Writes a frame before returning. Must be called on one serial queue; live recording uses `submitFrame`.
     /// - Parameters:
     ///   - hostTime: capture time in host seconds.
     ///   - intrinsics: current intrinsics; only written to `frames.jsonl` when they change.
@@ -105,9 +162,10 @@ public final class SessionRecorder: @unchecked Sendable {
     }
 
     /// Closes all files and writes the final `meta.json`. Call after the camera has stopped
-    /// delivering frames. If the video fails, the logs are still saved before the error is thrown.
+    /// delivering frames; frames still waiting are written first. If the video fails, the logs are still saved before the error is thrown.
     @discardableResult
     public func finish() async throws -> SessionMeta {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in videoQueue.async { c.resume() } }
         var videoError: (any Error)?
         do { try await video.finish() } catch { videoError = error }
         let duration: Double? = if let a = firstFrameTime, let b = lastFrameTime { b - a } else { nil }

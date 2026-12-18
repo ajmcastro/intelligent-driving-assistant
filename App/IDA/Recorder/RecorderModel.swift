@@ -37,7 +37,7 @@ final class QueueCounter: @unchecked Sendable {
 @MainActor
 final class RecorderModel {
     enum Phase: Equatable {
-        case idle, preparing, ready, recording, finishing
+        case idle, preparing, ready, starting, recording, finishing
         case unavailable(String)
         case failed(String)
     }
@@ -85,6 +85,8 @@ final class RecorderModel {
     private let motionSource = MotionSource()
     private let headingSource = HeadingSource()
     private let active = ActiveRecorder()
+    /// Opening the files and the video encoder, between the tap and the first recorded frame.
+    private var startTask: Task<Void, Never>?
     private var clock = ClockReference.current()
     private var timer: Timer?
     private var cameraReady = false
@@ -166,11 +168,9 @@ final class RecorderModel {
             // To the iPad, when one is connected (the encoder drops frames rather than wait).
             video.submit(frame.pixelBuffer, t: frame.hostTime)
             if let recorder = active.current {
-                do {
-                    try recorder.appendFrame(frame.pixelBuffer, presentationTime: frame.presentationTime,
-                                             hostTime: frame.hostTime, exposure: frame.exposure, iso: frame.iso,
-                                             lens: frame.lens, intrinsics: frame.intrinsics)
-                } catch {
+                recorder.submitFrame(frame.pixelBuffer, presentationTime: frame.presentationTime,
+                                     hostTime: frame.hostTime, exposure: frame.exposure, iso: frame.iso,
+                                     lens: frame.lens, intrinsics: frame.intrinsics) { _ in
                     // The video can't go on (disk full, encoder lost): save what there is and say so.
                     Task { @MainActor in await self?.stopRecording() }
                 }
@@ -363,16 +363,33 @@ final class RecorderModel {
         let meta = SessionMeta(sessionId: "", created: Date(), appVersion: DeviceInfo.appVersion,
                                deviceModel: DeviceInfo.modelIdentifier, osVersion: DeviceInfo.systemVersion,
                                car: car, camera: info, clock: clock)
-        do {
-            let recorder = try SessionRecorder(root: root, meta: meta, videoSettings: .hd1080)
-            active.set(recorder)
-            recordingStart = Date()
-            framesWritten = 0
-            DiagnosticsLog.shared.session = recorder.folder.lastPathComponent
-            phase = .recording
-            UIApplication.shared.isIdleTimerDisabled = true
-        } catch {
-            phase = .failed("Could not start recording: \(error.localizedDescription)")
+        phase = .starting
+        // Starting the video encoder can take seconds (6 s on 18 Dec 2026, the first recording after an iOS
+        // update). Off the main and camera queues, detection and the screen go on meanwhile.
+        startTask = Task {
+            do {
+                let (recorder, took) = try await Task.detached(priority: .userInitiated) {
+                    let r = try SessionRecorder(root: root, meta: meta, videoSettings: .hd1080)
+                    r.onSlowWrite = { s in
+                        Task { @MainActor in
+                            DiagnosticsLog.shared.record(.stall, String(format: "Video writing held up for %.1f s", s))
+                        }
+                    }
+                    return (r, try await r.prepare())
+                }.value
+                DiagnosticsLog.shared.session = recorder.folder.lastPathComponent
+                if took > 0.5 {
+                    DiagnosticsLog.shared.record(.launch, String(format: "Video encoder took %.1f s to start", took))
+                }
+                recordingStart = Date()
+                framesWritten = 0
+                phase = .recording
+                UIApplication.shared.isIdleTimerDisabled = true
+                active.set(recorder)
+            } catch {
+                phase = .failed("Could not start recording: \(error.localizedDescription)")
+            }
+            startTask = nil
         }
     }
 
@@ -380,7 +397,7 @@ final class RecorderModel {
         guard let recorder = active.current else { return }
         phase = .finishing
         active.set(nil)
-        // Wait for any frame being appended on the camera queue to finish.
+        // Wait for any frame being handed over on the camera queue; `finish` writes those still waiting.
         let queue = camera.queue
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in queue.async { c.resume() } }
         do {
@@ -422,19 +439,21 @@ final class RecorderModel {
     /// The app left the screen: iOS stops the camera and may close the app, so save the recording now.
     /// A background task asks iOS for a few more seconds to finish the file.
     func saveBeforeBackground() async {
-        guard isRecording else { return }
+        guard isRecording || phase == .starting else { return }
         let app = UIApplication.shared
         var id = UIBackgroundTaskIdentifier.invalid
         id = app.beginBackgroundTask(withName: "Save drive") {
             app.endBackgroundTask(id)
             id = .invalid
         }
+        await startTask?.value
         await stopRecording()
         if id != .invalid { app.endBackgroundTask(id) }
     }
 
     /// Stops everything (leaving the screen). Finishes a running recording first.
     func shutdown() async {
+        await startTask?.value
         if isRecording { await stopRecording() }
         timer?.invalidate()
         timer = nil

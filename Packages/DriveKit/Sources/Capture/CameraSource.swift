@@ -3,6 +3,7 @@
 import CoreMedia
 import DriveCore
 import ImageIO
+import os
 import simd
 
 /// One frame from the camera, delivered on the camera queue.
@@ -55,12 +56,12 @@ public final class CameraSource: NSObject, @unchecked Sendable {
     /// Called on `queue` for every frame.
     public var onFrame: (@Sendable (CameraFrame) -> Void)?
 
-    // Statistics, touched only on `queue`.
-    private var delivered = 0
-    private var dropped = 0
+    /// Behind a lock rather than on `queue`, so the screen can read them without waiting for the camera.
+    private struct Stats { var fps = 0.0; var delivered = 0; var dropped = 0; var lastFrame = 0.0 }
+    private let statistics = OSAllocatedUnfairLock(initialState: Stats())
+    // Touched only on `queue`.
     private var windowStart = 0.0
     private var windowCount = 0
-    private var currentFPS = 0.0
     /// The running focus sweep, if any; touched only on `queue`.
     private var focus: FarFocus?
 
@@ -187,9 +188,10 @@ public final class CameraSource: NSObject, @unchecked Sendable {
         device.unlockForConfiguration()
     }
 
-    /// Statistics snapshot (reads on the camera queue).
+    /// Statistics snapshot; never waits for the camera. The rate is 0 when no frame came for 1.5 s.
     public func stats() -> (fps: Double, delivered: Int, dropped: Int) {
-        queue.sync { (currentFPS, delivered, dropped) }
+        let s = statistics.withLock { $0 }
+        return (HostClock.now() - s.lastFrame > 1.5 ? 0 : s.fps, s.delivered, s.dropped)
     }
 
     fileprivate func handle(_ sampleBuffer: CMSampleBuffer) {
@@ -200,12 +202,17 @@ public final class CameraSource: NSObject, @unchecked Sendable {
             pts = CMSyncConvertTime(pts, from: clock, to: CMClockGetHostTimeClock())
         }
         let host = pts.seconds
-        delivered += 1
         windowCount += 1
+        var fps: Double?
         if host - windowStart >= 1 {
-            currentFPS = Double(windowCount) / (host - windowStart)
+            fps = Double(windowCount) / (host - windowStart)
             windowStart = host
             windowCount = 0
+        }
+        statistics.withLock { [fps] s in
+            s.delivered += 1
+            s.lastFrame = host
+            if let fps { s.fps = fps }
         }
         let (exposure, iso) = Self.exif(sampleBuffer)
         let intrinsics = Self.intrinsics(sampleBuffer, pixelBuffer: pixelBuffer)
@@ -215,7 +222,7 @@ public final class CameraSource: NSObject, @unchecked Sendable {
                              lens: (device?.lensPosition).map(Double.init), intrinsics: intrinsics))
     }
 
-    fileprivate func handleDrop() { dropped += 1 }
+    fileprivate func handleDrop() { statistics.withLock { $0.dropped += 1 } }
 
     private static func exif(_ sampleBuffer: CMSampleBuffer) -> (Double?, Double?) {
         guard let attachments = CMCopyDictionaryOfAttachments(allocator: nil, target: sampleBuffer,

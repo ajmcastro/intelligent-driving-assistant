@@ -89,6 +89,8 @@ Neither drive has braking above 0.25 g, so real dangers are only covered by the 
 - [ ] M6 done: 1-hour winter drive in one go without the pipeline stopping (see M6 "Done when"); steps
   and pass conditions in the [long-drive checklist](10-post-drive-checklist.md). Two on different days
   are better than one.
+- [ ] Start of a recording: no gap in the first 10 s (`ida-replay check`), with the iPad connected and
+  without; Device › Diagnostics says how long the encoder took if over 0.5 s (6.3 s freeze on 18 Dec).
 - [ ] When a long trip happens anyway: 2 hours or more in one go, same checklist. Not needed for M6.
 - [ ] Summer (June 2027 or later): 1-hour drive or longer in sun without the pipeline stopping, phone
   charging; note the thermal state over time, how long the hot rates last, and any stall or shutdown.
@@ -950,6 +952,15 @@ Engine, heat and the camera; that is the 1-hour winter drive.
 memory and heat per 10 min and warns about holes in the perf log, detection below 75 % of its target for over a
 minute, memory growth over 50 MB after the first 20 min, and less than 200 MB left. On the 12 Dec drive it finds the four 9–10 s
 panel-swap freezes. The [long-drive checklist](10-post-drive-checklist.md) lists what to run after the 1-hour drive.
+
+*Freeze at the start of a recording (18 Dec 2026).* A 2-min indoor recording, the first on iOS 27.3, held one
+frame and then nothing for 6.3 s: camera, detection and screen all stopped. The video encoder was started by the
+first frame, on the camera's queue, and the screen waited for that queue once a second to read the frame rate.
+That the encoder was the slow part is likely, not proven. Now `SessionRecorder.prepare` starts it before the
+recording goes live, frames are written on a queue of their own (at most 4 waiting, the rest counted as
+skipped), and `CameraSource.stats` never waits; it also reads 0 fps when the camera stops, so the "Camera
+stopped" entry can fire on a phone. Diagnostics notes an encoder start over 0.5 s and any write over 0.5 s. To be
+confirmed on the phone.
 
 *Model optimisation (16 Dec 2026, task 2).* `ida-optimize-models` writes 8-bit palettised copies of the
 app's models to `models/optimized/w8` (the detectors' network is compressed and their

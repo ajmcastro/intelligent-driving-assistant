@@ -29,8 +29,8 @@ public struct VideoSettings: Sendable, Equatable {
 
 /// Writes pixel buffers to a `.mov` file with `AVAssetWriter`.
 ///
-/// Thread confinement: call `append` and `finish` from one serial queue (the camera queue for live
-/// recording). The class is marked `@unchecked Sendable` because of that external guarantee.
+/// Thread confinement: call `prepare`, `append` and `finish` from one serial queue (`SessionRecorder`'s
+/// video queue for live recording). The class is marked `@unchecked Sendable` because of that external guarantee.
 public final class VideoFileWriter: @unchecked Sendable {
     public enum WriterError: Error {
         case cannotAddInput
@@ -42,6 +42,7 @@ public final class VideoFileWriter: @unchecked Sendable {
     private let input: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let expectsRealTime: Bool
+    private var opened = false
     private var started = false
     private var lastPTS: CMTime = .invalid
 
@@ -72,13 +73,21 @@ public final class VideoFileWriter: @unchecked Sendable {
         writer.add(input)
     }
 
+    /// Opens the file and starts the encoder, which can take seconds the first time. Optional: the first
+    /// `append` does it otherwise.
+    public func prepare() throws {
+        guard !opened else { return }
+        guard writer.startWriting() else {
+            throw WriterError.writerFailed(writer.error?.localizedDescription ?? "startWriting failed")
+        }
+        opened = true
+    }
+
     /// Appends one frame. Returns false if the frame was skipped (encoder busy or out of order).
     @discardableResult
     public func append(_ pixelBuffer: CVPixelBuffer, presentationTime pts: CMTime) throws -> Bool {
         if !started {
-            guard writer.startWriting() else {
-                throw WriterError.writerFailed(writer.error?.localizedDescription ?? "startWriting failed")
-            }
+            try prepare()
             writer.startSession(atSourceTime: pts)
             started = true
         }
